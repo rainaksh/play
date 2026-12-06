@@ -1,0 +1,5806 @@
+import 'dotenv/config';
+import express from 'express';
+import http from 'http';
+import path from 'path';
+import fs from 'fs';
+import crypto from 'crypto';
+import { WebSocketServer, WebSocket } from 'ws';
+import {
+  applySecurityHeaders,
+  createRateLimiter,
+  createScopedBridgeCorsMiddleware,
+  isSafeHttpOrMediaUrl,
+} from './server/security';
+import {
+  OFFICIAL_UPI_ID,
+  OFFICIAL_PAYEE_NAME,
+  ServerPaymentPlan,
+  PAYMENT_PLANS_CATALOG,
+  SHOP_SKU_CATALOG,
+  buildUpiDeepLink,
+} from './server/paymentsCatalog';
+import { registerExternalBridgeRoutes } from './server/externalBridgeRoutes';
+import { createAsyncStateSaver } from './server/statePersistence';
+import { registerSocialRoutes } from './server/routes/socialRoutes';
+
+const PORT = Number(process.env.PORT || 3000);
+const IS_PROD = process.env.NODE_ENV === 'production';
+const DATA_DIR = path.resolve(process.cwd(), 'data');
+const STATE_FILE = path.join(DATA_DIR, 'platform_state.json');
+
+export interface SiteConfig {
+  announcementBanner: string;
+  maintenanceMode: boolean;
+  xpMultiplier: number;
+  dailyWheelEnabled: boolean;
+  voice3dEnabled: boolean;
+  arenaGamingEnabled: boolean;
+  squadEnabled: boolean;
+  shopEnabled: boolean;
+  mapsEnabled: boolean;
+  workspaceEnabled: boolean;
+  socialEnabled: boolean;
+}
+
+export interface ServerPrivacyPrefs {
+  showCity: boolean;
+  showBio: boolean;
+  showRoomId: boolean;
+  showGamingStats: boolean;
+}
+
+export interface ServerUserRecord {
+  uid: string;
+  shortUserId: string;
+  fixedRoomId: string;
+  fixedGamingId: string;
+  username?: string;
+  name: string;
+  email: string;
+  avatarUrl?: string;
+  avatarFrame?: string;
+  avatarConfig?: Record<string, unknown>;
+  equippedSkin?: string;
+  bio?: string;
+  city?: string;
+  coverGradient?: string;
+  freeFireUid?: string;
+  pubgBgmiId?: string;
+  wePlayId?: string;
+  role: 'user' | 'admin';
+  tier: 'Bronze' | 'Silver' | 'Gold' | 'Platinum';
+  kycStatus: 'unverified' | 'pending' | 'verified';
+  coinsBalance: number;
+  xp: number;
+  level: number;
+  charmPoints: number;
+  activeness?: number;
+  claimedActivenessChests?: number[];
+  completedTaskIds?: string[];
+  familyId?: string;
+  gamesPlayed: number;
+  gamesWon: number;
+  winStreak: number;
+  bestWinStreak?: number;
+  voiceRoomSeconds?: number;
+  claimedMissionIds?: string[];
+  equippedTitle?: string;
+  referredBy?: string;
+  enrolledByUid?: string;
+  mustChangePassword?: boolean;
+  tokenVersion?: number;
+  privacyPrefs?: ServerPrivacyPrefs;
+  joinedDate: string;
+  lastActiveAt: string;
+  lastModuleUsed: string;
+  totalActionsCount: number;
+  lastWheelSpinAt?: string;
+  hasPassword?: boolean;
+  approvalStatus?: 'pending' | 'approved' | 'rejected';
+  rejectionReason?: string;
+  reviewedAt?: string;
+  ownedRingIds?: string[];
+  equippedRingId?: string | null;
+  ownedFrameIds?: string[];
+  ownedSkinIds?: string[];
+  customPlaylistTracks?: Array<{
+    id: string;
+    title: string;
+    artist: string;
+    sourceType: 'synth' | 'online' | 'uploaded';
+    url?: string;
+    artworkUrl?: string;
+    bpm: number;
+    durationLabel: string;
+    synthPreset?: 'lofi' | 'party' | 'chill' | 'bhangra';
+  }>;
+  giftWall?: ServerGiftWallSummary;
+  clientPrefs?: ServerClientPreferences;
+  membershipTier?: 'FREE' | 'VIP' | 'PREMIUM';
+  membershipActivatedAt?: string;
+}
+
+export { OFFICIAL_UPI_ID, OFFICIAL_PAYEE_NAME, PAYMENT_PLANS_CATALOG };
+export type { ServerPaymentPlan };
+
+export interface ServerPaymentOrder {
+  orderId: string;
+  uid: string;
+  shortUserId: string;
+  playerName: string;
+  playerEmail: string;
+  planId: string;
+  planTitle: string;
+  category: 'platform_join' | 'coins_pack' | 'vip_membership' | 'premium_membership';
+  amountInr: number;
+  upiId: string;
+  payeeName: string;
+  upiUri: string;
+  status: 'pending_payment' | 'utr_submitted' | 'approved' | 'rejected';
+  utrNumber?: string;
+  payerUpiApp?: string;
+  payerNote?: string;
+  rejectionReason?: string;
+  adminNote?: string;
+  createdAt: string;
+  utrSubmittedAt?: string;
+  verifiedAt?: string;
+  fulfilledRewardsSummary?: string;
+}
+
+export interface ServerClientPreferences {
+  darkMode?: boolean;
+  soundEnabled?: boolean;
+  language?: 'en' | 'hi' | 'hinglish' | 'es' | 'ar';
+  alertPrefs?: {
+    tournaments: boolean;
+    guildAndChat: boolean;
+    rewardsAndStreaks: boolean;
+  };
+  wallpapers?: Array<Record<string, unknown>>;
+  activeWallpaperId?: string;
+  pageWallpapers?: Record<string, string>;
+  workspaceNotes?: Array<Record<string, unknown>>;
+  typingHistoryMap?: Record<string, { wpm: number; accuracy: number; sessions: number }>;
+  pendingRegistration?: Record<string, unknown> | null;
+}
+
+export interface ServerGiftWallSummary {
+  sentCount: number;
+  receivedCount: number;
+  totalCoinsGifted: number;
+  totalCharmsFromGifts: number;
+  giftsReceivedCounts: Record<string, number>;
+  giftsSentCounts: Record<string, number>;
+}
+
+export interface ServerUserVault {
+  uid: string;
+  shortUserId: string;
+  username?: string;
+  name: string;
+  activityHistory: UserActivityLog[];
+  nameHistory: Array<{
+    id: string;
+    previousName?: string;
+    newName: string;
+    previousUsername?: string;
+    newUsername?: string;
+    changedBy: 'user' | 'admin' | 'system';
+    timestamp: string;
+  }>;
+  coinsHistory: Array<{
+    id: string;
+    kind: 'credit' | 'claim' | 'buy' | 'spend' | 'combo_refund';
+    amountCoins: number;
+    balanceAfter: number;
+    source: string;
+    details: string;
+    itemId?: string;
+    timestamp: string;
+  }>;
+  coinsClaimHistory: Array<{
+    id: string;
+    kind: 'credit' | 'claim' | 'buy' | 'spend' | 'combo_refund';
+    amountCoins: number;
+    balanceAfter: number;
+    source: string;
+    details: string;
+    itemId?: string;
+    timestamp: string;
+  }>;
+  coinsBuyHistory: Array<{
+    id: string;
+    kind: 'credit' | 'claim' | 'buy' | 'spend' | 'combo_refund';
+    amountCoins: number;
+    balanceAfter: number;
+    source: string;
+    details: string;
+    itemId?: string;
+    timestamp: string;
+  }>;
+  taskHistory: Array<{
+    id: string;
+    taskId: string;
+    taskTitle: string;
+    rewardCoins: number;
+    rewardXp: number;
+    activenessGain: number;
+    timestamp: string;
+  }>;
+  giftHistory: Array<{
+    id: string;
+    direction: 'sent' | 'received';
+    giftId: string;
+    giftName: string;
+    giftIcon: string;
+    counterpartUid?: string;
+    counterpartName: string;
+    costCoins: number;
+    refundedCoins: number;
+    charmBoost: number;
+    comboCount?: number;
+    note?: string;
+    timestamp: string;
+  }>;
+  charmHistory: Array<{
+    id: string;
+    amount: number;
+    totalAfter: number;
+    source: string;
+    timestamp: string;
+  }>;
+  giftWall: ServerGiftWallSummary;
+  updatedAt: string;
+}
+
+export interface UserActivityLog {
+  id: string;
+  userId: string;
+  shortUserId: string;
+  username?: string;
+  userName: string;
+  module: string;
+  action: string;
+  details: string;
+  timestamp: string;
+}
+
+export interface ArenaLeaderboardEntry {
+  userId: string;
+  shortUserId: string;
+  username?: string;
+  userName: string;
+  score: number;
+  gamesPlayed: number;
+  gamesWon?: number;
+  level?: number;
+  charmPoints?: number;
+  bestReactionMs?: number;
+  lastPlayedAt: string;
+}
+
+interface MultiplayerPlayerSlot {
+  userId: string;
+  shortUserId: string;
+  userName: string;
+  slotIndex: number;
+  color: string;
+  isBot?: boolean;
+}
+
+interface Connect4GameState {
+  roomId: string;
+  gameType: 'connect4';
+  status: 'waiting' | 'playing' | 'finished';
+  players: MultiplayerPlayerSlot[];
+  board: number[][];
+  turnSlot: number;
+  winnerSlot: number | null;
+  winningCells?: [number, number][];
+  lastMove?: { row: number; col: number; slot: number };
+  updatedAt: string;
+}
+
+interface LudoGameState {
+  roomId: string;
+  gameType: 'ludo';
+  status: 'waiting' | 'playing' | 'finished';
+  players: MultiplayerPlayerSlot[];
+  positions: number[];
+  turnSlot: number;
+  lastRoll: number | null;
+  lastEvent: string;
+  winnerSlot: number | null;
+  updatedAt: string;
+}
+
+interface TicTacToeGameState {
+  roomId: string;
+  gameType: 'tictactoe';
+  status: 'waiting' | 'playing' | 'finished';
+  players: MultiplayerPlayerSlot[];
+  board: number[]; // 9 cells: 0 = empty, 1 = X (slot 0), 2 = O (slot 1)
+  turnSlot: number;
+  winnerSlot: number | null; // 0, 1, or -1 for draw
+  winningLine?: number[];
+  lastMoveIndex?: number | null;
+  updatedAt: string;
+}
+
+type MultiplayerGameRoomState = Connect4GameState | LudoGameState | TicTacToeGameState;
+
+interface ServerNotification {
+  id: string;
+  title: string;
+  message: string;
+  timestamp: string;
+  read: boolean;
+  type: 'reward' | 'game' | 'social' | 'security' | 'campaign';
+}
+
+interface ServerMomentPost {
+  id: string;
+  authorId: string;
+  authorShortId?: string;
+  authorName: string;
+  authorAvatar: string;
+  content: string;
+  mood: string;
+  imageUrl?: string;
+  likedByIds: string[];
+  comments: {
+    id: string;
+    authorName: string;
+    text: string;
+    createdAt: string;
+  }[];
+  createdAt: string;
+}
+
+interface ServerStoryItem {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar: string;
+  caption: string;
+  bgGradient: string;
+  imageUrl?: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+interface ServerDirectChatMessage {
+  id: string;
+  fromUid: string;
+  toUid: string;
+  senderName: string;
+  text: string;
+  attachmentUrl?: string;
+  attachmentName?: string;
+  createdAt: string;
+}
+
+interface ServerGlobalChatMessage {
+  id: string;
+  userId: string;
+  shortUserId?: string;
+  username?: string;
+  senderName: string;
+  senderAvatar: string;
+  text: string;
+  attachmentUrl?: string;
+  attachmentName?: string;
+  createdAt: string;
+}
+
+interface ServerGuildFamilyRecord {
+  id: string;
+  name: string;
+  tag: string;
+  emblem: string;
+  motto: string;
+  ownerUid: string;
+  memberUids: string[];
+  level: number;
+  activenessScore: number;
+  createdAt: string;
+}
+
+interface ServerCustomTournament {
+  id: string;
+  game: 'free_fire' | 'bgmi_pubg' | 'weplay_party';
+  title: string;
+  mode: 'Solo' | 'Duo' | 'Squad';
+  mapName: string;
+  entryCoins: number;
+  prizeCoins: number;
+  maxSlots: number;
+  joinedPlayers: {
+    userId: string;
+    shortUserId: string;
+    name: string;
+    gameUid: string;
+  }[];
+  startsAt: string;
+  revealAt: string;
+  roomId: string;
+  roomPassword: string;
+  hostUid: string;
+  hostName: string;
+  status: 'open' | 'live' | 'completed';
+  createdAt: string;
+}
+
+interface ServerSquadChatMessage {
+  id: string;
+  userId: string;
+  shortUserId?: string;
+  sender: string;
+  gameTag: string;
+  text: string;
+  timestamp: string;
+}
+
+interface PersistedState {
+  adminPasswordHash: { salt: string; hash: string } | null;
+  adminSessionSecret: string;
+  playerSessionSecret: string;
+  siteConfig: SiteConfig;
+  users: Record<string, ServerUserRecord>;
+  userPasswords: Record<string, { salt: string; hash: string }>;
+  shortIdIndex: Record<string, string>;
+  fixedRoomIndex: Record<string, string>;
+  fixedGamingIndex: Record<string, string>;
+  usernameIndex: Record<string, string>;
+  activityLogs: UserActivityLog[];
+  arenaLeaderboard: Record<string, ArenaLeaderboardEntry>;
+  usedSketchFingerprints: string[];
+  usedSketchWords: string[];
+  notifications: Record<string, ServerNotification[]>;
+  friendships: Record<string, string[]>;
+  friendRequests: Record<string, string[]>;
+  friendTags: Record<string, Record<string, string>>;
+  guilds: Record<string, ServerGuildFamilyRecord>;
+  guildChat: Record<string, ServerGlobalChatMessage[]>;
+  globalChat: ServerGlobalChatMessage[];
+  moments: ServerMomentPost[];
+  stories: ServerStoryItem[];
+  directMessages: ServerDirectChatMessage[];
+  tournaments: ServerCustomTournament[];
+  squadChat: ServerSquadChatMessage[];
+  userVaults: Record<string, ServerUserVault>;
+  adminSheetLink?: { spreadsheetId: string; spreadsheetUrl: string } | null;
+  deviceClientPrefs: Record<string, ServerClientPreferences>;
+  paymentOrders: Record<string, ServerPaymentOrder>;
+}
+
+const DEFAULT_SITE_CONFIG: SiteConfig = {
+  announcementBanner: '',
+  maintenanceMode: false,
+  xpMultiplier: 1.5,
+  dailyWheelEnabled: true,
+  voice3dEnabled: true,
+  arenaGamingEnabled: true,
+  squadEnabled: true,
+  shopEnabled: true,
+  mapsEnabled: true,
+  workspaceEnabled: true,
+  socialEnabled: true,
+};
+
+function computeLevelFromXp(xp: number): number {
+  return Math.max(1, Math.floor(Math.sqrt(Math.max(0, xp) / 100)) + 1);
+}
+
+function computeTierFromLevel(level: number): 'Bronze' | 'Silver' | 'Gold' | 'Platinum' {
+  if (level >= 15) return 'Platinum';
+  if (level >= 8) return 'Gold';
+  if (level >= 4) return 'Silver';
+  return 'Bronze';
+}
+
+function loadState(): PersistedState {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  if (fs.existsSync(STATE_FILE)) {
+    try {
+      const raw = fs.readFileSync(STATE_FILE, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<PersistedState>;
+      const rawUsers = parsed.users || {};
+      const users: Record<string, ServerUserRecord> = {};
+      const userPasswords = { ...(parsed.userPasswords || {}) };
+      const notifications = { ...(parsed.notifications || {}) };
+      const friendships = { ...(parsed.friendships || {}) };
+      const friendRequests = { ...(parsed.friendRequests || {}) };
+      const friendTags = { ...(parsed.friendTags || {}) };
+      const shortIdIndex: Record<string, string> = {};
+      const fixedRoomIndex: Record<string, string> = {};
+      const fixedGamingIndex: Record<string, string> = {};
+      const usernameIndex: Record<string, string> = {};
+      let nextRoomSeq = 1001;
+      let nextShortSeq = 1;
+      let purgedDemoRecords = false;
+
+      // Strip all legacy demo users (usr_demo_* or isSeededDemo)
+      for (const [uid, rec] of Object.entries(rawUsers)) {
+        const legacyFlag = (rec as ServerUserRecord & { isSeededDemo?: boolean }).isSeededDemo;
+        if (/^usr_demo_/i.test(uid) || legacyFlag || uid === 'usr_88291') {
+          delete userPasswords[uid];
+          delete notifications[uid];
+          delete friendships[uid];
+          delete friendRequests[uid];
+          delete friendTags[uid];
+          purgedDemoRecords = true;
+          continue;
+        }
+        delete (rec as ServerUserRecord & { isSeededDemo?: boolean }).isSeededDemo;
+        users[uid] = rec;
+      }
+
+      for (const rec of Object.values(users)) {
+        rec.xp = Number.isFinite(Number(rec.xp)) ? Number(rec.xp) : 0;
+        rec.level = computeLevelFromXp(rec.xp);
+        rec.charmPoints = Number.isFinite(Number(rec.charmPoints)) ? Number(rec.charmPoints) : 0;
+        rec.activeness = Number.isFinite(Number(rec.activeness)) ? Number(rec.activeness) : 15;
+        rec.avatarFrame = rec.avatarFrame || 'frame_none';
+        rec.gamesPlayed = Number.isFinite(Number(rec.gamesPlayed)) ? Number(rec.gamesPlayed) : 0;
+        rec.gamesWon = Number.isFinite(Number(rec.gamesWon)) ? Number(rec.gamesWon) : 0;
+        rec.winStreak = Number.isFinite(Number(rec.winStreak)) ? Number(rec.winStreak) : 0;
+        rec.approvalStatus =
+          rec.approvalStatus === 'approved' || rec.approvalStatus === 'rejected'
+            ? rec.approvalStatus
+            : rec.role === 'admin'
+            ? 'approved'
+            : 'pending';
+        rec.ownedRingIds = Array.isArray(rec.ownedRingIds) ? rec.ownedRingIds : [];
+        rec.ownedFrameIds = Array.isArray(rec.ownedFrameIds)
+          ? rec.ownedFrameIds
+          : ['frame_none'];
+        rec.ownedSkinIds = Array.isArray(rec.ownedSkinIds) ? rec.ownedSkinIds : [];
+        rec.membershipTier =
+          rec.membershipTier === 'VIP' || rec.membershipTier === 'PREMIUM'
+            ? rec.membershipTier
+            : 'FREE';
+        rec.giftWall = rec.giftWall || {
+          sentCount: 0,
+          receivedCount: 0,
+          totalCoinsGifted: 0,
+          totalCharmsFromGifts: 0,
+          giftsReceivedCounts: {},
+          giftsSentCounts: {},
+        };
+
+        if (!rec.shortUserId || !/^PLAYERRK[0-9]{2,6}$/.test(rec.shortUserId)) {
+          while (shortIdIndex[`PLAYERRK${String(nextShortSeq).padStart(2, '0')}`]) {
+            nextShortSeq++;
+          }
+          rec.shortUserId = `PLAYERRK${String(nextShortSeq).padStart(2, '0')}`;
+          nextShortSeq++;
+        }
+        if (!rec.fixedRoomId || !/^[0-9]{4,8}$/.test(rec.fixedRoomId)) {
+          const digitsOnly = String(rec.fixedRoomId || '').replace(/\D/g, '');
+          if (digitsOnly.length >= 4 && !fixedRoomIndex[digitsOnly]) {
+            rec.fixedRoomId = digitsOnly;
+          } else {
+            while (fixedRoomIndex[String(nextRoomSeq)]) {
+              nextRoomSeq++;
+            }
+            rec.fixedRoomId = String(nextRoomSeq);
+            nextRoomSeq++;
+          }
+        }
+        if (!rec.fixedGamingId || !/^GM[0-9]{4,6}$/.test(rec.fixedGamingId)) {
+          rec.fixedGamingId = `GM${String(nextRoomSeq + 7800)}`;
+        }
+        if (rec.email.endsWith('@pulseplay.gg')) {
+          rec.email = rec.email.replace('@pulseplay.gg', '@ioisplay.gg');
+        }
+
+        shortIdIndex[rec.shortUserId] = rec.uid;
+        fixedRoomIndex[rec.fixedRoomId] = rec.uid;
+        fixedGamingIndex[rec.fixedGamingId] = rec.uid;
+        if (rec.username) usernameIndex[rec.username.toLowerCase()] = rec.uid;
+      }
+
+      const arenaLeaderboard: Record<string, ArenaLeaderboardEntry> = {};
+      for (const [lbUid, lb] of Object.entries(parsed.arenaLeaderboard || {})) {
+        const u = users[lb.userId];
+        if (u) {
+          lb.shortUserId = u.shortUserId;
+          lb.username = u.username;
+          arenaLeaderboard[lbUid] = lb;
+        }
+      }
+
+      const guilds: Record<string, ServerGuildFamilyRecord> = {};
+      for (const [gId, g] of Object.entries(parsed.guilds || {})) {
+        if (/^usr_demo_/i.test(g.ownerUid) && !users[g.ownerUid]) {
+          purgedDemoRecords = true;
+          continue;
+        }
+        g.memberUids = (g.memberUids || []).filter((id) => Boolean(users[id]));
+        if (g.memberUids.length > 0 || users[g.ownerUid]) {
+          guilds[gId] = g;
+        }
+      }
+
+      const globalChat = (Array.isArray(parsed.globalChat) ? parsed.globalChat : []).filter(
+        (m) => !/^usr_demo_/i.test(m.userId)
+      );
+
+      const loaded: PersistedState = {
+        adminPasswordHash: parsed.adminPasswordHash ?? null,
+        adminSessionSecret:
+          parsed.adminSessionSecret || crypto.randomBytes(32).toString('hex'),
+        playerSessionSecret:
+          parsed.playerSessionSecret || crypto.randomBytes(32).toString('hex'),
+        siteConfig: { ...DEFAULT_SITE_CONFIG, ...(parsed.siteConfig || {}) },
+        users,
+        userPasswords,
+        shortIdIndex,
+        fixedRoomIndex,
+        fixedGamingIndex,
+        usernameIndex,
+        activityLogs: Array.isArray(parsed.activityLogs)
+          ? parsed.activityLogs.filter((l) => !/^usr_demo_/i.test(l.userId))
+          : [],
+        arenaLeaderboard,
+        usedSketchFingerprints: Array.isArray(parsed.usedSketchFingerprints)
+          ? parsed.usedSketchFingerprints
+          : [],
+        usedSketchWords: Array.isArray(parsed.usedSketchWords) ? parsed.usedSketchWords : [],
+        notifications,
+        friendships,
+        friendRequests,
+        friendTags,
+        guilds,
+        guildChat: parsed.guildChat || {},
+        globalChat,
+        moments: Array.isArray(parsed.moments)
+          ? parsed.moments.filter((m) => !/^usr_demo_/i.test(m.authorId))
+          : [],
+        stories: Array.isArray(parsed.stories)
+          ? parsed.stories.filter((s) => !/^usr_demo_/i.test(s.authorId))
+          : [],
+        directMessages: Array.isArray(parsed.directMessages) ? parsed.directMessages : [],
+        tournaments: Array.isArray(parsed.tournaments) ? parsed.tournaments : [],
+        squadChat: Array.isArray(parsed.squadChat) ? parsed.squadChat : [],
+        userVaults:
+          parsed.userVaults && typeof parsed.userVaults === 'object' ? parsed.userVaults : {},
+        adminSheetLink: parsed.adminSheetLink ?? null,
+        deviceClientPrefs:
+          parsed.deviceClientPrefs && typeof parsed.deviceClientPrefs === 'object'
+            ? parsed.deviceClientPrefs
+            : {},
+        paymentOrders:
+          parsed.paymentOrders && typeof parsed.paymentOrders === 'object'
+            ? parsed.paymentOrders
+            : {},
+      };
+      if (purgedDemoRecords) {
+        saveState(loaded);
+      }
+      return loaded;
+    } catch {
+      // Fallback to fresh initialized state
+    }
+  }
+
+  const initial: PersistedState = {
+    adminPasswordHash: null,
+    adminSessionSecret: crypto.randomBytes(32).toString('hex'),
+    playerSessionSecret: crypto.randomBytes(32).toString('hex'),
+    siteConfig: { ...DEFAULT_SITE_CONFIG },
+    users: {},
+    userPasswords: {},
+    shortIdIndex: {},
+    fixedRoomIndex: {},
+    fixedGamingIndex: {},
+    usernameIndex: {},
+    activityLogs: [],
+    arenaLeaderboard: {},
+    usedSketchFingerprints: [],
+    usedSketchWords: [],
+    notifications: {},
+    friendships: {},
+    friendRequests: {},
+    friendTags: {},
+    guilds: {},
+    guildChat: {},
+    globalChat: [],
+    moments: [],
+    stories: [],
+    directMessages: [],
+    tournaments: [],
+    squadChat: [],
+    userVaults: {},
+    adminSheetLink: null,
+    deviceClientPrefs: {},
+    paymentOrders: {},
+  };
+  saveState(initial);
+  return initial;
+}
+
+const statePersistence = createAsyncStateSaver<PersistedState>(DATA_DIR, STATE_FILE);
+
+function saveState(next: PersistedState): void {
+  statePersistence.scheduleSave(next);
+}
+
+const state = loadState();
+if (statePersistence.hasPendingWrites()) {
+  statePersistence.flushSync(state);
+}
+
+for (const sig of ['SIGINT', 'SIGTERM', 'beforeExit'] as const) {
+  process.on(sig, () => {
+    statePersistence.flushSync(state);
+  });
+}
+
+function makeSvgAvatar(initials: string, bgHex: string, accentHex: string): string {
+  const safeInit = initials.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || 'PP';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bgHex}"/><stop offset="100%" stop-color="${accentHex}"/></linearGradient></defs><rect width="120" height="120" rx="28" fill="url(#g)"/><circle cx="60" cy="46" r="22" fill="rgba(255,255,255,0.22)"/><text x="60" y="71" text-anchor="middle" font-family="system-ui,sans-serif" font-size="38" font-weight="800" fill="#ffffff">${safeInit}</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+// All player accounts, guilds, and chat records are created live via real registration and API endpoints.
+
+const DEFAULT_PRIVACY_PREFS: ServerPrivacyPrefs = {
+  showCity: false,
+  showBio: false,
+  showRoomId: false,
+  showGamingStats: false,
+};
+
+const RESERVED_HANDLES = new Set([
+  'admin',
+  'ioisplay',
+  'support',
+  'system',
+  'root',
+  'moderator',
+  'staff',
+  'official',
+  'help',
+  'security',
+  'api',
+  'guest',
+  'owner',
+  'superuser',
+  'superadmin',
+]);
+
+function normalizePrivacyPrefs(raw?: Partial<ServerPrivacyPrefs> | null): ServerPrivacyPrefs {
+  return {
+    showCity: Boolean(raw?.showCity),
+    showBio: Boolean(raw?.showBio),
+    showRoomId: Boolean(raw?.showRoomId),
+    showGamingStats: Boolean(raw?.showGamingStats),
+  };
+}
+
+function toPublicUserRecord(rec: ServerUserRecord): ServerUserRecord {
+  return {
+    ...rec,
+    privacyPrefs: normalizePrivacyPrefs(rec.privacyPrefs),
+    mustChangePassword: Boolean(rec.mustChangePassword),
+    tokenVersion: rec.tokenVersion ?? 1,
+    hasPassword: Boolean(state.userPasswords[rec.uid]),
+  };
+}
+
+function isCodeGloballyTaken(rawCode: string, excludeUid?: string): boolean {
+  const clean = rawCode.trim();
+  if (!clean) return false;
+  const upper = clean.toUpperCase();
+  const lower = clean.toLowerCase();
+  if (RESERVED_HANDLES.has(lower)) return true;
+  for (const u of Object.values(state.users)) {
+    if (excludeUid && u.uid === excludeUid) continue;
+    if (
+      u.shortUserId.toUpperCase() === upper ||
+      u.fixedRoomId.toUpperCase() === upper ||
+      u.fixedGamingId.toUpperCase() === upper ||
+      (u.username && u.username.toLowerCase() === lower)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function generateUniqueShortId(): string {
+  const existingCount = Object.keys(state.users).length + 1;
+  for (let i = existingCount; i < existingCount + 500; i++) {
+    const candidate = `PLAYERRK${String(i).padStart(2, '0')}`;
+    if (!state.shortIdIndex[candidate] && !isCodeGloballyTaken(candidate)) {
+      return candidate;
+    }
+  }
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const num = crypto.randomInt(100, 9999);
+    const candidate = `PLAYERRK${num}`;
+    if (!state.shortIdIndex[candidate] && !isCodeGloballyTaken(candidate)) {
+      return candidate;
+    }
+  }
+  return `PLAYERRK${Date.now().toString().slice(-4)}`;
+}
+
+function generateUniqueFixedRoomId(): string {
+  const startNum = 1001;
+  for (let n = startNum; n < startNum + 800; n++) {
+    const candidate = String(n);
+    if (!state.fixedRoomIndex[candidate] && !isCodeGloballyTaken(candidate)) {
+      return candidate;
+    }
+  }
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const candidate = String(crypto.randomInt(2000, 99999));
+    if (!state.fixedRoomIndex[candidate] && !isCodeGloballyTaken(candidate)) {
+      return candidate;
+    }
+  }
+  return String(Date.now()).slice(-5);
+}
+
+function generateUniqueFixedGamingId(): string {
+  const startNum = 8801;
+  for (let n = startNum; n < startNum + 800; n++) {
+    const candidate = `GM${n}`;
+    if (!state.fixedGamingIndex[candidate] && !isCodeGloballyTaken(candidate)) {
+      return candidate;
+    }
+  }
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const candidate = `GM${crypto.randomInt(2000, 9999)}`;
+    if (!state.fixedGamingIndex[candidate] && !isCodeGloballyTaken(candidate)) {
+      return candidate;
+    }
+  }
+  return `GM${Date.now().toString().slice(-4)}`;
+}
+
+function isValidUsername(raw: string): boolean {
+  return /^[a-z0-9]{3,20}$/.test(raw) && !RESERVED_HANDLES.has(raw.toLowerCase());
+}
+
+function isValidShortId(raw: string): boolean {
+  return /^PLAYERRK[0-9]{2,6}$/.test(raw);
+}
+
+function generateAutoUsername(seed: string): string {
+  const base =
+    seed
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '')
+      .slice(0, 12) || 'player';
+  const safeBase = base.length >= 3 && !RESERVED_HANDLES.has(base) ? base : `plyr${base}`;
+  if (!state.usernameIndex[safeBase] && !isCodeGloballyTaken(safeBase)) {
+    return safeBase;
+  }
+  for (let i = 1; i < 999; i++) {
+    const candidate = `${safeBase.slice(0, 15)}${i}`;
+    if (!state.usernameIndex[candidate] && !isCodeGloballyTaken(candidate)) {
+      return candidate;
+    }
+  }
+  return `plyr${Date.now().toString().slice(-6)}`;
+}
+
+function ensureUserVault(uid: string): ServerUserVault {
+  const rec = state.users[uid];
+  let vault = state.userVaults[uid];
+  if (!vault) {
+    const emptyWall: ServerGiftWallSummary = rec?.giftWall || {
+      sentCount: 0,
+      receivedCount: 0,
+      totalCoinsGifted: 0,
+      totalCharmsFromGifts: 0,
+      giftsReceivedCounts: {},
+      giftsSentCounts: {},
+    };
+    vault = {
+      uid,
+      shortUserId: rec?.shortUserId || 'PLAYERRK00',
+      username: rec?.username,
+      name: rec?.name || 'Player',
+      activityHistory: state.activityLogs.filter((l) => l.userId === uid),
+      nameHistory: rec
+        ? [
+            {
+              id: `nm_${crypto.randomBytes(4).toString('hex')}`,
+              newName: rec.name,
+              newUsername: rec.username,
+              changedBy: 'system',
+              timestamp: rec.joinedDate || new Date().toISOString(),
+            },
+          ]
+        : [],
+      coinsHistory: [],
+      coinsClaimHistory: [],
+      coinsBuyHistory: [],
+      taskHistory: [],
+      giftHistory: [],
+      charmHistory: [],
+      giftWall: emptyWall,
+      updatedAt: new Date().toISOString(),
+    };
+    state.userVaults[uid] = vault;
+  } else if (rec) {
+    vault.shortUserId = rec.shortUserId;
+    vault.username = rec.username;
+    vault.name = rec.name;
+    if (!vault.giftWall) {
+      vault.giftWall = {
+        sentCount: 0,
+        receivedCount: 0,
+        totalCoinsGifted: 0,
+        totalCharmsFromGifts: 0,
+        giftsReceivedCounts: {},
+        giftsSentCounts: {},
+      };
+    }
+  }
+  return vault;
+}
+
+function recordNameChange(
+  uid: string,
+  prevName: string | undefined,
+  newName: string,
+  prevUsername: string | undefined,
+  newUsername: string | undefined,
+  changedBy: 'user' | 'admin' | 'system'
+) {
+  if (prevName === newName && prevUsername === newUsername) return;
+  const vault = ensureUserVault(uid);
+  vault.nameHistory.unshift({
+    id: `nm_${crypto.randomBytes(5).toString('hex')}`,
+    previousName: prevName,
+    newName,
+    previousUsername: prevUsername,
+    newUsername,
+    changedBy,
+    timestamp: new Date().toISOString(),
+  });
+  vault.updatedAt = new Date().toISOString();
+}
+
+function recordCoinsLedger(
+  uid: string,
+  entry: {
+    kind: 'credit' | 'claim' | 'buy' | 'spend' | 'combo_refund';
+    amountCoins: number;
+    balanceAfter: number;
+    source: string;
+    details: string;
+    itemId?: string;
+  }
+) {
+  const vault = ensureUserVault(uid);
+  const full = {
+    ...entry,
+    id: `coin_${crypto.randomBytes(5).toString('hex')}`,
+    timestamp: new Date().toISOString(),
+  };
+  vault.coinsHistory.unshift(full);
+  if (entry.kind === 'claim' || entry.kind === 'combo_refund' || entry.kind === 'credit') {
+    vault.coinsClaimHistory.unshift(full);
+  }
+  if (entry.kind === 'buy') {
+    vault.coinsBuyHistory.unshift(full);
+  }
+  vault.updatedAt = full.timestamp;
+}
+
+function recordCharmLedger(uid: string, amount: number, totalAfter: number, source: string) {
+  if (!amount) return;
+  const vault = ensureUserVault(uid);
+  const now = new Date().toISOString();
+  vault.charmHistory.unshift({
+    id: `chm_${crypto.randomBytes(5).toString('hex')}`,
+    amount,
+    totalAfter,
+    source,
+    timestamp: now,
+  });
+  vault.updatedAt = now;
+}
+
+function appendActivity(entry: Omit<UserActivityLog, 'id' | 'timestamp'>): UserActivityLog {
+  const log: UserActivityLog = {
+    ...entry,
+    id: `act_${crypto.randomBytes(6).toString('hex')}`,
+    timestamp: new Date().toISOString(),
+  };
+  state.activityLogs.unshift(log);
+  if (state.activityLogs.length > 2000) {
+    state.activityLogs = state.activityLogs.slice(0, 2000);
+  }
+  const userRec = state.users[entry.userId];
+  if (userRec) {
+    userRec.lastActiveAt = log.timestamp;
+    userRec.lastModuleUsed = entry.module;
+    userRec.totalActionsCount = (userRec.totalActionsCount || 0) + 1;
+    const vault = ensureUserVault(entry.userId);
+    vault.activityHistory.unshift(log);
+    vault.updatedAt = log.timestamp;
+  }
+  saveState(state);
+  return log;
+}
+
+function hashPasscodeScrypt(passcode: string, salt?: string): { salt: string; hash: string } {
+  const usedSalt = salt || crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(passcode, usedSalt, 64).toString('hex');
+  return { salt: usedSalt, hash: derived };
+}
+
+function verifyScryptHash(input: string, stored: { salt: string; hash: string }): boolean {
+  const candidate = hashPasscodeScrypt(input, stored.salt);
+  const a = Buffer.from(candidate.hash, 'hex');
+  const b = Buffer.from(stored.hash, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function verifyPasscodeTimingSafe(input: string): boolean {
+  const envPasscode = (process.env.ADMIN_CONTROL_PASSCODE || '').trim();
+  if (envPasscode.length > 0) {
+    const a = crypto.createHash('sha256').update(input).digest();
+    const b = crypto.createHash('sha256').update(envPasscode).digest();
+    return crypto.timingSafeEqual(a, b);
+  }
+  if (!state.adminPasswordHash) return false;
+  return verifyScryptHash(input, state.adminPasswordHash);
+}
+
+function issueAdminToken(subject: string): { token: string; expiresAt: number } {
+  const expiresAt = Date.now() + 4 * 60 * 60 * 1000;
+  const payload = Buffer.from(
+    JSON.stringify({ sub: subject, role: 'admin', exp: expiresAt })
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', state.adminSessionSecret)
+    .update(payload)
+    .digest('base64url');
+  return { token: `${payload}.${sig}`, expiresAt };
+}
+
+function verifyAdminToken(authHeader?: string): boolean {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return false;
+  const token = authHeader.slice(7).trim();
+  const parts = token.split('.');
+  if (parts.length !== 2) return false;
+  const [payload, sig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', state.adminSessionSecret)
+    .update(payload)
+    .digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expectedSig);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+      role?: string;
+      exp?: number;
+    };
+    return parsed.role === 'admin' && typeof parsed.exp === 'number' && parsed.exp > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+function issuePlayerToken(uid: string, tokenVersion?: number): { token: string; expiresAt: number } {
+  const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
+  const ver = tokenVersion ?? state.users[uid]?.tokenVersion ?? 1;
+  const payload = Buffer.from(
+    JSON.stringify({ sub: uid, role: 'player', ver, exp: expiresAt })
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', state.playerSessionSecret)
+    .update(payload)
+    .digest('base64url');
+  return { token: `${payload}.${sig}`, expiresAt };
+}
+
+function verifyPlayerToken(authHeader?: string): string | null {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', state.playerSessionSecret)
+    .update(payload)
+    .digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expectedSig);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+      sub?: string;
+      role?: string;
+      ver?: number;
+      exp?: number;
+    };
+    if (
+      parsed.role === 'player' &&
+      typeof parsed.sub === 'string' &&
+      typeof parsed.exp === 'number' &&
+      parsed.exp > Date.now()
+    ) {
+      const rec = state.users[parsed.sub];
+      if (rec) {
+        const currentVer = rec.tokenVersion ?? 1;
+        const tokenVer = typeof parsed.ver === 'number' ? parsed.ver : 1;
+        if (tokenVer !== currentVer) return null;
+      }
+      return parsed.sub;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+const PLAYER_COOKIE_NAME = 'ioisplay_player_session';
+const DEVICE_COOKIE_NAME = 'ioisplay_device_id';
+
+function parseCookies(cookieHeader?: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq <= 0) continue;
+    const key = part.slice(0, eq).trim();
+    const val = part.slice(eq + 1).trim();
+    if (!key) continue;
+    try {
+      out[key] = decodeURIComponent(val);
+    } catch {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
+function appendCookieHeader(res: express.Response, cookieLine: string) {
+  const existing = res.getHeader('Set-Cookie');
+  if (!existing) {
+    res.setHeader('Set-Cookie', cookieLine);
+  } else if (Array.isArray(existing)) {
+    res.setHeader('Set-Cookie', [...existing, cookieLine]);
+  } else {
+    res.setHeader('Set-Cookie', [String(existing), cookieLine]);
+  }
+}
+
+function buildCookieString(
+  name: string,
+  value: string,
+  maxAgeSec: number,
+  req: express.Request
+): string {
+  const proto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
+  const isHttps = req.secure || proto === 'https';
+  const sameSite = isHttps ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax';
+  return `${name}=${encodeURIComponent(value)}; HttpOnly; Path=/; Max-Age=${maxAgeSec}; ${sameSite}`;
+}
+
+function setPlayerSessionCookie(res: express.Response, req: express.Request, token: string) {
+  appendCookieHeader(res, buildCookieString(PLAYER_COOKIE_NAME, token, 7 * 24 * 60 * 60, req));
+}
+
+function clearPlayerSessionCookie(res: express.Response, req: express.Request) {
+  appendCookieHeader(res, buildCookieString(PLAYER_COOKIE_NAME, '', 0, req));
+}
+
+function ensureDeviceIdCookie(req: express.Request, res: express.Response): string {
+  const cookies = parseCookies(req.headers.cookie);
+  const existing = cookies[DEVICE_COOKIE_NAME];
+  if (existing && /^[a-f0-9]{16,64}$/.test(existing)) {
+    return existing;
+  }
+  const fresh = crypto.randomBytes(16).toString('hex');
+  appendCookieHeader(res, buildCookieString(DEVICE_COOKIE_NAME, fresh, 365 * 24 * 60 * 60, req));
+  return fresh;
+}
+
+function extractPlayerUid(req: express.Request): string | null {
+  const headerAuth = req.headers.authorization;
+  if (headerAuth) {
+    const uid = verifyPlayerToken(headerAuth);
+    if (uid) return uid;
+  }
+  const bodyToken = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+  if (bodyToken) {
+    const uid = verifyPlayerToken(`Bearer ${bodyToken}`);
+    if (uid) return uid;
+  }
+  const cookieToken = parseCookies(req.headers.cookie)[PLAYER_COOKIE_NAME];
+  if (cookieToken) {
+    return verifyPlayerToken(`Bearer ${cookieToken}`);
+  }
+  return null;
+}
+
+function sanitizeClientPrefsPatch(raw: Record<string, unknown>): ServerClientPreferences {
+  const patch: ServerClientPreferences = {};
+  if (typeof raw.darkMode === 'boolean') {
+    patch.darkMode = raw.darkMode;
+  }
+  if (typeof raw.soundEnabled === 'boolean') {
+    patch.soundEnabled = raw.soundEnabled;
+  }
+  if (
+    typeof raw.language === 'string' &&
+    ['en', 'hi', 'hinglish', 'es', 'ar'].includes(raw.language)
+  ) {
+    patch.language = raw.language as ServerClientPreferences['language'];
+  }
+  if (raw.alertPrefs && typeof raw.alertPrefs === 'object') {
+    const ap = raw.alertPrefs as Record<string, unknown>;
+    patch.alertPrefs = {
+      tournaments: ap.tournaments !== false,
+      guildAndChat: ap.guildAndChat !== false,
+      rewardsAndStreaks: ap.rewardsAndStreaks !== false,
+    };
+  }
+  if (Array.isArray(raw.wallpapers)) {
+    patch.wallpapers = raw.wallpapers
+      .slice(0, 24)
+      .filter((w) => w && typeof w === 'object')
+      .map((w) => {
+        const item = { ...(w as Record<string, unknown>) };
+        if (typeof item.imageUrl === 'string' && item.imageUrl && !isSafeHttpOrMediaUrl(item.imageUrl, { allowRelativeAsset: true })) {
+          delete item.imageUrl;
+        }
+        if (typeof item.videoUrl === 'string' && item.videoUrl && !isSafeHttpOrMediaUrl(item.videoUrl)) {
+          delete item.videoUrl;
+        }
+        return item;
+      });
+  }
+  if (typeof raw.activeWallpaperId === 'string' && raw.activeWallpaperId.trim()) {
+    patch.activeWallpaperId = raw.activeWallpaperId.trim().slice(0, 80);
+  }
+  if (raw.pageWallpapers && typeof raw.pageWallpapers === 'object') {
+    const allowedScreens = new Set([
+      'home',
+      'arena',
+      'voice3d',
+      'social',
+      'shop',
+      'squad',
+      'daily',
+      'maps',
+      'workspace',
+      'admin',
+    ]);
+    const nextMap: Record<string, string> = {};
+    for (const [k, v] of Object.entries(raw.pageWallpapers as Record<string, unknown>).slice(0, 20)) {
+      if (allowedScreens.has(k) && typeof v === 'string' && v.trim()) {
+        nextMap[k] = v.trim().slice(0, 80);
+      }
+    }
+    patch.pageWallpapers = nextMap;
+  }
+  if (Array.isArray(raw.workspaceNotes)) {
+    patch.workspaceNotes = raw.workspaceNotes.slice(0, 50).filter((n) => n && typeof n === 'object') as Array<Record<string, unknown>>;
+  }
+  if (raw.typingHistoryMap && typeof raw.typingHistoryMap === 'object') {
+    const sanitizedMap: Record<string, { wpm: number; accuracy: number; sessions: number }> = {};
+    for (const [k, v] of Object.entries(raw.typingHistoryMap as Record<string, unknown>).slice(0, 120)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !v || typeof v !== 'object') continue;
+      const entry = v as Record<string, unknown>;
+      sanitizedMap[k] = {
+        wpm: Math.max(0, Math.min(300, Math.round(Number(entry.wpm) || 0))),
+        accuracy: Math.max(0, Math.min(100, Math.round(Number(entry.accuracy) || 0))),
+        sessions: Math.max(0, Math.min(500, Math.round(Number(entry.sessions) || 0))),
+      };
+    }
+    patch.typingHistoryMap = sanitizedMap;
+  }
+  return patch;
+}
+
+function getMergedClientPrefs(deviceId: string, uid: string | null): ServerClientPreferences {
+  const devicePrefs = state.deviceClientPrefs[deviceId] || {};
+  const userPrefs = uid && state.users[uid]?.clientPrefs ? state.users[uid].clientPrefs! : {};
+  return {
+    darkMode: userPrefs.darkMode ?? devicePrefs.darkMode ?? false,
+    soundEnabled: userPrefs.soundEnabled ?? devicePrefs.soundEnabled ?? true,
+    language: userPrefs.language ?? devicePrefs.language ?? 'hinglish',
+    alertPrefs: userPrefs.alertPrefs ?? devicePrefs.alertPrefs ?? {
+      tournaments: true,
+      guildAndChat: true,
+      rewardsAndStreaks: true,
+    },
+    wallpapers: userPrefs.wallpapers ?? devicePrefs.wallpapers,
+    activeWallpaperId: userPrefs.activeWallpaperId ?? devicePrefs.activeWallpaperId,
+    pageWallpapers: userPrefs.pageWallpapers ?? devicePrefs.pageWallpapers,
+    workspaceNotes: userPrefs.workspaceNotes ?? devicePrefs.workspaceNotes,
+    typingHistoryMap: userPrefs.typingHistoryMap ?? devicePrefs.typingHistoryMap,
+    pendingRegistration: devicePrefs.pendingRegistration ?? null,
+  };
+}
+
+function decodeHtmlEntitiesSafe(raw: string): string {
+  return raw
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;/g, "'")
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&ldquo;/g, '"')
+    .replace(/&rdquo;/g, '"')
+    .replace(/&rsquo;/g, "'")
+    .replace(/&lsquo;/g, "'")
+    .replace(/&ndash;/g, '-')
+    .replace(/&mdash;/g, '—')
+    .replace(/&eacute;/g, 'é');
+}
+
+const WHEEL_PRIZES = [
+  { coins: 100, xp: 60, charms: 15 },
+  { coins: 200, xp: 120, charms: 30 },
+  { coins: 75, xp: 45, charms: 10 },
+  { coins: 350, xp: 200, charms: 60 },
+  { coins: 150, xp: 90, charms: 25 },
+  { coins: 250, xp: 150, charms: 45 },
+  { coins: 500, xp: 300, charms: 100 },
+  { coins: 125, xp: 75, charms: 20 },
+];
+
+const CURATED_TRIVIA_FALLBACK = [
+  {
+    id: 'triv_1',
+    category: 'Multiplayer Gaming',
+    difficulty: 'easy',
+    question: 'Which protocol enables real-time two-way multiplayer state synchronization in web games?',
+    correctAnswer: 'WebSocket',
+    options: ['WebSocket', 'SMTP', 'FTP', 'POP3'],
+  },
+  {
+    id: 'triv_2',
+    category: '3D Graphics',
+    difficulty: 'medium',
+    question: 'Which rendering API powers hardware-accelerated 3D avatars and stage particles in modern browsers?',
+    correctAnswer: 'WebGL',
+    options: ['WebGL', 'SOAP', 'CSV', 'SSH'],
+  },
+  {
+    id: 'triv_3',
+    category: 'Science & Space',
+    difficulty: 'medium',
+    question: 'What is the approximate escape velocity needed to leave Earth orbit?',
+    correctAnswer: '11.2 km/s',
+    options: ['11.2 km/s', '3.4 km/s', '42.0 km/s', '1.6 km/s'],
+  },
+  {
+    id: 'triv_4',
+    category: 'Esports & Strategy',
+    difficulty: 'easy',
+    question: 'In a standard Connect-4 duel grid, how many columns wide is the board?',
+    correctAnswer: '7 columns',
+    options: ['7 columns', '5 columns', '10 columns', '12 columns'],
+  },
+];
+
+// Connect-4 4-in-a-row checker
+function checkConnect4Win(board: number[][], piece: number): [number, number][] | null {
+  const rows = 6;
+  const cols = 7;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c <= cols - 4; c++) {
+      if (
+        board[r][c] === piece &&
+        board[r][c + 1] === piece &&
+        board[r][c + 2] === piece &&
+        board[r][c + 3] === piece
+      ) {
+        return [
+          [r, c],
+          [r, c + 1],
+          [r, c + 2],
+          [r, c + 3],
+        ];
+      }
+    }
+  }
+  for (let c = 0; c < cols; c++) {
+    for (let r = 0; r <= rows - 4; r++) {
+      if (
+        board[r][c] === piece &&
+        board[r + 1][c] === piece &&
+        board[r + 2][c] === piece &&
+        board[r + 3][c] === piece
+      ) {
+        return [
+          [r, c],
+          [r + 1, c],
+          [r + 2, c],
+          [r + 3, c],
+        ];
+      }
+    }
+  }
+  for (let r = 0; r <= rows - 4; r++) {
+    for (let c = 0; c <= cols - 4; c++) {
+      if (
+        board[r][c] === piece &&
+        board[r + 1][c + 1] === piece &&
+        board[r + 2][c + 2] === piece &&
+        board[r + 3][c + 3] === piece
+      ) {
+        return [
+          [r, c],
+          [r + 1, c + 1],
+          [r + 2, c + 2],
+          [r + 3, c + 3],
+        ];
+      }
+    }
+  }
+  for (let r = 3; r < rows; r++) {
+    for (let c = 0; c <= cols - 4; c++) {
+      if (
+        board[r][c] === piece &&
+        board[r - 1][c + 1] === piece &&
+        board[r - 2][c + 2] === piece &&
+        board[r - 3][c + 3] === piece
+      ) {
+        return [
+          [r, c],
+          [r - 1, c + 1],
+          [r - 2, c + 2],
+          [r - 3, c + 3],
+        ];
+      }
+    }
+  }
+  return null;
+}
+
+const LUDO_SAFE_TILES = new Set([0, 6, 12, 18, 24, 30]);
+const LUDO_COLORS = ['#10b981', '#e11d48', '#2563eb', '#f59e0b'];
+
+async function startServer() {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.use(applySecurityHeaders);
+  app.use(express.json({ limit: '4mb' }));
+
+  const DEFAULT_SERVER_AVATAR_SVG = makeSvgAvatar('IP', '#059669', '#0f172a');
+
+  // Scoped CORS exclusively for public external registration bridge endpoints (e.g. rainaksh.github.io)
+  const EXTERNAL_REG_PATHS = new Set([
+    '/api/external/register',
+    '/api/external/health',
+    '/api/users/register',
+    '/api/auth/register',
+  ]);
+  app.use(createScopedBridgeCorsMiddleware(EXTERNAL_REG_PATHS));
+
+  const authRateLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 25,
+    keyPrefix: 'auth',
+    message: 'Too many authentication attempts. Please wait a minute before retrying.',
+  });
+  const bridgeRateLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 20,
+    keyPrefix: 'bridge',
+    message: 'External bridge rate limit reached. Please try again shortly.',
+  });
+  const paymentRateLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 30,
+    keyPrefix: 'payments',
+    message: 'Too many payment checkout requests. Please wait a moment.',
+  });
+
+  const CURATED_SKETCH_POOL = [
+    'Sunset', 'Rocket', 'Dragon', 'Crown', 'Guitar', 'Castle', 'Spaceship', 'Lighthouse',
+    'Phoenix', 'Compass', 'Butterfly', 'Volcano', 'Telescope', 'Diamond', 'Waterfall', 'Lantern',
+    'Rainbow', 'Trophy', 'Anchor', 'Pyramid', 'Microscope', 'Snowman', 'Balloon', 'Waterfall',
+  ];
+  const onlineUidSet = new Set<string>();
+  let latestBroadcastWs: ((message: { type: string; payload: unknown }) => void) | null = null;
+
+  function pushUserNotification(
+    uid: string,
+    notif: Omit<ServerNotification, 'id' | 'timestamp' | 'read'>
+  ): ServerNotification {
+    const entry: ServerNotification = {
+      id: `notif_${crypto.randomBytes(6).toString('hex')}`,
+      title: notif.title.slice(0, 120),
+      message: notif.message.slice(0, 400),
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      read: false,
+      type: notif.type,
+    };
+    const list = state.notifications[uid] || [];
+    state.notifications[uid] = [entry, ...list].slice(0, 60);
+    saveState(state);
+    latestBroadcastWs?.({
+      type: 'notifications:update',
+      payload: { uid, notifications: state.notifications[uid] },
+    });
+    return entry;
+  }
+
+  function buildDirectoryForUser(viewerUid: string, searchFilter?: string) {
+    const viewerFriends = new Set(state.friendships[viewerUid] || []);
+    const incomingSet = new Set(state.friendRequests[viewerUid] || []);
+    const q = (searchFilter || '').trim().toLowerCase().replace(/^@/, '');
+
+    return Object.values(state.users)
+      .filter((u) => {
+        if (u.uid === viewerUid) return false;
+        if (u.uid === 'usr_88291' && u.email === 'priya.sharma@pulseplay.gg') return false;
+        if (!q) return true;
+        return (
+          u.name.toLowerCase().includes(q) ||
+          u.shortUserId.toLowerCase().includes(q) ||
+          (u.username || '').toLowerCase().includes(q) ||
+          (u.city || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => b.lastActiveAt.localeCompare(a.lastActiveAt))
+      .slice(0, 60)
+      .map((u) => {
+        const targetIncoming = new Set(state.friendRequests[u.uid] || []);
+        let relationship: 'friend' | 'incoming_request' | 'outgoing_request' | 'suggested' = 'suggested';
+        if (viewerFriends.has(u.uid)) relationship = 'friend';
+        else if (incomingSet.has(u.uid)) relationship = 'incoming_request';
+        else if (targetIncoming.has(viewerUid)) relationship = 'outgoing_request';
+
+        const otherFriends = state.friendships[u.uid] || [];
+        const mutualFriends = otherFriends.filter((id) => viewerFriends.has(id)).length;
+        const isOnline =
+          onlineUidSet.has(u.uid) || Date.now() - new Date(u.lastActiveAt).getTime() < 5 * 60 * 1000;
+        const relTag = state.friendTags[viewerUid]?.[u.uid];
+
+        return {
+          id: u.uid,
+          shortUserId: u.shortUserId,
+          username: u.username,
+          name: u.name,
+          avatarUrl:
+            u.avatarUrl || DEFAULT_SERVER_AVATAR_SVG,
+          avatarFrame: u.avatarFrame || 'frame_none',
+          bio: u.bio || `${u.tier} ioisplay Player · Lvl ${u.level}`,
+          status: isOnline ? ('online' as const) : ('offline' as const),
+          relationship,
+          relationshipTag: relTag,
+          mutualFriends,
+          level: u.level,
+          charmPoints: u.charmPoints,
+        };
+      });
+  }
+
+  // 0. Live API & Database Health Check
+  app.get('/api/health', (_req, res) => {
+    let firebaseProjectId = '';
+    let firestoreDatabaseId = '';
+    try {
+      const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+      if (fs.existsSync(cfgPath)) {
+        const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
+          projectId?: string;
+          firestoreDatabaseId?: string;
+        };
+        firebaseProjectId = cfg.projectId || '';
+        firestoreDatabaseId = cfg.firestoreDatabaseId || '';
+      }
+    } catch {
+      // silent
+    }
+    return res.json({
+      ok: true,
+      platform: 'ioisplay',
+      uptimeSeconds: Math.floor(process.uptime()),
+      registeredUsers: Object.keys(state.users).length,
+      onlineUsers: onlineUidSet.size,
+      activeGuilds: Object.keys(state.guilds).length,
+      globalMessages: state.globalChat.length,
+      firebaseProjectId,
+      firestoreDatabaseId,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  // 1. Public Site Config & Admin Bootstrap Status (never exposes secrets)
+  app.get('/api/site-config', (_req, res) => {
+    const envSet = Boolean((process.env.ADMIN_CONTROL_PASSCODE || '').trim());
+    const adminConfigured = envSet || Boolean(state.adminPasswordHash);
+    res.json({
+      siteConfig: state.siteConfig,
+      adminConfigured,
+      requiresBootstrap: !adminConfigured,
+    });
+  });
+
+  // 2. Register / Sync Player with guaranteed unique symbol-free PLAYERRKxx, pure-digit Room ID, GMxxxx + Welcome Notification
+  app.post('/api/users/register', (req, res) => {
+    const {
+      uid,
+      name,
+      email,
+      avatarUrl,
+      bio,
+      city,
+      kycStatus,
+      coinsBalance,
+      xp,
+      charmPoints,
+      referredByCode,
+      requestedShortId,
+      username,
+      isGuest,
+    } = req.body || {};
+
+    if (!uid || typeof uid !== 'string') {
+      return res.status(400).json({ error: 'Valid uid is required.' });
+    }
+
+    const cleanUid = uid.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+    let existing = state.users[cleanUid];
+
+    // Ephemeral guest sessions should never overwrite or pollute the permanent cloud User Details sheet
+    if (!existing && isGuest === true) {
+      const guestShortId =
+        typeof requestedShortId === 'string' && isValidShortId(requestedShortId)
+          ? requestedShortId
+          : 'PLAYERRK00';
+      return res.json({
+        user: {
+          uid: cleanUid,
+          shortUserId: guestShortId,
+          fixedRoomId: '1001',
+          fixedGamingId: 'GM8801',
+          name: String(name || 'Guest Player').slice(0, 100),
+          email: String(email || 'guest@ioisplay.gg').slice(0, 120),
+          role: 'user',
+          tier: 'Bronze',
+          kycStatus: 'unverified',
+          coinsBalance: Number.isFinite(Number(coinsBalance)) ? Number(coinsBalance) : 1500,
+          xp: 0,
+          level: 1,
+          charmPoints: 0,
+          activeness: 15,
+          gamesPlayed: 0,
+          gamesWon: 0,
+          winStreak: 0,
+          approvalStatus: 'pending',
+          joinedDate: new Date().toISOString().slice(0, 10),
+          lastActiveAt: new Date().toISOString(),
+          lastModuleUsed: 'arena',
+          totalActionsCount: 0,
+        },
+        isNewUser: false,
+        isGuest: true,
+        welcomeNotification: null,
+      });
+    }
+
+    let isNewUser = false;
+    let welcomeNotification: ServerNotification | null = null;
+
+    let resolvedReferrerUid: string | undefined;
+    if (typeof referredByCode === 'string' && referredByCode.trim()) {
+      const code = referredByCode.trim().replace(/^@/, '');
+      const upper = code.toUpperCase();
+      const lower = code.toLowerCase();
+      resolvedReferrerUid =
+        (isValidShortId(upper) ? state.shortIdIndex[upper] : undefined) ||
+        (isValidUsername(lower) ? state.usernameIndex[lower] : undefined);
+      if (resolvedReferrerUid === cleanUid) {
+        resolvedReferrerUid = undefined;
+      }
+    }
+
+    if (!existing) {
+      isNewUser = true;
+      let shortUserId =
+        typeof requestedShortId === 'string' &&
+        isValidShortId(requestedShortId) &&
+        !state.shortIdIndex[requestedShortId]
+          ? requestedShortId
+          : generateUniqueShortId();
+
+      if (state.shortIdIndex[shortUserId] && state.shortIdIndex[shortUserId] !== cleanUid) {
+        shortUserId = generateUniqueShortId();
+      }
+      const fixedRoomId = generateUniqueFixedRoomId();
+      const fixedGamingId = generateUniqueFixedGamingId();
+
+      let cleanUsername: string | undefined;
+      if (typeof username === 'string' && isValidUsername(username.toLowerCase())) {
+        const lower = username.toLowerCase();
+        if (!state.usernameIndex[lower] && !isCodeGloballyTaken(lower, cleanUid)) {
+          cleanUsername = lower;
+          state.usernameIndex[lower] = cleanUid;
+        }
+      }
+      if (!cleanUsername) {
+        cleanUsername = generateAutoUsername(String(name || 'player'));
+        state.usernameIndex[cleanUsername] = cleanUid;
+      }
+
+      const initXp = Number.isFinite(Number(xp)) ? Math.max(0, Number(xp)) : 0;
+      const initLevel = computeLevelFromXp(initXp);
+      const initCoins = Number.isFinite(Number(coinsBalance))
+        ? Math.max(0, Math.floor(Number(coinsBalance)))
+        : 1500;
+      existing = {
+        uid: cleanUid,
+        shortUserId,
+        fixedRoomId,
+        fixedGamingId,
+        username: cleanUsername,
+        name: String(name || 'Player').slice(0, 100),
+        email: String(email || 'player@ioisplay.gg').slice(0, 120),
+        avatarUrl:
+          typeof avatarUrl === 'string' &&
+          avatarUrl.length <= 200000 &&
+          isSafeHttpOrMediaUrl(avatarUrl, { allowRelativeAsset: true })
+            ? avatarUrl
+            : undefined,
+        avatarFrame: 'frame_none',
+        activeness: 15,
+        claimedActivenessChests: [],
+        completedTaskIds: [],
+        ownedRingIds: [],
+        ownedFrameIds: ['frame_none'],
+        ownedSkinIds: [],
+        approvalStatus: 'pending',
+        giftWall: {
+          sentCount: 0,
+          receivedCount: 0,
+          totalCoinsGifted: 0,
+          totalCharmsFromGifts: 0,
+          giftsReceivedCounts: {},
+          giftsSentCounts: {},
+        },
+        bio: typeof bio === 'string' ? bio.slice(0, 200) : undefined,
+        city: typeof city === 'string' ? city.slice(0, 80) : undefined,
+        role: 'user',
+        tier: computeTierFromLevel(initLevel),
+        kycStatus: kycStatus || 'unverified',
+        coinsBalance: initCoins,
+        xp: initXp,
+        level: initLevel,
+        charmPoints: Number.isFinite(Number(charmPoints)) ? Math.max(0, Number(charmPoints)) : 0,
+        gamesPlayed: 0,
+        gamesWon: 0,
+        winStreak: 0,
+        referredBy: resolvedReferrerUid,
+        joinedDate: new Date().toISOString().slice(0, 10),
+        lastActiveAt: new Date().toISOString(),
+        lastModuleUsed: 'arena',
+        totalActionsCount: 1,
+      };
+      state.users[cleanUid] = existing;
+      state.shortIdIndex[shortUserId] = cleanUid;
+      state.fixedRoomIndex[fixedRoomId] = cleanUid;
+      state.fixedGamingIndex[fixedGamingId] = cleanUid;
+      ensureUserVault(cleanUid);
+      recordCoinsLedger(cleanUid, {
+        kind: 'credit',
+        amountCoins: initCoins,
+        balanceAfter: initCoins,
+        source: 'Welcome Bonus',
+        details: `Initial registration starter bonus for ${shortUserId}`,
+      });
+
+      welcomeNotification = pushUserNotification(cleanUid, {
+        title: `Welcome to ioisplay Party, ${existing.name}!`,
+        message: `Fixed ID ${shortUserId} · Room ${fixedRoomId} · Gaming ID ${fixedGamingId} are active!`,
+        type: 'social',
+      });
+
+      appendActivity({
+        userId: cleanUid,
+        shortUserId,
+        username: cleanUsername,
+        userName: existing.name,
+        module: 'identity',
+        action: 'Player Registered',
+        details: `Assigned Fixed ID ${shortUserId}, Room ${fixedRoomId}, Gaming ID ${fixedGamingId}`,
+      });
+      latestBroadcastWs?.({ type: 'players:update', payload: { uid: cleanUid } });
+    } else {
+      // Existing account: NEVER overwrite coins, xp, or approval status; only bump lastActiveAt
+      existing.lastActiveAt = new Date().toISOString();
+      saveState(state);
+    }
+
+    return res.json({
+      user: toPublicUserRecord(existing),
+      isNewUser,
+      welcomeNotification,
+    });
+  });
+
+  // 2a. Full Registration, Login, Logout, Firebase Auth Bridge & Profile Endpoints
+  app.post('/api/auth/firebase-session', async (req, res) => {
+    const { idToken, shortUserId: requestedShortId, referredByCode } = req.body || {};
+    if (typeof idToken !== 'string' || idToken.length < 20) {
+      return res.status(400).json({ error: 'Valid Firebase ID token is required.' });
+    }
+    try {
+      const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+      const cfg = fs.existsSync(cfgPath)
+        ? (JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { apiKey?: string })
+        : {};
+      if (!cfg.apiKey) {
+        return res.status(500).json({ error: 'Firebase client configuration missing on server.' });
+      }
+      const verifyRes = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(cfg.apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken }),
+        }
+      );
+      const verifyData = (await verifyRes.json()) as {
+        users?: Array<{
+          localId: string;
+          email?: string;
+          displayName?: string;
+          photoUrl?: string;
+          emailVerified?: boolean;
+        }>;
+        error?: { message?: string };
+      };
+      const fbAccount = verifyData.users?.[0];
+      if (!verifyRes.ok || !fbAccount?.localId) {
+        return res.status(401).json({
+          error: verifyData.error?.message || 'Unable to verify Firebase Auth session token.',
+        });
+      }
+
+      const cleanUid = fbAccount.localId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+      const email = String(fbAccount.email || 'player@ioisplay.gg').toLowerCase().slice(0, 120);
+      const displayName = String(fbAccount.displayName || email.split('@')[0] || 'Player').slice(0, 100);
+      let userRec = state.users[cleanUid];
+
+      if (!userRec) {
+        let shortUserId =
+          typeof requestedShortId === 'string' &&
+          isValidShortId(requestedShortId) &&
+          !state.shortIdIndex[requestedShortId]
+            ? requestedShortId
+            : generateUniqueShortId();
+        if (state.shortIdIndex[shortUserId] && state.shortIdIndex[shortUserId] !== cleanUid) {
+          shortUserId = generateUniqueShortId();
+        }
+        const fixedRoomId = generateUniqueFixedRoomId();
+        const fixedGamingId = generateUniqueFixedGamingId();
+        let resolvedReferrerUid: string | undefined;
+        if (typeof referredByCode === 'string' && referredByCode.trim()) {
+          const code = referredByCode.trim().replace(/^@/, '');
+          resolvedReferrerUid =
+            state.shortIdIndex[code.toUpperCase()] ||
+            state.usernameIndex[code.toLowerCase()];
+        }
+        const autoUsername = generateAutoUsername(displayName);
+        userRec = {
+          uid: cleanUid,
+          shortUserId,
+          fixedRoomId,
+          fixedGamingId,
+          username: autoUsername,
+          name: displayName,
+          email,
+          avatarUrl: fbAccount.photoUrl || DEFAULT_SERVER_AVATAR_SVG,
+          avatarFrame: 'frame_none',
+          activeness: 20,
+          claimedActivenessChests: [],
+          completedTaskIds: [],
+          bio: 'ioisplay Verified Google Player',
+          city: 'India',
+          coverGradient: 'from-slate-900 via-emerald-900 to-slate-900',
+          privacyPrefs: { ...DEFAULT_PRIVACY_PREFS },
+          tokenVersion: 1,
+          mustChangePassword: false,
+          role: email === 'accaiwork@gmail.com' && fbAccount.emailVerified ? 'admin' : 'user',
+          tier: 'Bronze',
+          kycStatus: fbAccount.emailVerified ? 'verified' : 'unverified',
+          coinsBalance: 1500,
+          xp: 0,
+          level: 1,
+          charmPoints: 0,
+          gamesPlayed: 0,
+          gamesWon: 0,
+          winStreak: 0,
+          referredBy: resolvedReferrerUid,
+          joinedDate: new Date().toISOString().slice(0, 10),
+          lastActiveAt: new Date().toISOString(),
+          lastModuleUsed: 'auth',
+          totalActionsCount: 1,
+        };
+        state.users[cleanUid] = userRec;
+        state.shortIdIndex[shortUserId] = cleanUid;
+        state.fixedRoomIndex[fixedRoomId] = cleanUid;
+        state.fixedGamingIndex[fixedGamingId] = cleanUid;
+        state.usernameIndex[autoUsername] = cleanUid;
+        appendActivity({
+          userId: cleanUid,
+          shortUserId,
+          username: autoUsername,
+          userName: userRec.name,
+          module: 'auth',
+          action: 'Firebase Google Connected',
+          details: `Verified Google session (${email}) -> ${shortUserId} · Room ${fixedRoomId}`,
+        });
+        latestBroadcastWs?.({ type: 'players:update', payload: { uid: cleanUid } });
+      } else {
+        userRec.email = email;
+        if (!userRec.name && displayName) userRec.name = displayName;
+        if (fbAccount.emailVerified) userRec.kycStatus = 'verified';
+        userRec.lastActiveAt = new Date().toISOString();
+        saveState(state);
+      }
+
+      const deviceId = ensureDeviceIdCookie(req, res);
+      const session = issuePlayerToken(cleanUid, userRec.tokenVersion);
+      setPlayerSessionCookie(res, req, session.token);
+      return res.json({
+        ok: true,
+        user: toPublicUserRecord(userRec),
+        token: session.token,
+        expiresAt: session.expiresAt,
+        clientPrefs: getMergedClientPrefs(deviceId, cleanUid),
+      });
+    } catch {
+      return res.status(502).json({ error: 'Firebase verification service unavailable.' });
+    }
+  });
+
+  app.get('/api/auth/check-availability', (req, res) => {
+    const rawUsername = typeof req.query.username === 'string' ? req.query.username.trim().toLowerCase().replace(/^@/, '') : '';
+    const rawEmail = typeof req.query.email === 'string' ? req.query.email.trim().toLowerCase() : '';
+
+    let usernameAvailable = true;
+    let usernameReason: string | null = null;
+    if (rawUsername) {
+      if (RESERVED_HANDLES.has(rawUsername)) {
+        usernameAvailable = false;
+        usernameReason = 'This handle is reserved by the platform.';
+      } else if (!/^[a-z0-9]{3,20}$/.test(rawUsername)) {
+        usernameAvailable = false;
+        usernameReason = 'Use 3-20 lowercase letters or numbers (no symbols).';
+      } else if (state.usernameIndex[rawUsername] || isCodeGloballyTaken(rawUsername)) {
+        usernameAvailable = false;
+        usernameReason = `@${rawUsername} is already taken by another player.`;
+      }
+    }
+
+    let emailAvailable = true;
+    let emailReason: string | null = null;
+    if (rawEmail) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+        emailAvailable = false;
+        emailReason = 'Enter a valid email address.';
+      } else if (Object.values(state.users).some((u) => u.email.toLowerCase() === rawEmail)) {
+        emailAvailable = false;
+        emailReason = 'This email is already registered.';
+      }
+    }
+
+    return res.json({
+      usernameAvailable,
+      usernameReason,
+      emailAvailable,
+      emailReason,
+    });
+  });
+
+  app.post('/api/auth/register', authRateLimiter, (req, res) => {
+    const {
+      name,
+      username,
+      email,
+      password,
+      city,
+      bio,
+      freeFireUid,
+      pubgBgmiId,
+      wePlayId,
+      referredByCode,
+    } = req.body || {};
+
+    const cleanName = String(name || '').trim().slice(0, 100);
+    const cleanEmail = String(email || '').trim().toLowerCase().slice(0, 120);
+    const cleanUsername = String(username || '').trim().toLowerCase();
+    const rawPassword = String(password || '');
+
+    if (cleanName.length < 2) {
+      return res.status(400).json({ error: 'Display name must be at least 2 characters.' });
+    }
+    if (!isValidUsername(cleanUsername)) {
+      return res.status(400).json({
+        error: 'Username must be 3-20 lowercase alphanumeric characters (no symbols).',
+      });
+    }
+    if (state.usernameIndex[cleanUsername] || isCodeGloballyTaken(cleanUsername)) {
+      return res.status(409).json({ error: `Username @${cleanUsername} or matching ID is already taken.` });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+    if (
+      Object.values(state.users).some(
+        (u) => u.email.toLowerCase() === cleanEmail
+      )
+    ) {
+      return res.status(409).json({ error: 'An account with this email already exists. Please sign in.' });
+    }
+    if (rawPassword.length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+    }
+
+    const uid = `usr_${crypto.randomBytes(7).toString('hex')}`;
+    const shortUserId = generateUniqueShortId();
+    const fixedRoomId = generateUniqueFixedRoomId();
+    const fixedGamingId = generateUniqueFixedGamingId();
+
+    let resolvedReferrerUid: string | undefined;
+    if (typeof referredByCode === 'string' && referredByCode.trim()) {
+      const code = referredByCode.trim().replace(/^@/, '');
+      resolvedReferrerUid =
+        state.shortIdIndex[code.toUpperCase()] ||
+        state.usernameIndex[code.toLowerCase()];
+    }
+
+    const initials = cleanName
+      .split(' ')
+      .map((p) => p.charAt(0))
+      .join('');
+    const newUser: ServerUserRecord = {
+      uid,
+      shortUserId,
+      fixedRoomId,
+      fixedGamingId,
+      username: cleanUsername,
+      name: cleanName,
+      email: cleanEmail,
+      avatarUrl: makeSvgAvatar(initials, '#059669', '#0f172a'),
+      avatarFrame: 'frame_none',
+      activeness: 20,
+      claimedActivenessChests: [],
+      completedTaskIds: [],
+      bio: typeof bio === 'string' && bio.trim() ? bio.trim().slice(0, 200) : 'ioisplay Party Competitor',
+      city: typeof city === 'string' && city.trim() ? city.trim().slice(0, 80) : 'India',
+      coverGradient: 'from-slate-900 via-emerald-900 to-slate-900',
+      freeFireUid: typeof freeFireUid === 'string' ? freeFireUid.trim().slice(0, 32) : undefined,
+      pubgBgmiId: typeof pubgBgmiId === 'string' ? pubgBgmiId.trim().slice(0, 32) : undefined,
+      wePlayId: typeof wePlayId === 'string' ? wePlayId.trim().slice(0, 32) : undefined,
+      ownedRingIds: [],
+      ownedFrameIds: ['frame_none'],
+      ownedSkinIds: [],
+      approvalStatus: 'pending',
+      giftWall: {
+        sentCount: 0,
+        receivedCount: 0,
+        totalCoinsGifted: 0,
+        totalCharmsFromGifts: 0,
+        giftsReceivedCounts: {},
+        giftsSentCounts: {},
+      },
+      privacyPrefs: { ...DEFAULT_PRIVACY_PREFS },
+      tokenVersion: 1,
+      mustChangePassword: false,
+      role: 'user',
+      tier: 'Bronze',
+      kycStatus: 'verified',
+      coinsBalance: 1500,
+      xp: 0,
+      level: 1,
+      charmPoints: 0,
+      gamesPlayed: 0,
+      gamesWon: 0,
+      winStreak: 0,
+      referredBy: resolvedReferrerUid,
+      joinedDate: new Date().toISOString().slice(0, 10),
+      lastActiveAt: new Date().toISOString(),
+      lastModuleUsed: 'auth',
+      totalActionsCount: 1,
+    };
+
+    const deviceId = ensureDeviceIdCookie(req, res);
+    const seedPrefs = sanitizeClientPrefsPatch((state.deviceClientPrefs[deviceId] || {}) as Record<string, unknown>);
+    if (Object.keys(seedPrefs).length > 0) {
+      newUser.clientPrefs = seedPrefs;
+    }
+
+    state.users[uid] = newUser;
+    state.userPasswords[uid] = hashPasscodeScrypt(rawPassword);
+    state.shortIdIndex[shortUserId] = uid;
+    state.fixedRoomIndex[fixedRoomId] = uid;
+    state.fixedGamingIndex[fixedGamingId] = uid;
+    state.usernameIndex[cleanUsername] = uid;
+    ensureUserVault(uid);
+    recordCoinsLedger(uid, {
+      kind: 'credit',
+      amountCoins: 1500,
+      balanceAfter: 1500,
+      source: 'Account Registration',
+      details: `Welcome starter balance for @${cleanUsername} (${shortUserId})`,
+    });
+
+    const welcomeNotification = pushUserNotification(uid, {
+      title: `Welcome ${newUser.name}!`,
+      message: `Fixed ID: ${shortUserId} · Fixed Room: ${fixedRoomId} · Fixed Gaming ID: ${fixedGamingId}`,
+      type: 'social',
+    });
+
+    appendActivity({
+      userId: uid,
+      shortUserId,
+      username: cleanUsername,
+      userName: newUser.name,
+      module: 'auth',
+      action: 'Account Registered',
+      details: `Registered @${cleanUsername} with Fixed ID ${shortUserId}, Room ${fixedRoomId}, Gaming ID ${fixedGamingId}`,
+    });
+    latestBroadcastWs?.({ type: 'players:update', payload: { uid } });
+
+    const session = issuePlayerToken(uid, newUser.tokenVersion);
+    if (state.deviceClientPrefs[deviceId]?.pendingRegistration) {
+      state.deviceClientPrefs[deviceId].pendingRegistration = null;
+      saveState(state);
+    }
+    setPlayerSessionCookie(res, req, session.token);
+    return res.json({
+      user: toPublicUserRecord(newUser),
+      token: session.token,
+      expiresAt: session.expiresAt,
+      welcomeNotification,
+      clientPrefs: getMergedClientPrefs(deviceId, uid),
+    });
+  });
+
+  // Sponsor-Initiated Member Enrollment (logged-in member enrolls a downline user with mandatory first-login password reset)
+  app.post('/api/sponsor/enroll-member', authRateLimiter, (req, res) => {
+    const sponsorUid = extractPlayerUid(req);
+    if (!sponsorUid || !state.users[sponsorUid]) {
+      return res.status(401).json({ error: 'Please sign in first to enroll a new member under your Sponsor ID.' });
+    }
+    const sponsor = state.users[sponsorUid];
+    const { name, username, email, initialPassword, city } = req.body || {};
+    const cleanName = String(name || '').trim().slice(0, 100);
+    const cleanUsername = String(username || '').trim().toLowerCase().replace(/^@/, '');
+    const cleanEmail = String(email || '').trim().toLowerCase().slice(0, 120);
+    const rawPass = String(initialPassword || '');
+
+    if (cleanName.length < 2) {
+      return res.status(400).json({ error: 'Member display name must be at least 2 characters.' });
+    }
+    if (RESERVED_HANDLES.has(cleanUsername) || !/^[a-z0-9]{3,20}$/.test(cleanUsername)) {
+      return res.status(400).json({ error: 'Username must be 3-20 unique lowercase letters or numbers (non-reserved).' });
+    }
+    if (state.usernameIndex[cleanUsername] || isCodeGloballyTaken(cleanUsername)) {
+      return res.status(409).json({ error: `Username @${cleanUsername} or matching ID is already taken.` });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Valid email address is required for the new member.' });
+    }
+    if (Object.values(state.users).some((u) => u.email.toLowerCase() === cleanEmail)) {
+      return res.status(409).json({ error: 'That email address is already registered to another account.' });
+    }
+    if (rawPass.length < 6) {
+      return res.status(400).json({ error: 'Temporary initial password must be at least 6 characters.' });
+    }
+
+    const uid = `usr_${crypto.randomBytes(7).toString('hex')}`;
+    const shortUserId = generateUniqueShortId();
+    const fixedRoomId = generateUniqueFixedRoomId();
+    const fixedGamingId = generateUniqueFixedGamingId();
+    const initials = cleanName
+      .split(' ')
+      .filter(Boolean)
+      .map((p) => p.charAt(0))
+      .join('');
+
+    const newMember: ServerUserRecord = {
+      uid,
+      shortUserId,
+      fixedRoomId,
+      fixedGamingId,
+      username: cleanUsername,
+      name: cleanName,
+      email: cleanEmail,
+      avatarUrl: makeSvgAvatar(initials || cleanName.slice(0, 2), '#059669', '#0f172a'),
+      avatarFrame: 'frame_none',
+      activeness: 20,
+      claimedActivenessChests: [],
+      completedTaskIds: [],
+      bio: `Enrolled under @${sponsor.username || sponsor.shortUserId}`,
+      city: typeof city === 'string' && city.trim() ? city.trim().slice(0, 80) : 'India',
+      coverGradient: 'from-slate-900 via-emerald-900 to-slate-900',
+      privacyPrefs: { ...DEFAULT_PRIVACY_PREFS },
+      mustChangePassword: true,
+      tokenVersion: 1,
+      referredBy: sponsor.uid,
+      enrolledByUid: sponsor.uid,
+      ownedRingIds: [],
+      ownedFrameIds: ['frame_none'],
+      ownedSkinIds: [],
+      approvalStatus: 'pending',
+      giftWall: {
+        sentCount: 0,
+        receivedCount: 0,
+        totalCoinsGifted: 0,
+        totalCharmsFromGifts: 0,
+        giftsReceivedCounts: {},
+        giftsSentCounts: {},
+      },
+      role: 'user',
+      tier: 'Bronze',
+      kycStatus: 'pending',
+      coinsBalance: 1500,
+      xp: 0,
+      level: 1,
+      charmPoints: 0,
+      gamesPlayed: 0,
+      gamesWon: 0,
+      winStreak: 0,
+      joinedDate: new Date().toISOString().slice(0, 10),
+      lastActiveAt: new Date().toISOString(),
+      lastModuleUsed: 'sponsor_enroll',
+      totalActionsCount: 1,
+    };
+
+    state.users[uid] = newMember;
+    state.userPasswords[uid] = hashPasscodeScrypt(rawPass);
+    state.shortIdIndex[shortUserId] = uid;
+    state.fixedRoomIndex[fixedRoomId] = uid;
+    state.fixedGamingIndex[fixedGamingId] = uid;
+    state.usernameIndex[cleanUsername] = uid;
+    ensureUserVault(uid);
+    recordCoinsLedger(uid, {
+      kind: 'credit',
+      amountCoins: 1500,
+      balanceAfter: 1500,
+      source: 'Sponsor Downline Enrollment',
+      details: `Enrolled by ${sponsor.shortUserId} (@${sponsor.username || sponsor.shortUserId})`,
+    });
+
+    pushUserNotification(uid, {
+      title: 'Welcome! First-Login Security Notice',
+      message: `Enrolled under Sponsor ${sponsor.shortUserId}. Please change your password immediately on first sign-in.`,
+      type: 'security',
+    });
+    pushUserNotification(sponsor.uid, {
+      title: 'New Downline Member Joined!',
+      message: `${newMember.name} (@${cleanUsername} · ${shortUserId}) is registered under your Sponsor ID.`,
+      type: 'social',
+    });
+
+    appendActivity({
+      userId: sponsor.uid,
+      shortUserId: sponsor.shortUserId,
+      username: sponsor.username,
+      userName: sponsor.name,
+      module: 'sponsor_enroll',
+      action: 'Enrolled New Member',
+      details: `Provisioned ${shortUserId} (@${cleanUsername}) under Sponsor ${sponsor.shortUserId} (first-login password change enforced)`,
+    });
+    saveState(state);
+    latestBroadcastWs?.({ type: 'players:update', payload: { uid } });
+
+    return res.json({
+      ok: true,
+      member: toPublicUserRecord(newMember),
+    });
+  });
+
+  // 2a-bis. Restore Authenticated Cloud Session cleanly via HttpOnly Cookie or Bearer Token
+  app.post('/api/auth/restore', (req, res) => {
+    const deviceId = ensureDeviceIdCookie(req, res);
+    const softCheck = Boolean(req.body?.softCheck);
+    const verifiedUid = extractPlayerUid(req);
+    if (!verifiedUid || !state.users[verifiedUid]) {
+      clearPlayerSessionCookie(res, req);
+      const clientPrefs = getMergedClientPrefs(deviceId, null);
+      if (softCheck) {
+        return res.json({
+          ok: false,
+          authenticated: false,
+          pendingRegistration: clientPrefs.pendingRegistration || null,
+          clientPrefs,
+        });
+      }
+      return res.status(401).json({
+        error: 'Session expired or invalid. Please sign in again.',
+        pendingRegistration: clientPrefs.pendingRegistration || null,
+      });
+    }
+    const rec = state.users[verifiedUid];
+    rec.lastActiveAt = new Date().toISOString();
+    saveState(state);
+    const refreshed = issuePlayerToken(verifiedUid, rec.tokenVersion);
+    setPlayerSessionCookie(res, req, refreshed.token);
+    const clientPrefs = getMergedClientPrefs(deviceId, verifiedUid);
+    return res.json({
+      ok: true,
+      authenticated: true,
+      user: toPublicUserRecord(rec),
+      token: refreshed.token,
+      expiresAt: refreshed.expiresAt,
+      pendingRegistration: clientPrefs.pendingRegistration || null,
+      clientPrefs,
+    });
+  });
+
+  // 2a-ter. Zero-LocalStorage Cloud Client Preferences & Incomplete Registration Drafts
+  app.get('/api/client-state', (req, res) => {
+    const deviceId = ensureDeviceIdCookie(req, res);
+    const verifiedUid = extractPlayerUid(req);
+    const clientPrefs = getMergedClientPrefs(deviceId, verifiedUid);
+    return res.json({
+      ok: true,
+      authenticated: Boolean(verifiedUid && state.users[verifiedUid]),
+      clientPrefs,
+      pendingRegistration: clientPrefs.pendingRegistration || null,
+    });
+  });
+
+  app.patch('/api/client-state', (req, res) => {
+    const deviceId = ensureDeviceIdCookie(req, res);
+    const verifiedUid = extractPlayerUid(req);
+    const body = (req.body || {}) as Record<string, unknown>;
+    const patch = sanitizeClientPrefsPatch(body);
+
+    const prevDevice = state.deviceClientPrefs[deviceId] || {};
+    state.deviceClientPrefs[deviceId] = {
+      ...prevDevice,
+      ...patch,
+    };
+
+    if (verifiedUid && state.users[verifiedUid]) {
+      const rec = state.users[verifiedUid];
+      rec.clientPrefs = {
+        ...(rec.clientPrefs || {}),
+        ...patch,
+      };
+    }
+    saveState(state);
+    const merged = getMergedClientPrefs(deviceId, verifiedUid);
+    return res.json({ ok: true, clientPrefs: merged });
+  });
+
+  app.post('/api/auth/pending-registration', (req, res) => {
+    const deviceId = ensureDeviceIdCookie(req, res);
+    const raw = (req.body || {}) as Record<string, unknown>;
+    const draft = {
+      name: String(raw.name || '').trim().slice(0, 100),
+      username: String(raw.username || '').trim().toLowerCase().slice(0, 30),
+      email: String(raw.email || '').trim().toLowerCase().slice(0, 120),
+      city: typeof raw.city === 'string' ? raw.city.trim().slice(0, 80) : undefined,
+      bio: typeof raw.bio === 'string' ? raw.bio.trim().slice(0, 200) : undefined,
+      freeFireUid: typeof raw.freeFireUid === 'string' ? raw.freeFireUid.trim().slice(0, 32) : undefined,
+      pubgBgmiId: typeof raw.pubgBgmiId === 'string' ? raw.pubgBgmiId.trim().slice(0, 32) : undefined,
+      wePlayId: typeof raw.wePlayId === 'string' ? raw.wePlayId.trim().slice(0, 32) : undefined,
+      referredByCode: typeof raw.referredByCode === 'string' ? raw.referredByCode.trim().slice(0, 32) : undefined,
+      syncFailed: Boolean(raw.syncFailed),
+      lastError: typeof raw.lastError === 'string' ? raw.lastError.slice(0, 260) : undefined,
+      savedAt: typeof raw.savedAt === 'string' ? raw.savedAt : new Date().toISOString(),
+      attempts: Number.isFinite(Number(raw.attempts)) ? Math.max(1, Number(raw.attempts)) : 1,
+    };
+    const prevDevice = state.deviceClientPrefs[deviceId] || {};
+    state.deviceClientPrefs[deviceId] = {
+      ...prevDevice,
+      pendingRegistration: draft,
+    };
+    saveState(state);
+    return res.json({ ok: true, pendingRegistration: draft });
+  });
+
+  app.delete('/api/auth/pending-registration', (req, res) => {
+    const deviceId = ensureDeviceIdCookie(req, res);
+    if (state.deviceClientPrefs[deviceId]) {
+      state.deviceClientPrefs[deviceId].pendingRegistration = null;
+      saveState(state);
+    }
+    return res.json({ ok: true });
+  });
+
+  app.post('/api/auth/login', authRateLimiter, (req, res) => {
+    const { identifier, password, claimInitialPassword } = req.body || {};
+    const rawId = String(identifier || '').trim();
+    const rawPass = String(password || '');
+
+    if (!rawId) {
+      return res.status(400).json({ error: 'Enter your Email, @username, or Fixed User ID (PLAYERRK01).' });
+    }
+
+    const upper = rawId.toUpperCase();
+    const lower = rawId.toLowerCase().replace(/^@/, '');
+    let targetUid =
+      state.shortIdIndex[upper] ||
+      state.usernameIndex[lower] ||
+      Object.values(state.users).find((u) => u.email.toLowerCase() === lower)?.uid;
+
+    if (!targetUid || !state.users[targetUid]) {
+      return res.status(401).json({ error: 'No registered player account found for that identifier.' });
+    }
+
+    const userRec = state.users[targetUid];
+    const storedHash = state.userPasswords[targetUid];
+
+    if (!storedHash) {
+      if (claimInitialPassword === true) {
+        if (rawPass.length < 6) {
+          return res.status(400).json({ error: 'Choose an initial password of at least 6 characters.' });
+        }
+        state.userPasswords[targetUid] = hashPasscodeScrypt(rawPass);
+        saveState(state);
+      } else {
+        return res.status(428).json({
+          requiresInitialPassword: true,
+          error: `First-time setup for ${userRec.name} (${userRec.shortUserId}): choose a password (or set one in Admin Panel).`,
+          userPreview: {
+            shortUserId: userRec.shortUserId,
+            fixedRoomId: userRec.fixedRoomId,
+            fixedGamingId: userRec.fixedGamingId,
+            username: userRec.username,
+            name: userRec.name,
+          },
+        });
+      }
+    } else if (!rawPass || !verifyScryptHash(rawPass, storedHash)) {
+      return res.status(401).json({ error: 'Incorrect password. Please try again or reset via Admin Panel.' });
+    }
+
+    userRec.lastActiveAt = new Date().toISOString();
+    appendActivity({
+      userId: userRec.uid,
+      shortUserId: userRec.shortUserId,
+      username: userRec.username,
+      userName: userRec.name,
+      module: 'auth',
+      action: 'Player Signed In',
+      details: `Logged into Fixed ID ${userRec.shortUserId} · Room ${userRec.fixedRoomId} · Gaming ID ${userRec.fixedGamingId}`,
+    });
+
+    const deviceId = ensureDeviceIdCookie(req, res);
+    const session = issuePlayerToken(userRec.uid, userRec.tokenVersion);
+    setPlayerSessionCookie(res, req, session.token);
+    return res.json({
+      user: toPublicUserRecord(userRec),
+      token: session.token,
+      expiresAt: session.expiresAt,
+      clientPrefs: getMergedClientPrefs(deviceId, userRec.uid),
+    });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    const uid = extractPlayerUid(req);
+    clearPlayerSessionCookie(res, req);
+    if (uid && state.users[uid]) {
+      const rec = state.users[uid];
+      appendActivity({
+        userId: rec.uid,
+        shortUserId: rec.shortUserId,
+        username: rec.username,
+        userName: rec.name,
+        module: 'auth',
+        action: 'Player Logged Out',
+        details: `Signed out cleanly from ${rec.shortUserId}`,
+      });
+    }
+    return res.json({ ok: true });
+  });
+
+  app.patch('/api/auth/me/profile', (req, res) => {
+    const uid = extractPlayerUid(req);
+    if (!uid || !state.users[uid]) {
+      return res.status(401).json({ error: 'Please sign in first to update your profile.' });
+    }
+    const rec = state.users[uid];
+    const {
+      name,
+      avatarUrl,
+      avatarFrame,
+      avatarConfig,
+      equippedSkin,
+      bio,
+      city,
+      coverGradient,
+      freeFireUid,
+      pubgBgmiId,
+      wePlayId,
+    } = req.body || {};
+
+    const prevName = rec.name;
+    if (typeof name === 'string' && name.trim()) rec.name = name.trim().slice(0, 100);
+    if (
+      typeof avatarUrl === 'string' &&
+      avatarUrl.length <= 200000 &&
+      isSafeHttpOrMediaUrl(avatarUrl, { allowRelativeAsset: true })
+    ) {
+      rec.avatarUrl = avatarUrl;
+    }
+    if (typeof avatarFrame === 'string') rec.avatarFrame = avatarFrame.slice(0, 40);
+    if (avatarConfig && typeof avatarConfig === 'object') rec.avatarConfig = avatarConfig;
+    if (typeof equippedSkin === 'string') rec.equippedSkin = equippedSkin.slice(0, 40);
+    if (typeof bio === 'string') rec.bio = bio.slice(0, 220);
+    if (typeof city === 'string') rec.city = city.slice(0, 80);
+    if (typeof coverGradient === 'string') rec.coverGradient = coverGradient.slice(0, 120);
+    if (typeof freeFireUid === 'string') rec.freeFireUid = freeFireUid.trim().slice(0, 32);
+    if (typeof pubgBgmiId === 'string') rec.pubgBgmiId = pubgBgmiId.trim().slice(0, 32);
+    if (typeof wePlayId === 'string') rec.wePlayId = wePlayId.trim().slice(0, 32);
+
+    recordNameChange(rec.uid, prevName, rec.name, rec.username, rec.username, 'user');
+    rec.lastActiveAt = new Date().toISOString();
+    appendActivity({
+      userId: rec.uid,
+      shortUserId: rec.shortUserId,
+      username: rec.username,
+      userName: rec.name,
+      module: 'profile',
+      action: 'Updated Own Profile',
+      details: `Profile synced for ${rec.shortUserId}`,
+    });
+    latestBroadcastWs?.({ type: 'players:update', payload: { uid } });
+    return res.json({ user: toPublicUserRecord(rec) });
+  });
+
+  // 2e-bis. Official UPI QR Payment System (8877490845@spicepay · Vikas Kumar · IOIS PLAY)
+  app.get('/api/payments/plans', (_req, res) => {
+    return res.json({
+      upiId: OFFICIAL_UPI_ID,
+      payeeName: OFFICIAL_PAYEE_NAME,
+      currency: 'INR',
+      plans: Object.values(PAYMENT_PLANS_CATALOG),
+    });
+  });
+
+  app.post('/api/payments/orders', paymentRateLimiter, (req, res) => {
+    const rawUid = String(req.body?.uid || '').trim();
+    const rawPlanId = String(req.body?.planId || '').trim();
+    const sessionUid = extractPlayerUid(req);
+    if (sessionUid && rawUid && rawUid !== sessionUid) {
+      return res.status(403).json({
+        error: 'Session ownership mismatch while creating payment order.',
+      });
+    }
+    const cleanUid = (sessionUid || rawUid).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+    if (!cleanUid || !state.users[cleanUid]) {
+      return res.status(401).json({
+        error: 'Please sign in or register an account before creating a UPI payment order.',
+      });
+    }
+    const plan = PAYMENT_PLANS_CATALOG[rawPlanId];
+    if (!plan) {
+      return res.status(400).json({ error: 'Invalid or unknown payment plan ID.' });
+    }
+
+    const userRec = state.users[cleanUid];
+    const orderId = `IOIS${Date.now().toString(36).toUpperCase()}${crypto
+      .randomBytes(3)
+      .toString('hex')
+      .toUpperCase()}`;
+    const upiUri = buildUpiDeepLink(orderId, plan.amountInr, plan.title);
+    const nowIso = new Date().toISOString();
+
+    const order: ServerPaymentOrder = {
+      orderId,
+      uid: cleanUid,
+      shortUserId: userRec.shortUserId,
+      playerName: userRec.name,
+      playerEmail: userRec.email,
+      planId: plan.id,
+      planTitle: plan.title,
+      category: plan.category,
+      amountInr: plan.amountInr,
+      upiId: OFFICIAL_UPI_ID,
+      payeeName: OFFICIAL_PAYEE_NAME,
+      upiUri,
+      status: 'pending_payment',
+      createdAt: nowIso,
+    };
+
+    state.paymentOrders[orderId] = order;
+    saveState(state);
+    appendActivity({
+      userId: cleanUid,
+      shortUserId: userRec.shortUserId,
+      username: userRec.username,
+      userName: userRec.name,
+      module: 'payments',
+      action: 'Created UPI QR Order',
+      details: `${orderId} · ${plan.title} · ₹${plan.amountInr} (${OFFICIAL_UPI_ID})`,
+    });
+    latestBroadcastWs?.({
+      type: 'payments:update',
+      payload: { orderId, uid: cleanUid, status: order.status },
+    });
+
+    return res.status(201).json({ order, plan });
+  });
+
+  app.post('/api/payments/orders/:orderId/submit-utr', paymentRateLimiter, (req, res) => {
+    const orderId = String(req.params.orderId || '').trim();
+    const order = state.paymentOrders[orderId];
+    if (!order) {
+      return res.status(404).json({ error: 'Payment order not found.' });
+    }
+    const sessionUid = extractPlayerUid(req);
+    const rawUid = String(req.body?.uid || '').trim();
+    if (sessionUid && rawUid && rawUid !== sessionUid) {
+      return res.status(403).json({ error: 'Session ownership mismatch.' });
+    }
+    const cleanUid = (sessionUid || rawUid).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+    if (!cleanUid || order.uid !== cleanUid) {
+      return res.status(403).json({ error: 'You can only submit UTR for your own payment order.' });
+    }
+    if (order.status === 'approved') {
+      return res.status(400).json({ error: 'This payment order is already verified and credited.' });
+    }
+
+    const normalizedUtr = String(req.body?.utrNumber || '')
+      .trim()
+      .replace(/[\s-]+/g, '')
+      .toUpperCase();
+    if (!/^[A-Z0-9]{10,24}$/.test(normalizedUtr)) {
+      return res.status(400).json({
+        error: 'Enter a valid 10-24 character UPI UTR / Transaction Reference ID (usually 12 digits).',
+      });
+    }
+
+    const duplicate = Object.values(state.paymentOrders).find(
+      (existing) =>
+        existing.orderId !== order.orderId &&
+        existing.status !== 'rejected' &&
+        (existing.utrNumber || '').toUpperCase() === normalizedUtr
+    );
+    if (duplicate) {
+      return res.status(409).json({
+        error: `UTR ${normalizedUtr} is already linked to order ${duplicate.orderId}. Duplicate UTR submissions are blocked.`,
+      });
+    }
+
+    const payerUpiApp = String(req.body?.payerUpiApp || 'UPI App').trim().slice(0, 40);
+    const payerNote = String(req.body?.payerNote || '').trim().slice(0, 200);
+    const nowIso = new Date().toISOString();
+
+    order.utrNumber = normalizedUtr;
+    order.payerUpiApp = payerUpiApp || 'UPI App';
+    order.payerNote = payerNote || undefined;
+    order.rejectionReason = undefined;
+    order.status = 'utr_submitted';
+    order.utrSubmittedAt = nowIso;
+
+    saveState(state);
+    const userRec = state.users[order.uid];
+    if (userRec) {
+      pushUserNotification(order.uid, {
+        title: `UTR Submitted (${order.orderId})`,
+        message: `₹${order.amountInr} for ${order.planTitle} (UTR ${normalizedUtr}) sent to Admin verification queue.`,
+        type: 'security',
+      });
+      appendActivity({
+        userId: order.uid,
+        shortUserId: userRec.shortUserId,
+        username: userRec.username,
+        userName: userRec.name,
+        module: 'payments',
+        action: 'Submitted UPI UTR',
+        details: `${order.orderId} · UTR ${normalizedUtr} · ₹${order.amountInr} via ${order.payerUpiApp}`,
+      });
+    }
+    latestBroadcastWs?.({
+      type: 'payments:update',
+      payload: { orderId: order.orderId, uid: order.uid, status: order.status },
+    });
+
+    return res.json({ order });
+  });
+
+  app.get('/api/payments/my-orders', (req, res) => {
+    const sessionUid = extractPlayerUid(req);
+    const queryUid = String(req.query?.uid || '').trim();
+    if (sessionUid && queryUid && queryUid !== sessionUid) {
+      return res.status(403).json({ error: 'Cannot view payment orders of another player.' });
+    }
+    const cleanUid = (sessionUid || queryUid).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+    if (!cleanUid) {
+      return res.json({
+        upiId: OFFICIAL_UPI_ID,
+        payeeName: OFFICIAL_PAYEE_NAME,
+        orders: [],
+      });
+    }
+    const orders = Object.values(state.paymentOrders)
+      .filter((o) => o.uid === cleanUid)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return res.json({
+      upiId: OFFICIAL_UPI_ID,
+      payeeName: OFFICIAL_PAYEE_NAME,
+      orders,
+    });
+  });
+
+  app.get('/api/admin/payments', (req, res) => {
+    if (!verifyAdminToken(req.headers.authorization)) {
+      return res.status(401).json({ error: 'Admin authorization required.' });
+    }
+    const orders = Object.values(state.paymentOrders).sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt)
+    );
+    const pendingVerification = orders.filter((o) => o.status === 'utr_submitted').length;
+    const approvedOrders = orders.filter((o) => o.status === 'approved');
+    const rejectedCount = orders.filter((o) => o.status === 'rejected').length;
+    const totalApprovedInr = approvedOrders.reduce((acc, o) => acc + Number(o.amountInr || 0), 0);
+    return res.json({
+      upiId: OFFICIAL_UPI_ID,
+      payeeName: OFFICIAL_PAYEE_NAME,
+      summary: {
+        totalOrders: orders.length,
+        pendingVerification,
+        approvedCount: approvedOrders.length,
+        rejectedCount,
+        totalApprovedInr,
+      },
+      orders,
+    });
+  });
+
+  app.post('/api/admin/payments/:orderId/verify', (req, res) => {
+    if (!verifyAdminToken(req.headers.authorization)) {
+      return res.status(401).json({ error: 'Admin authorization required.' });
+    }
+    const orderId = String(req.params.orderId || '').trim();
+    const order = state.paymentOrders[orderId];
+    if (!order) {
+      return res.status(404).json({ error: 'Payment order not found.' });
+    }
+    if (order.status === 'approved') {
+      return res.status(400).json({ error: 'Payment order already approved & fulfilled.' });
+    }
+
+    const decision = String(req.body?.decision || '').trim();
+    if (decision !== 'approved' && decision !== 'rejected') {
+      return res.status(400).json({ error: 'Decision must be "approved" or "rejected".' });
+    }
+
+    const userRec = state.users[order.uid];
+    if (!userRec) {
+      return res.status(404).json({ error: 'Player account for this order no longer exists.' });
+    }
+
+    const nowIso = new Date().toISOString();
+    const adminNote = String(req.body?.adminNote || '').trim().slice(0, 240);
+
+    if (decision === 'rejected') {
+      const reason = String(req.body?.rejectionReason || '').trim().slice(0, 300);
+      if (reason.length < 3) {
+        return res.status(400).json({ error: 'Please provide a rejection reason (min 3 chars).' });
+      }
+      order.status = 'rejected';
+      order.rejectionReason = reason;
+      order.adminNote = adminNote || undefined;
+      order.verifiedAt = nowIso;
+      saveState(state);
+
+      pushUserNotification(order.uid, {
+        title: `Payment Rejected (${order.orderId})`,
+        message: `${order.planTitle} (₹${order.amountInr}): ${reason}. Re-check UTR and submit again.`,
+        type: 'security',
+      });
+      appendActivity({
+        userId: order.uid,
+        shortUserId: userRec.shortUserId,
+        username: userRec.username,
+        userName: userRec.name,
+        module: 'admin_payments',
+        action: 'Rejected UPI Payment',
+        details: `${order.orderId} · UTR ${order.utrNumber || 'none'} · Reason: ${reason}`,
+      });
+      latestBroadcastWs?.({
+        type: 'payments:update',
+        payload: { orderId: order.orderId, uid: order.uid, status: order.status },
+      });
+      return res.json({ order, user: toPublicUserRecord(userRec) });
+    }
+
+    // Authoritative server-side SKU fulfillment
+    const plan = PAYMENT_PLANS_CATALOG[order.planId];
+    if (!plan) {
+      return res.status(500).json({ error: 'Catalog SKU missing for this order.' });
+    }
+
+    const rewardsParts: string[] = [];
+
+    if (plan.coinsGrant > 0) {
+      userRec.coinsBalance += plan.coinsGrant;
+      recordCoinsLedger(userRec.uid, {
+        kind: 'buy',
+        amountCoins: plan.coinsGrant,
+        balanceAfter: userRec.coinsBalance,
+        source: `UPI Verified: ${plan.title}`,
+        details: `Order ${order.orderId} · ₹${plan.amountInr} (${order.utrNumber || 'Admin Verified'})`,
+        itemId: plan.id,
+      });
+      rewardsParts.push(`+${plan.coinsGrant.toLocaleString()} Coins`);
+    }
+
+    if (plan.charmBonus > 0) {
+      userRec.charmPoints += plan.charmBonus;
+      recordCharmLedger(
+        userRec.uid,
+        plan.charmBonus,
+        userRec.charmPoints,
+        `UPI Order ${order.orderId}: ${plan.title}`
+      );
+      rewardsParts.push(`+${plan.charmBonus} Charms`);
+    }
+
+    if (plan.xpBonus > 0) {
+      userRec.xp += plan.xpBonus;
+      userRec.level = computeLevelFromXp(userRec.xp);
+      userRec.tier = computeTierFromLevel(userRec.level);
+      rewardsParts.push(`+${plan.xpBonus} XP`);
+    }
+
+    if (plan.activenessBonus > 0) {
+      userRec.activeness = Math.min(100, (userRec.activeness || 15) + plan.activenessBonus);
+    }
+
+    if (plan.membershipTierGrant) {
+      const currentRank =
+        userRec.membershipTier === 'PREMIUM'
+          ? 2
+          : userRec.membershipTier === 'VIP'
+          ? 1
+          : 0;
+      const nextRank =
+        plan.membershipTierGrant === 'PREMIUM'
+          ? 2
+          : plan.membershipTierGrant === 'VIP'
+          ? 1
+          : 0;
+      if (nextRank >= currentRank) {
+        userRec.membershipTier = plan.membershipTierGrant;
+        userRec.membershipActivatedAt = nowIso;
+      }
+      if (plan.titleBadgeGrant) {
+        userRec.equippedTitle = plan.titleBadgeGrant;
+      }
+      rewardsParts.push(`${plan.membershipTierGrant} Membership Activated`);
+    }
+
+    if (plan.frameIdGrant) {
+      userRec.ownedFrameIds = Array.from(
+        new Set([...(userRec.ownedFrameIds || ['frame_none']), plan.frameIdGrant])
+      );
+      userRec.avatarFrame = plan.frameIdGrant;
+      rewardsParts.push('Avatar Frame Unlocked');
+    }
+
+    if (plan.skinIdGrant) {
+      userRec.ownedSkinIds = Array.from(
+        new Set([...(userRec.ownedSkinIds || []), plan.skinIdGrant])
+      );
+      userRec.equippedSkin = plan.skinIdGrant;
+      rewardsParts.push('VIP Skin Unlocked');
+    }
+
+    if (plan.approvesPlatformJoin) {
+      userRec.approvalStatus = 'approved';
+      userRec.rejectionReason = undefined;
+      userRec.kycStatus = 'verified';
+      userRec.reviewedAt = nowIso;
+      if (plan.titleBadgeGrant && !userRec.equippedTitle) {
+        userRec.equippedTitle = plan.titleBadgeGrant;
+      }
+      rewardsParts.push('Platform Join Approved');
+    }
+
+    userRec.lastActiveAt = nowIso;
+    order.status = 'approved';
+    order.rejectionReason = undefined;
+    order.adminNote = adminNote || undefined;
+    order.verifiedAt = nowIso;
+    order.fulfilledRewardsSummary = rewardsParts.join(' · ');
+
+    saveState(state);
+
+    pushUserNotification(order.uid, {
+      title: `Payment Verified · ${plan.title}`,
+      message: `₹${order.amountInr} confirmed (${order.orderId}). Unlocked: ${order.fulfilledRewardsSummary}.`,
+      type: 'reward',
+    });
+
+    appendActivity({
+      userId: order.uid,
+      shortUserId: userRec.shortUserId,
+      username: userRec.username,
+      userName: userRec.name,
+      module: 'admin_payments',
+      action: 'Approved UPI Payment & Credited',
+      details: `${order.orderId} · UTR ${order.utrNumber || 'Verified'} · ₹${order.amountInr} -> ${order.fulfilledRewardsSummary}`,
+    });
+
+    latestBroadcastWs?.({
+      type: 'payments:update',
+      payload: {
+        orderId: order.orderId,
+        uid: order.uid,
+        status: order.status,
+        fulfilledRewardsSummary: order.fulfilledRewardsSummary,
+      },
+    });
+    latestBroadcastWs?.({
+      type: 'players:update',
+      payload: {
+        uid: userRec.uid,
+        approvalStatus: userRec.approvalStatus,
+        membershipTier: userRec.membershipTier,
+      },
+    });
+
+    return res.json({ order, user: toPublicUserRecord(userRec) });
+  });
+
+  app.post('/api/auth/me/password', (req, res) => {
+    const uid = extractPlayerUid(req);
+    if (!uid || !state.users[uid]) {
+      return res.status(401).json({ error: 'Please sign in first to change your password.' });
+    }
+    const rec = state.users[uid];
+    const { currentPassword, newPassword } = req.body || {};
+    if (typeof newPassword !== 'string' || newPassword.length < 6) {
+      return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+    }
+    const existingHash = state.userPasswords[uid];
+    if (existingHash) {
+      if (typeof currentPassword !== 'string' || !verifyScryptHash(currentPassword, existingHash)) {
+        return res.status(401).json({ error: 'Current password is incorrect.' });
+      }
+      if (rec.mustChangePassword && verifyScryptHash(newPassword, existingHash)) {
+        return res.status(400).json({
+          error: 'Please choose a new password different from the sponsor temporary password.',
+        });
+      }
+    }
+    state.userPasswords[uid] = hashPasscodeScrypt(newPassword);
+    rec.mustChangePassword = false;
+    rec.tokenVersion = (rec.tokenVersion || 1) + 1;
+    rec.lastActiveAt = new Date().toISOString();
+    saveState(state);
+
+    const refreshed = issuePlayerToken(rec.uid, rec.tokenVersion);
+    setPlayerSessionCookie(res, req, refreshed.token);
+
+    appendActivity({
+      userId: rec.uid,
+      shortUserId: rec.shortUserId,
+      username: rec.username,
+      userName: rec.name,
+      module: 'auth',
+      action: 'Password Changed',
+      details: `Updated password & rotated session tokens for ${rec.shortUserId}`,
+    });
+    return res.json({
+      ok: true,
+      user: toPublicUserRecord(rec),
+      token: refreshed.token,
+      expiresAt: refreshed.expiresAt,
+    });
+  });
+
+  app.patch('/api/auth/me/privacy', (req, res) => {
+    const uid = extractPlayerUid(req);
+    if (!uid || !state.users[uid]) {
+      return res.status(401).json({ error: 'Please sign in first to update your privacy settings.' });
+    }
+    const rec = state.users[uid];
+    const prev = normalizePrivacyPrefs(rec.privacyPrefs);
+    const body = (req.body || {}) as Record<string, unknown>;
+    rec.privacyPrefs = {
+      showCity: typeof body.showCity === 'boolean' ? body.showCity : prev.showCity,
+      showBio: typeof body.showBio === 'boolean' ? body.showBio : prev.showBio,
+      showRoomId: typeof body.showRoomId === 'boolean' ? body.showRoomId : prev.showRoomId,
+      showGamingStats:
+        typeof body.showGamingStats === 'boolean' ? body.showGamingStats : prev.showGamingStats,
+    };
+    rec.lastActiveAt = new Date().toISOString();
+    saveState(state);
+    latestBroadcastWs?.({ type: 'players:update', payload: { uid } });
+    return res.json({
+      ok: true,
+      user: toPublicUserRecord(rec),
+      privacyPrefs: rec.privacyPrefs,
+    });
+  });
+
+  // 2b. Update Player Profile (Avatar, Frame, Avatar Studio Config, Name, Bio, City)
+  app.patch('/api/users/:uid/profile', (req, res) => {
+    const cleanUid = String(req.params.uid || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+    const sessionUid = extractPlayerUid(req);
+    if (sessionUid && sessionUid !== cleanUid && !verifyAdminToken(req.headers.authorization)) {
+      return res.status(403).json({ error: 'You can only update your own profile.' });
+    }
+    const rec = state.users[cleanUid];
+    if (!rec) return res.status(404).json({ error: 'Player not found.' });
+
+    const {
+      name,
+      avatarUrl,
+      avatarFrame,
+      avatarConfig,
+      equippedSkin,
+      bio,
+      city,
+      coverGradient,
+      freeFireUid,
+      pubgBgmiId,
+      wePlayId,
+    } = req.body || {};
+    const prevName = rec.name;
+    if (typeof name === 'string' && name.trim()) {
+      rec.name = name.trim().slice(0, 100);
+    }
+    recordNameChange(rec.uid, prevName, rec.name, rec.username, rec.username, 'user');
+    if (
+      typeof avatarUrl === 'string' &&
+      avatarUrl.length <= 200000 &&
+      isSafeHttpOrMediaUrl(avatarUrl, { allowRelativeAsset: true })
+    ) {
+      rec.avatarUrl = avatarUrl;
+    }
+    if (typeof avatarFrame === 'string') {
+      rec.avatarFrame = avatarFrame.slice(0, 40);
+    }
+    if (avatarConfig && typeof avatarConfig === 'object') {
+      rec.avatarConfig = avatarConfig;
+    }
+    if (typeof equippedSkin === 'string') {
+      rec.equippedSkin = equippedSkin.slice(0, 40);
+    }
+    if (typeof bio === 'string') {
+      rec.bio = bio.slice(0, 220);
+    }
+    if (typeof city === 'string') {
+      rec.city = city.slice(0, 80);
+    }
+    if (typeof coverGradient === 'string') {
+      rec.coverGradient = coverGradient.slice(0, 120);
+    }
+    if (typeof freeFireUid === 'string') {
+      rec.freeFireUid = freeFireUid.trim().slice(0, 32);
+    }
+    if (typeof pubgBgmiId === 'string') {
+      rec.pubgBgmiId = pubgBgmiId.trim().slice(0, 32);
+    }
+    if (typeof wePlayId === 'string') {
+      rec.wePlayId = wePlayId.trim().slice(0, 32);
+    }
+    rec.lastActiveAt = new Date().toISOString();
+    saveState(state);
+    latestBroadcastWs?.({ type: 'players:update', payload: { uid: cleanUid } });
+    return res.json({ user: toPublicUserRecord(rec) });
+  });
+
+  // 2c. Sync Activeness / Tasks / Coins Buy / Store Equipments (records immutable ledgers)
+  app.post('/api/users/:uid/progression', (req, res) => {
+    const cleanUid = String(req.params.uid || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+    const sessionUid = extractPlayerUid(req);
+    if (sessionUid && sessionUid !== cleanUid && !verifyAdminToken(req.headers.authorization)) {
+      return res.status(403).json({ error: 'You can only sync progression for your own account.' });
+    }
+    const rec = state.users[cleanUid];
+    if (!rec) return res.status(404).json({ error: 'Player not found.' });
+    const {
+      coinsBalance,
+      xp,
+      charmPoints,
+      activeness,
+      claimedActivenessChests,
+      completedTaskIds,
+      avatarFrame,
+      equippedSkin,
+      bestWinStreak,
+      voiceRoomSeconds,
+      claimedMissionIds,
+      equippedTitle,
+      ownedRingIds,
+      equippedRingId,
+      ownedFrameIds,
+      ownedSkinIds,
+      taskMeta,
+      claimReason,
+    } = req.body || {};
+
+    const prevCoins = rec.coinsBalance;
+    const prevTasks = new Set(rec.completedTaskIds || []);
+    const vault = ensureUserVault(cleanUid);
+
+    if (typeof coinsBalance === 'number' && Number.isFinite(coinsBalance) && coinsBalance >= 0) {
+      rec.coinsBalance = Math.min(10_000_000, Math.floor(coinsBalance));
+      const diff = rec.coinsBalance - prevCoins;
+      if (diff > 0) {
+        recordCoinsLedger(cleanUid, {
+          kind: 'claim',
+          amountCoins: diff,
+          balanceAfter: rec.coinsBalance,
+          source: String(claimReason || 'Mission / Task Claim'),
+          details: `Claimed +${diff} coins (${String(claimReason || 'Progression Sync')})`,
+        });
+      }
+    }
+    if (typeof xp === 'number' && Number.isFinite(xp) && xp >= 0) {
+      rec.xp = Math.floor(xp);
+      rec.level = computeLevelFromXp(rec.xp);
+      rec.tier = computeTierFromLevel(rec.level);
+    }
+    if (typeof charmPoints === 'number' && Number.isFinite(charmPoints) && charmPoints >= 0) {
+      const nextCharms = Math.floor(charmPoints);
+      if (nextCharms > rec.charmPoints) {
+        recordCharmLedger(cleanUid, nextCharms - rec.charmPoints, nextCharms, String(claimReason || 'Progression Reward'));
+      }
+      rec.charmPoints = nextCharms;
+    }
+    if (typeof activeness === 'number' && Number.isFinite(activeness)) {
+      rec.activeness = Math.max(0, Math.min(100, Math.floor(activeness)));
+    }
+    if (Array.isArray(claimedActivenessChests)) {
+      rec.claimedActivenessChests = claimedActivenessChests.map(Number).filter(Number.isFinite);
+    }
+    if (Array.isArray(completedTaskIds)) {
+      const nextTasks = completedTaskIds.map(String).slice(0, 60);
+      for (const tid of nextTasks) {
+        if (!prevTasks.has(tid)) {
+          vault.taskHistory.unshift({
+            id: `tsk_${crypto.randomBytes(5).toString('hex')}`,
+            taskId: tid,
+            taskTitle: String(taskMeta?.title || tid).slice(0, 120),
+            rewardCoins: Math.max(0, Number(taskMeta?.rewardCoins || Math.max(0, rec.coinsBalance - prevCoins))),
+            rewardXp: Math.max(0, Number(taskMeta?.rewardXp || 0)),
+            activenessGain: Math.max(0, Number(taskMeta?.activenessGain || 15)),
+            timestamp: new Date().toISOString(),
+          });
+        }
+      }
+      rec.completedTaskIds = nextTasks;
+    }
+    if (typeof avatarFrame === 'string') rec.avatarFrame = avatarFrame.slice(0, 40);
+    if (typeof equippedSkin === 'string') rec.equippedSkin = equippedSkin.slice(0, 40);
+    if (Array.isArray(ownedRingIds)) rec.ownedRingIds = Array.from(new Set(ownedRingIds.map(String))).slice(0, 50);
+    if (typeof equippedRingId === 'string' || equippedRingId === null) rec.equippedRingId = equippedRingId;
+    if (Array.isArray(ownedFrameIds)) rec.ownedFrameIds = Array.from(new Set(ownedFrameIds.map(String))).slice(0, 50);
+    if (Array.isArray(ownedSkinIds)) rec.ownedSkinIds = Array.from(new Set(ownedSkinIds.map(String))).slice(0, 50);
+    if (typeof bestWinStreak === 'number' && Number.isFinite(bestWinStreak) && bestWinStreak >= 0) {
+      rec.bestWinStreak = Math.max(rec.bestWinStreak || 0, Math.floor(bestWinStreak));
+    }
+    if (typeof voiceRoomSeconds === 'number' && Number.isFinite(voiceRoomSeconds) && voiceRoomSeconds >= 0) {
+      rec.voiceRoomSeconds = Math.max(rec.voiceRoomSeconds || 0, Math.floor(voiceRoomSeconds));
+    }
+    if (Array.isArray(claimedMissionIds)) {
+      rec.claimedMissionIds = Array.from(
+        new Set(claimedMissionIds.map((v) => String(v).slice(0, 40)))
+      ).slice(0, 60);
+    }
+    if (typeof equippedTitle === 'string' && equippedTitle.trim()) {
+      rec.equippedTitle = equippedTitle.trim().slice(0, 48);
+    }
+
+    rec.lastActiveAt = new Date().toISOString();
+    saveState(state);
+    latestBroadcastWs?.({ type: 'players:update', payload: { uid: cleanUid } });
+    return res.json({ user: toPublicUserRecord(rec) });
+  });
+
+  // 2d. Save Player Song Playlist to Cloud (Persists Online URLs & Cloud-Safe Audio Uploads)
+  app.post('/api/users/:uid/playlist', (req, res) => {
+    const cleanUid = String(req.params.uid || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+    const sessionUid = extractPlayerUid(req);
+    if (sessionUid && sessionUid !== cleanUid) {
+      return res.status(403).json({ error: 'You can only update your own music playlist.' });
+    }
+    const rec = state.users[cleanUid];
+    if (!rec) return res.status(404).json({ error: 'Player not found.' });
+    const tracks = Array.isArray(req.body?.tracks) ? req.body.tracks : [];
+    const sanitized = tracks
+      .slice(0, 25)
+      .filter((t: Record<string, unknown>) => t && typeof t.title === 'string')
+      .map((t: Record<string, unknown>) => ({
+        id: String(t.id || `trk_${crypto.randomBytes(4).toString('hex')}`).slice(0, 80),
+        title: String(t.title || 'Untitled Track').slice(0, 100),
+        artist: String(t.artist || 'Creator').slice(0, 80),
+        sourceType: (t.sourceType === 'uploaded' || t.sourceType === 'online' ? t.sourceType : 'synth') as 'synth' | 'online' | 'uploaded',
+        url:
+          typeof t.url === 'string' &&
+          t.url.length <= 2400000 &&
+          isSafeHttpOrMediaUrl(t.url, { allowDataAudio: true })
+            ? t.url
+            : undefined,
+        artworkUrl:
+          typeof t.artworkUrl === 'string' &&
+          t.artworkUrl.length <= 1000 &&
+          isSafeHttpOrMediaUrl(t.artworkUrl, { allowRelativeAsset: true })
+            ? t.artworkUrl
+            : undefined,
+        bpm: Number.isFinite(Number(t.bpm)) ? Math.max(50, Math.min(240, Number(t.bpm))) : 120,
+        durationLabel: String(t.durationLabel || '0:30').slice(0, 32),
+        synthPreset: (t.synthPreset === 'party' || t.synthPreset === 'chill' || t.synthPreset === 'bhangra' ? t.synthPreset : undefined) as 'lofi' | 'party' | 'chill' | 'bhangra' | undefined,
+      }));
+    rec.customPlaylistTracks = sanitized;
+    rec.lastActiveAt = new Date().toISOString();
+    appendActivity({
+      userId: cleanUid,
+      shortUserId: rec.shortUserId,
+      username: rec.username,
+      userName: rec.name,
+      module: 'music_playlist',
+      action: 'Synced Playlist to Cloud',
+      details: `Saved ${sanitized.length} playlist tracks permanently`,
+    });
+    return res.json({ tracks: rec.customPlaylistTracks });
+  });
+
+  // 2e. Authoritative Shop Purchase (Rings, Tokens/Coins Packs, Frames, Skins, Powerups)
+  app.post('/api/shop/purchase', (req, res) => {
+    const {
+      uid,
+      itemId,
+      itemType,
+      equipNow = true,
+    } = req.body || {};
+
+    if (!uid || typeof uid !== 'string' || !itemId || !itemType) {
+      return res.status(400).json({ error: 'uid, itemId, and itemType are required.' });
+    }
+    const cleanUid = uid.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+    const sessionUid = extractPlayerUid(req);
+    if (sessionUid && sessionUid !== cleanUid) {
+      return res.status(403).json({ error: 'You can only make shop purchases for your own account.' });
+    }
+    const rec = state.users[cleanUid];
+    if (!rec) return res.status(404).json({ error: 'Player account not found. Please sign in.' });
+
+    if (itemType === 'coins_pack') {
+      return res.status(402).json({
+        error: 'Coins packs require verified UPI payment through IOIS PLAY Official Checkout.',
+      });
+    }
+
+    const sku = SHOP_SKU_CATALOG[String(itemId)];
+    if (!sku) {
+      return res.status(400).json({ error: 'Unknown or invalid shop SKU ID.' });
+    }
+
+    const authoritativeType = sku.itemType;
+    const authoritativeName = sku.name;
+    const authoritativeFrameId = sku.frameId;
+    const cleanPrice = sku.priceCoins;
+    const cleanCharms = sku.charmBonus || 0;
+    const cleanXp = sku.xpBonus || 0;
+    const cleanAct = sku.activenessBonus || 0;
+
+    if (authoritativeType === 'ring') {
+      const owned = new Set(rec.ownedRingIds || []);
+      if (owned.has(sku.id)) {
+        rec.equippedRingId = sku.id;
+        saveState(state);
+        latestBroadcastWs?.({ type: 'players:update', payload: { uid: cleanUid } });
+        return res.json({ user: toPublicUserRecord(rec), alreadyOwned: true });
+      }
+    }
+    if (authoritativeType === 'frame' && authoritativeFrameId) {
+      const owned = new Set(rec.ownedFrameIds || ['frame_none']);
+      if (owned.has(authoritativeFrameId)) {
+        rec.avatarFrame = authoritativeFrameId;
+        saveState(state);
+        latestBroadcastWs?.({ type: 'players:update', payload: { uid: cleanUid } });
+        return res.json({ user: toPublicUserRecord(rec), alreadyOwned: true });
+      }
+    }
+    if (authoritativeType === 'skin') {
+      const owned = new Set(rec.ownedSkinIds || []);
+      if (owned.has(sku.id)) {
+        rec.equippedSkin = sku.id;
+        saveState(state);
+        latestBroadcastWs?.({ type: 'players:update', payload: { uid: cleanUid } });
+        return res.json({ user: toPublicUserRecord(rec), alreadyOwned: true });
+      }
+    }
+
+    if (rec.coinsBalance < cleanPrice) {
+      return res.status(400).json({ error: `Not enough coins (need ${cleanPrice}, balance ${rec.coinsBalance}).` });
+    }
+
+    rec.coinsBalance -= cleanPrice;
+    recordCoinsLedger(cleanUid, {
+      kind: 'buy',
+      amountCoins: -cleanPrice,
+      balanceAfter: rec.coinsBalance,
+      source: authoritativeName,
+      details: `Purchased ${authoritativeName} for ${cleanPrice} coins`,
+      itemId: sku.id,
+    });
+
+    if (cleanCharms > 0) {
+      rec.charmPoints += cleanCharms;
+      recordCharmLedger(cleanUid, cleanCharms, rec.charmPoints, `Shop: ${authoritativeName}`);
+    }
+    if (cleanXp > 0) {
+      rec.xp += cleanXp;
+      rec.level = computeLevelFromXp(rec.xp);
+      rec.tier = computeTierFromLevel(rec.level);
+    }
+    if (cleanAct > 0) {
+      rec.activeness = Math.min(100, (rec.activeness || 0) + cleanAct);
+    }
+
+    if (authoritativeType === 'ring') {
+      rec.ownedRingIds = Array.from(new Set([...(rec.ownedRingIds || []), sku.id]));
+      if (equipNow) rec.equippedRingId = sku.id;
+    } else if (authoritativeType === 'frame' && authoritativeFrameId) {
+      rec.ownedFrameIds = Array.from(new Set([...(rec.ownedFrameIds || ['frame_none']), authoritativeFrameId]));
+      if (equipNow) rec.avatarFrame = authoritativeFrameId;
+    } else if (authoritativeType === 'skin') {
+      rec.ownedSkinIds = Array.from(new Set([...(rec.ownedSkinIds || []), sku.id]));
+      if (equipNow) rec.equippedSkin = sku.id;
+    }
+
+    rec.lastActiveAt = new Date().toISOString();
+    appendActivity({
+      userId: cleanUid,
+      shortUserId: rec.shortUserId,
+      username: rec.username,
+      userName: rec.name,
+      module: 'shop',
+      action: `Bought ${authoritativeType.toUpperCase()}`,
+      details: `${authoritativeName} (-${cleanPrice} coins)`,
+    });
+    latestBroadcastWs?.({ type: 'players:update', payload: { uid: cleanUid } });
+    return res.json({ user: toPublicUserRecord(rec) });
+  });
+
+  // 2f. Authoritative Gift Send with 10% Combo Coin Return & Gift Wall Sync
+  app.post('/api/gifts/send', (req, res) => {
+    const {
+      fromUid,
+      toUid,
+      toName,
+      giftId,
+      giftName,
+      giftIcon,
+      costCoins,
+      charmBoost,
+      comboCount = 1,
+    } = req.body || {};
+
+    if (!fromUid || !giftId) {
+      return res.status(400).json({ error: 'fromUid and giftId are required.' });
+    }
+    const cleanFrom = String(fromUid).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+    const sessionUid = extractPlayerUid(req);
+    if (sessionUid && sessionUid !== cleanFrom) {
+      return res.status(403).json({ error: 'You can only send gifts from your own signed-in account.' });
+    }
+    const sender = state.users[cleanFrom];
+    if (!sender) return res.status(404).json({ error: 'Sender player account not found.' });
+
+    const cleanCost = Math.max(1, Math.min(50000, Math.floor(Number(costCoins) || 0)));
+    const cleanCharms = Math.max(0, Math.min(50000, Math.floor(Number(charmBoost) || 0)));
+    const cleanCombo = Math.max(1, Math.min(99, Math.floor(Number(comboCount) || 1)));
+
+    if (sender.coinsBalance < cleanCost) {
+      return res.status(400).json({ error: `Need ${cleanCost} coins (balance: ${sender.coinsBalance}).` });
+    }
+
+    // 10% Combo Coin Return whenever comboCount >= 2!
+    const refundedCoins = cleanCombo >= 2 ? Math.max(1, Math.round(cleanCost * 0.1)) : 0;
+    const netCost = cleanCost - refundedCoins;
+
+    sender.coinsBalance -= netCost;
+    sender.charmPoints += cleanCharms;
+    sender.giftWall = sender.giftWall || {
+      sentCount: 0,
+      receivedCount: 0,
+      totalCoinsGifted: 0,
+      totalCharmsFromGifts: 0,
+      giftsReceivedCounts: {},
+      giftsSentCounts: {},
+    };
+    sender.giftWall.sentCount += 1;
+    sender.giftWall.totalCoinsGifted += cleanCost;
+    sender.giftWall.totalCharmsFromGifts += cleanCharms;
+    sender.giftWall.giftsSentCounts[String(giftId)] =
+      (sender.giftWall.giftsSentCounts[String(giftId)] || 0) + 1;
+
+    const senderVault = ensureUserVault(cleanFrom);
+    senderVault.giftWall = sender.giftWall;
+    const nowIso = new Date().toISOString();
+    const comboMessage =
+      refundedCoins > 0
+        ? `Combo x${cleanCombo} Return! +${refundedCoins} Coins credited back to your wallet.`
+        : undefined;
+
+    senderVault.giftHistory.unshift({
+      id: `gft_${crypto.randomBytes(5).toString('hex')}`,
+      direction: 'sent',
+      giftId: String(giftId),
+      giftName: String(giftName || 'Gift'),
+      giftIcon: String(giftIcon || '🎁'),
+      counterpartUid: typeof toUid === 'string' ? toUid : undefined,
+      counterpartName: String(toName || 'Stage Partner').slice(0, 60),
+      costCoins: cleanCost,
+      refundedCoins,
+      charmBoost: cleanCharms,
+      comboCount: cleanCombo,
+      note: comboMessage,
+      timestamp: nowIso,
+    });
+
+    recordCoinsLedger(cleanFrom, {
+      kind: 'spend',
+      amountCoins: -cleanCost,
+      balanceAfter: sender.coinsBalance - refundedCoins,
+      source: `Gift Sent: ${String(giftName || giftId)}`,
+      details: `Sent ${String(giftIcon || '')} ${String(giftName || giftId)} to ${String(toName || 'Partner')}`,
+      itemId: String(giftId),
+    });
+
+    if (refundedCoins > 0) {
+      recordCoinsLedger(cleanFrom, {
+        kind: 'combo_refund',
+        amountCoins: refundedCoins,
+        balanceAfter: sender.coinsBalance,
+        source: `Gift Combo x${cleanCombo} Return`,
+        details: `Returned +${refundedCoins} coins (10% combo bonus on ${String(giftName || giftId)})`,
+        itemId: String(giftId),
+      });
+    }
+
+    if (cleanCharms > 0) {
+      recordCharmLedger(cleanFrom, cleanCharms, sender.charmPoints, `Sent Gift ${String(giftName || giftId)}`);
+    }
+
+    // Credit recipient if registered in state.users
+    const cleanTo = typeof toUid === 'string' ? toUid.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120) : '';
+    if (cleanTo && state.users[cleanTo] && cleanTo !== cleanFrom) {
+      const recip = state.users[cleanTo];
+      recip.charmPoints += cleanCharms;
+      recip.giftWall = recip.giftWall || {
+        sentCount: 0,
+        receivedCount: 0,
+        totalCoinsGifted: 0,
+        totalCharmsFromGifts: 0,
+        giftsReceivedCounts: {},
+        giftsSentCounts: {},
+      };
+      recip.giftWall.receivedCount += 1;
+      recip.giftWall.totalCharmsFromGifts += cleanCharms;
+      recip.giftWall.giftsReceivedCounts[String(giftId)] =
+        (recip.giftWall.giftsReceivedCounts[String(giftId)] || 0) + 1;
+      const recipVault = ensureUserVault(cleanTo);
+      recipVault.giftWall = recip.giftWall;
+      recipVault.giftHistory.unshift({
+        id: `gft_${crypto.randomBytes(5).toString('hex')}`,
+        direction: 'received',
+        giftId: String(giftId),
+        giftName: String(giftName || 'Gift'),
+        giftIcon: String(giftIcon || '🎁'),
+        counterpartUid: cleanFrom,
+        counterpartName: sender.name,
+        costCoins: cleanCost,
+        refundedCoins: 0,
+        charmBoost: cleanCharms,
+        comboCount: cleanCombo,
+        timestamp: nowIso,
+      });
+      recordCharmLedger(cleanTo, cleanCharms, recip.charmPoints, `Received Gift from ${sender.name}`);
+      pushUserNotification(cleanTo, {
+        title: `${String(giftIcon || '🎁')} Gift Received from ${sender.name}!`,
+        message: `Received ${String(giftName || 'Gift')} (+${cleanCharms} Charms added to your Gift Wall).`,
+        type: 'reward',
+      });
+    }
+
+    appendActivity({
+      userId: cleanFrom,
+      shortUserId: sender.shortUserId,
+      username: sender.username,
+      userName: sender.name,
+      module: 'gifts',
+      action: cleanCombo >= 2 ? `Sent Gift Combo x${cleanCombo}` : 'Sent Virtual Gift',
+      details: `${String(giftIcon || '')} ${String(giftName || giftId)} to ${String(toName || 'Partner')} (-${cleanCost} coins${refundedCoins ? `, +${refundedCoins} combo return` : ''})`,
+    });
+
+    latestBroadcastWs?.({
+      type: 'stage:gift',
+      payload: {
+        fromUid: cleanFrom,
+        fromName: sender.name,
+        toUid: cleanTo || undefined,
+        toName: String(toName || 'Partner'),
+        giftId,
+        giftName,
+        giftIcon,
+        comboCount: cleanCombo,
+        refundedCoins,
+      },
+    });
+    latestBroadcastWs?.({ type: 'players:update', payload: { uid: cleanFrom } });
+
+    return res.json({
+      user: toPublicUserRecord(sender),
+      refundedCoins,
+      comboMessage,
+    });
+  });
+
+  // 2g. Read Full Immutable User Cloud Vault (Ownership + Admin Authorized)
+  app.get('/api/users/:uid/vault', (req, res) => {
+    const cleanUid = String(req.params.uid || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+    const rec = state.users[cleanUid];
+    if (!rec) return res.status(404).json({ error: 'Player vault not found.' });
+
+    const isAdmin = verifyAdminToken(req.headers.authorization);
+    const sessionUid = extractPlayerUid(req);
+    if (!isAdmin) {
+      if (sessionUid && sessionUid !== cleanUid) {
+        return res.status(403).json({ error: 'Cannot inspect another player vault.' });
+      }
+      if (!sessionUid) {
+        return res.status(401).json({ error: 'Please sign in to access your Cloud History Vault.' });
+      }
+    }
+
+    const hadVault = Boolean(state.userVaults[cleanUid]);
+    const vault = ensureUserVault(cleanUid);
+    if (!hadVault) {
+      saveState(state);
+    }
+    return res.json({
+      vault,
+      user: toPublicUserRecord(rec),
+    });
+  });
+
+  // 3. Claim / Update Unique Symbol-Free Username (Global Cross-Field Collision Guard + Ownership)
+  app.post('/api/users/username', (req, res) => {
+    const { uid, username } = req.body || {};
+    if (!uid || typeof uid !== 'string' || typeof username !== 'string') {
+      return res.status(400).json({ error: 'uid and username are required.' });
+    }
+    const cleanUid = uid.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+    const sessionUid = extractPlayerUid(req);
+    const isAdmin = verifyAdminToken(req.headers.authorization);
+    if (!isAdmin) {
+      if (sessionUid && sessionUid !== cleanUid) {
+        return res.status(403).json({ error: 'Session does not match target player.' });
+      }
+      if (!sessionUid && state.users[cleanUid]) {
+        return res.status(401).json({ error: 'Please sign in to claim or change your username.' });
+      }
+    }
+    const normalized = username.trim().toLowerCase();
+
+    if (!isValidUsername(normalized)) {
+      return res.status(400).json({
+        error: 'Username must be 3-20 lowercase letters or numbers only (no symbols or spaces).',
+      });
+    }
+
+    const ownerUid = state.usernameIndex[normalized];
+    if ((ownerUid && ownerUid !== cleanUid) || isCodeGloballyTaken(normalized, cleanUid)) {
+      return res.status(409).json({
+        error: 'This username matches another player ID, room ID, gaming ID, or username. Choose another.',
+      });
+    }
+
+    let userRec = state.users[cleanUid];
+    if (!userRec) {
+      const shortUserId = generateUniqueShortId();
+      const fixedRoomId = generateUniqueFixedRoomId();
+      const fixedGamingId = generateUniqueFixedGamingId();
+      userRec = {
+        uid: cleanUid,
+        shortUserId,
+        fixedRoomId,
+        fixedGamingId,
+        name: normalized,
+        email: 'player@ioisplay.gg',
+        avatarFrame: 'frame_none',
+        activeness: 15,
+        claimedActivenessChests: [],
+        completedTaskIds: [],
+        role: 'user',
+        tier: 'Bronze',
+        kycStatus: 'unverified',
+        coinsBalance: 1500,
+        xp: 400,
+        level: 3,
+        charmPoints: 250,
+        gamesPlayed: 0,
+        gamesWon: 0,
+        winStreak: 0,
+        joinedDate: new Date().toISOString().slice(0, 10),
+        lastActiveAt: new Date().toISOString(),
+        lastModuleUsed: 'squad',
+        totalActionsCount: 0,
+      };
+      state.users[cleanUid] = userRec;
+      state.shortIdIndex[shortUserId] = cleanUid;
+      state.fixedRoomIndex[fixedRoomId] = cleanUid;
+      state.fixedGamingIndex[fixedGamingId] = cleanUid;
+    }
+
+    if (userRec.username && state.usernameIndex[userRec.username] === cleanUid) {
+      delete state.usernameIndex[userRec.username];
+    }
+
+    const prevUsername = userRec.username;
+    userRec.username = normalized;
+    state.usernameIndex[normalized] = cleanUid;
+    recordNameChange(cleanUid, userRec.name, userRec.name, prevUsername, normalized, 'user');
+
+    appendActivity({
+      userId: cleanUid,
+      shortUserId: userRec.shortUserId,
+      username: normalized,
+      userName: userRec.name,
+      module: 'identity',
+      action: 'Claimed Gamer Tag',
+      details: `Set unique squad handle @${normalized} (paired with ${userRec.shortUserId})`,
+    });
+
+    return res.json({ user: toPublicUserRecord(userRec) });
+  });
+
+  // 4. Dual Squad Invite Resolver (works with BOTH PLAYERRKxx User/Sponsor ID and @username)
+  app.get('/api/referrals/resolve/:code', (req, res) => {
+    const raw = String(req.params.code || '').trim();
+    if (!raw) return res.status(400).json({ error: 'Player identifier required.' });
+
+    const upper = raw.toUpperCase();
+    const lower = raw.toLowerCase().replace(/^@/, '');
+
+    let targetUid: string | undefined;
+    let matchedBy: 'shortUserId' | 'username' | null = null;
+
+    if (isValidShortId(upper) && state.shortIdIndex[upper]) {
+      targetUid = state.shortIdIndex[upper];
+      matchedBy = 'shortUserId';
+    } else if (isValidUsername(lower) && state.usernameIndex[lower]) {
+      targetUid = state.usernameIndex[lower];
+      matchedBy = 'username';
+    }
+
+    if (!targetUid || !state.users[targetUid]) {
+      return res.status(404).json({
+        found: false,
+        error: 'No player found matching that User ID or Username.',
+      });
+    }
+
+    const u = state.users[targetUid];
+    const priv = normalizePrivacyPrefs(u.privacyPrefs);
+    return res.json({
+      found: true,
+      matchedBy,
+      referrer: {
+        uid: u.uid,
+        shortUserId: u.shortUserId,
+        username: u.username || null,
+        displayName: u.name,
+        avatarUrl: u.avatarUrl || null,
+        avatarFrame: u.avatarFrame || 'frame_none',
+        membershipTier: u.membershipTier || 'FREE',
+        verified: u.approvalStatus === 'approved',
+        city: priv.showCity ? (u.city || 'India') : null,
+        bio: priv.showBio ? (u.bio || '') : null,
+        fixedRoomId: priv.showRoomId ? u.fixedRoomId : null,
+        tier: priv.showGamingStats ? u.tier : null,
+        level: priv.showGamingStats ? u.level : null,
+        gamesWon: priv.showGamingStats ? u.gamesWon : null,
+        privacy: priv,
+      },
+    });
+  });
+
+  // 5. Log Player Activity ("Kisne Kya Use Kiya")
+  app.post('/api/activity', (req, res) => {
+    const { userId, userName, shortUserId, username, module, action, details } = req.body || {};
+    if (!userId || !module || !action) {
+      return res.status(400).json({ error: 'userId, module, and action are required.' });
+    }
+    const cleanUid = String(userId).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+    const sessionUid = extractPlayerUid(req);
+    if (sessionUid && sessionUid !== cleanUid) {
+      return res.status(403).json({ error: 'Session does not match target player.' });
+    }
+    if (!sessionUid && state.users[cleanUid]) {
+      return res.status(401).json({ error: 'Please sign in to record activity for this account.' });
+    }
+    const rec = state.users[cleanUid];
+    const log = appendActivity({
+      userId: cleanUid,
+      shortUserId: rec?.shortUserId || String(shortUserId || 'PLAYERRK00'),
+      username: rec?.username || (typeof username === 'string' ? username : undefined),
+      userName: rec?.name || String(userName || 'Player').slice(0, 100),
+      module: String(module).slice(0, 40),
+      action: String(action).slice(0, 80),
+      details: String(details || '').slice(0, 300),
+    });
+    return res.json({ ok: true, log });
+  });
+
+  // 6. Server-Authoritative Gaming Fortune Wheel (Coins + XP + Charms)
+  app.post('/api/games/wheel-spin', (req, res) => {
+    if (!state.siteConfig.dailyWheelEnabled) {
+      return res.status(403).json({ error: 'Fortune wheel is currently paused by Admin.' });
+    }
+    const { userId, userName } = req.body || {};
+    if (!userId || typeof userId !== 'string') {
+      return res.status(400).json({ error: 'Valid userId required.' });
+    }
+    const cleanUid = userId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+    const sessionUid = extractPlayerUid(req);
+    if (sessionUid && sessionUid !== cleanUid) {
+      return res.status(403).json({ error: 'Session does not match wheel player.' });
+    }
+    if (!sessionUid && state.users[cleanUid]) {
+      return res.status(401).json({ error: 'Please sign in to spin the Fortune Wheel for this account.' });
+    }
+    const rec = state.users[cleanUid];
+
+    if (rec?.lastWheelSpinAt) {
+      const elapsed = Date.now() - new Date(rec.lastWheelSpinAt).getTime();
+      const cooldownMs = 24 * 60 * 60 * 1000;
+      if (elapsed < cooldownMs) {
+        const nextAt = new Date(new Date(rec.lastWheelSpinAt).getTime() + cooldownMs).toISOString();
+        return res.status(429).json({
+          error: 'Daily spin already claimed in the last 24 hours.',
+          nextSpinAvailableAt: nextAt,
+        });
+      }
+    }
+
+    const prizeIndex = crypto.randomInt(0, WHEEL_PRIZES.length);
+    const prize = WHEEL_PRIZES[prizeIndex];
+    const mult = Math.max(1, state.siteConfig.xpMultiplier || 1);
+    const rewardCoins = prize.coins;
+    const rewardXp = Math.round(prize.xp * mult);
+    const rewardCharms = prize.charms;
+    const spinId = `SPIN-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    const nowIso = new Date().toISOString();
+
+    if (rec) {
+      rec.lastWheelSpinAt = nowIso;
+      rec.coinsBalance += rewardCoins;
+      rec.xp += rewardXp;
+      rec.level = computeLevelFromXp(rec.xp);
+      rec.tier = computeTierFromLevel(rec.level);
+      rec.charmPoints += rewardCharms;
+      recordCoinsLedger(cleanUid, {
+        kind: 'claim',
+        amountCoins: rewardCoins,
+        balanceAfter: rec.coinsBalance,
+        source: 'Daily Fortune Wheel',
+        details: `Wheel spin ${spinId}: +${rewardCoins} Coins, +${rewardXp} XP, +${rewardCharms} Charms`,
+      });
+      recordCharmLedger(cleanUid, rewardCharms, rec.charmPoints, `Daily Wheel (${spinId})`);
+    }
+
+    appendActivity({
+      userId: cleanUid,
+      shortUserId: rec?.shortUserId || 'PLAYERRK00',
+      username: rec?.username,
+      userName: rec?.name || String(userName || 'Player'),
+      module: 'daily_wheel',
+      action: 'Gaming Fortune Spin',
+      details: `Won +${rewardCoins} Coins, +${rewardXp} XP, +${rewardCharms} Charms (${spinId})`,
+    });
+
+    return res.json({
+      prizeIndex,
+      rewardCoins,
+      rewardXp,
+      rewardCharms,
+      spinId,
+      nextSpinAvailableAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+    });
+  });
+
+  // 7. Server-Authoritative Gaming Progression Endpoint (Coins, XP, Level, Charms, Win Streak)
+  app.post('/api/games/award', (req, res) => {
+    const { userId, userName, coins = 0, xp = 0, charms = 0, won = false, matchPlayed = true, gameMode = 'Arena Match' } =
+      req.body || {};
+    if (!userId || typeof userId !== 'string') {
+      return res.status(400).json({ error: 'Valid userId required.' });
+    }
+    const cleanUid = userId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+    const sessionUid = extractPlayerUid(req);
+    if (sessionUid && sessionUid !== cleanUid) {
+      return res.status(403).json({ error: 'Session does not match target player.' });
+    }
+    if (!sessionUid && state.users[cleanUid]) {
+      return res.status(401).json({ error: 'Please sign in to credit arena rewards to this account.' });
+    }
+    const rec = state.users[cleanUid];
+    const mult = Math.max(1, state.siteConfig.xpMultiplier || 1);
+    const addCoins = Math.max(0, Math.min(2000, Math.round(Number(coins) || 0)));
+    const addXp = Math.max(0, Math.min(2000, Math.round((Number(xp) || 0) * mult)));
+    const addCharms = Math.max(0, Math.min(1000, Math.round(Number(charms) || 0)));
+
+    if (rec) {
+      rec.coinsBalance += addCoins;
+      rec.xp += addXp;
+      rec.level = computeLevelFromXp(rec.xp);
+      rec.tier = computeTierFromLevel(rec.level);
+      rec.charmPoints += addCharms;
+      if (addCoins > 0) {
+        recordCoinsLedger(cleanUid, {
+          kind: 'credit',
+          amountCoins: addCoins,
+          balanceAfter: rec.coinsBalance,
+          source: String(gameMode).slice(0, 60),
+          details: `${won ? 'Victory! ' : ''}+${addCoins} Coins earned in ${String(gameMode).slice(0, 40)}`,
+        });
+      }
+      if (addCharms > 0) {
+        recordCharmLedger(cleanUid, addCharms, rec.charmPoints, String(gameMode).slice(0, 60));
+      }
+      if (matchPlayed) {
+        rec.gamesPlayed += 1;
+        if (won) {
+          rec.gamesWon += 1;
+          rec.winStreak += 1;
+          rec.bestWinStreak = Math.max(rec.bestWinStreak || 0, rec.winStreak);
+        } else {
+          rec.winStreak = 0;
+        }
+      }
+    }
+
+    const lb = state.arenaLeaderboard[cleanUid] || {
+      userId: cleanUid,
+      shortUserId: rec?.shortUserId || 'PLAYERRK00',
+      username: rec?.username,
+      userName: rec?.name || String(userName || 'Player').slice(0, 40),
+      score: 0,
+      gamesPlayed: 0,
+      gamesWon: 0,
+      level: rec?.level || 1,
+      charmPoints: rec?.charmPoints || 0,
+      lastPlayedAt: new Date().toISOString(),
+    };
+    lb.score += addXp + addCoins;
+    if (matchPlayed) lb.gamesPlayed += 1;
+    if (won) lb.gamesWon = (lb.gamesWon || 0) + 1;
+    lb.level = rec?.level || lb.level;
+    lb.charmPoints = rec?.charmPoints || lb.charmPoints;
+    lb.lastPlayedAt = new Date().toISOString();
+    state.arenaLeaderboard[cleanUid] = lb;
+
+    appendActivity({
+      userId: cleanUid,
+      shortUserId: lb.shortUserId,
+      username: lb.username,
+      userName: lb.userName,
+      module: 'gaming_arena',
+      action: String(gameMode).slice(0, 60),
+      details: `${won ? 'Victory! ' : ''}+${addCoins} Coins · +${addXp} XP · +${addCharms} Charms`,
+    });
+
+    return res.json({
+      awarded: { coins: addCoins, xp: addXp, charms: addCharms },
+      user: rec || null,
+    });
+  });
+
+  // 8. Live Trivia API (OpenTDB with safe entity decoding + curated fallback)
+  app.get('/api/games/trivia', async (_req, res) => {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const response = await fetch(
+        'https://opentdb.com/api.php?amount=8&type=multiple',
+        { signal: controller.signal }
+      );
+      clearTimeout(timer);
+      if (response.ok) {
+        const data = (await response.json()) as {
+          response_code?: number;
+          results?: Array<{
+            category: string;
+            difficulty: string;
+            question: string;
+            correct_answer: string;
+            incorrect_answers: string[];
+          }>;
+        };
+        if (data.response_code === 0 && Array.isArray(data.results) && data.results.length > 0) {
+          const questions = data.results.map((q, idx) => {
+            const correct = decodeHtmlEntitiesSafe(q.correct_answer);
+            const allOptions = [
+              correct,
+              ...q.incorrect_answers.map((a) => decodeHtmlEntitiesSafe(a)),
+            ];
+            for (let i = allOptions.length - 1; i > 0; i--) {
+              const j = crypto.randomInt(0, i + 1);
+              [allOptions[i], allOptions[j]] = [allOptions[j], allOptions[i]];
+            }
+            return {
+              id: `live_triv_${Date.now()}_${idx}`,
+              category: decodeHtmlEntitiesSafe(q.category),
+              difficulty: q.difficulty,
+              question: decodeHtmlEntitiesSafe(q.question),
+              correctAnswer: correct,
+              options: allOptions,
+            };
+          });
+          return res.json({ source: 'live_opentdb', questions });
+        }
+      }
+    } catch {
+      // Fallback gracefully
+    }
+    return res.json({ source: 'curated', questions: CURATED_TRIVIA_FALLBACK });
+  });
+
+  // 9. Live Non-Repeating Sketch Word API (Random Word / Datamuse API + Server History)
+  app.get('/api/games/sketch/prompt', async (req, res) => {
+    const excludeParam = String(req.query.exclude || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    const blocked = new Set([
+      ...excludeParam,
+      ...state.usedSketchWords.map((w) => w.toLowerCase()),
+    ]);
+
+    let candidates: string[] = [];
+    let source: 'live_word_api' | 'curated' = 'curated';
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      const r = await fetch('https://random-word-api.herokuapp.com/word?number=10', {
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (r.ok) {
+        const list = (await r.json()) as string[];
+        if (Array.isArray(list)) {
+          candidates = list
+            .map((w) => String(w).trim())
+            .filter((w) => /^[a-zA-Z]{4,11}$/.test(w))
+            .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+          if (candidates.length > 0) source = 'live_word_api';
+        }
+      }
+    } catch {
+      // Try Datamuse secondary live word API
+    }
+
+    if (candidates.length === 0) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3500);
+        const r = await fetch('https://api.datamuse.com/words?ml=object&max=30', {
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        if (r.ok) {
+          const list = (await r.json()) as Array<{ word: string }>;
+          if (Array.isArray(list)) {
+            candidates = list
+              .map((item) => String(item.word || '').trim())
+              .filter((w) => /^[a-zA-Z]{4,11}$/.test(w))
+              .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+            if (candidates.length > 0) source = 'live_word_api';
+          }
+        }
+      } catch {
+        // Fallback to curated pool
+      }
+    }
+
+    const availableLive = candidates.filter((w) => !blocked.has(w.toLowerCase()));
+    let chosenWord =
+      availableLive.length > 0
+        ? availableLive[crypto.randomInt(0, availableLive.length)]
+        : '';
+
+    if (!chosenWord) {
+      const availableCurated = CURATED_SKETCH_POOL.filter((w) => !blocked.has(w.toLowerCase()));
+      if (availableCurated.length > 0) {
+        chosenWord = availableCurated[crypto.randomInt(0, availableCurated.length)];
+      } else {
+        state.usedSketchWords = [];
+        chosenWord = CURATED_SKETCH_POOL[crypto.randomInt(0, CURATED_SKETCH_POOL.length)];
+      }
+      source = 'curated';
+    }
+
+    state.usedSketchWords.push(chosenWord);
+    if (state.usedSketchWords.length > 150) {
+      state.usedSketchWords = state.usedSketchWords.slice(-150);
+    }
+    saveState(state);
+
+    return res.json({ word: chosenWord, source });
+  });
+
+  // 9b. Server-Side Sketch Drawing Deduplication
+  app.post('/api/games/sketch/verify', (req, res) => {
+    const { fingerprint, word, userId } = req.body || {};
+    if (typeof fingerprint !== 'string' || fingerprint.length < 16) {
+      return res.status(400).json({ error: 'Valid drawing fingerprint required.' });
+    }
+    if (state.usedSketchFingerprints.includes(fingerprint)) {
+      return res.status(409).json({
+        unique: false,
+        error: 'Duplicate drawing detected on server! Ek hi drawing repeat nahi hona chahiye.',
+      });
+    }
+    state.usedSketchFingerprints.push(fingerprint);
+    if (state.usedSketchFingerprints.length > 500) {
+      state.usedSketchFingerprints = state.usedSketchFingerprints.slice(-500);
+    }
+    if (userId && state.users[userId]) {
+      appendActivity({
+        userId,
+        shortUserId: state.users[userId].shortUserId,
+        username: state.users[userId].username,
+        userName: state.users[userId].name,
+        module: 'voice3d_sketch',
+        action: 'Unique Drawing Verified',
+        details: `Verified non-repeating artwork for "${String(word || 'Sketch').slice(0, 40)}"`,
+      });
+    } else {
+      saveState(state);
+    }
+    return res.json({
+      unique: true,
+      totalVerified: state.usedSketchFingerprints.length,
+    });
+  });
+
+  // 10. Live Gaming Arena Leaderboard
+  app.get('/api/games/arena/leaderboard', (_req, res) => {
+    const entries = Object.values(state.arenaLeaderboard)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 25);
+    res.json({ leaderboard: entries });
+  });
+
+  // 10b. Live iTunes Online Music Search API Proxy
+  app.get('/api/music/search', async (req, res) => {
+    const query = String(req.query.q || 'trending party hits').trim().slice(0, 80);
+    if (!query) {
+      return res.status(400).json({ error: 'Search query required.' });
+    }
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const r = await fetch(
+        `https://itunes.apple.com/search?media=music&entity=song&limit=12&term=${encodeURIComponent(query)}`,
+        { signal: controller.signal }
+      );
+      clearTimeout(timer);
+      if (!r.ok) {
+        return res.json({ source: 'live_itunes', tracks: [] });
+      }
+      const data = (await r.json()) as {
+        results?: Array<{
+          trackId: number;
+          trackName?: string;
+          artistName?: string;
+          previewUrl?: string;
+          artworkUrl100?: string;
+          trackTimeMillis?: number;
+        }>;
+      };
+      const tracks = (data.results || [])
+        .filter((item) => item.previewUrl && item.previewUrl.startsWith('https://'))
+        .map((item) => {
+          const secs = Math.min(30, Math.round((item.trackTimeMillis || 30000) / 1000));
+          return {
+            id: `itunes_${item.trackId}`,
+            title: String(item.trackName || 'Live Track').slice(0, 80),
+            artist: String(item.artistName || 'Artist').slice(0, 60),
+            sourceType: 'online' as const,
+            url: item.previewUrl,
+            artworkUrl: item.artworkUrl100,
+            bpm: 120,
+            durationLabel: `0:${String(secs).padStart(2, '0')} Preview`,
+          };
+        });
+      return res.json({ source: 'live_itunes', tracks });
+    } catch {
+      return res.json({ source: 'live_itunes', tracks: [] });
+    }
+  });
+
+  // 10c–10h. Modular Social, Friends, Moments, Stories, DMs, Global Chat, Guilds, Notifications & Tournaments Routes
+  registerSocialRoutes(app, {
+    state,
+    defaultAvatarSvg: DEFAULT_SERVER_AVATAR_SVG,
+    saveState: () => saveState(state),
+    extractPlayerUid,
+    verifyAdminToken,
+    buildDirectoryForUser,
+    pushUserNotification,
+    appendActivity,
+    broadcastWs: (message) => latestBroadcastWs?.(message),
+  });
+
+  // 10i. Authoritative Live Multiplayer Game Rooms (Connect-4, Ludo Sprint & Tic-Tac-Toe) — shared REST + WebSocket engine
+  const gameRooms = new Map<string, MultiplayerGameRoomState>();
+
+  function getRoomSummaries() {
+    return Array.from(gameRooms.values()).map((r) => ({
+      roomId: r.roomId,
+      gameType: r.gameType,
+      status: r.status,
+      playerCount: r.players.length,
+      maxPlayers: r.gameType === 'ludo' ? 4 : 2,
+      hostName: r.players[0]?.userName || 'Host',
+    }));
+  }
+
+  function broadcastGameRoom(room: MultiplayerGameRoomState) {
+    latestBroadcastWs?.({ type: 'game:state', payload: room });
+    latestBroadcastWs?.({ type: 'game:list', payload: getRoomSummaries() });
+  }
+
+  function createEmptyConnect4Board(): number[][] {
+    return Array.from({ length: 6 }, () => Array(7).fill(0));
+  }
+
+  function checkTicTacToeWin(board: number[], piece: number): number[] | null {
+    const lines = [
+      [0, 1, 2],
+      [3, 4, 5],
+      [6, 7, 8],
+      [0, 3, 6],
+      [1, 4, 7],
+      [2, 5, 8],
+      [0, 4, 8],
+      [2, 4, 6],
+    ];
+    for (const line of lines) {
+      if (board[line[0]] === piece && board[line[1]] === piece && board[line[2]] === piece) {
+        return line;
+      }
+    }
+    return null;
+  }
+
+  function awardMultiplayerWinner(slot: MultiplayerPlayerSlot | undefined, gameLabel: string) {
+    if (!slot || slot.isBot) return;
+    const rec = state.users[slot.userId];
+    const mult = Math.max(1, state.siteConfig.xpMultiplier || 1);
+    const coins = 80;
+    const xp = Math.round(120 * mult);
+    const charms = 25;
+    if (rec) {
+      rec.coinsBalance += coins;
+      rec.xp += xp;
+      rec.level = computeLevelFromXp(rec.xp);
+      rec.tier = computeTierFromLevel(rec.level);
+      rec.charmPoints += charms;
+      rec.gamesPlayed += 1;
+      rec.gamesWon += 1;
+      rec.winStreak += 1;
+      rec.bestWinStreak = Math.max(rec.bestWinStreak || 0, rec.winStreak);
+    }
+    const lb = state.arenaLeaderboard[slot.userId] || {
+      userId: slot.userId,
+      shortUserId: slot.shortUserId,
+      userName: slot.userName,
+      score: 0,
+      gamesPlayed: 0,
+      gamesWon: 0,
+      level: rec?.level || 1,
+      charmPoints: rec?.charmPoints || 0,
+      lastPlayedAt: new Date().toISOString(),
+    };
+    lb.score += coins + xp;
+    lb.gamesPlayed += 1;
+    lb.gamesWon = (lb.gamesWon || 0) + 1;
+    lb.level = rec?.level || lb.level;
+    lb.charmPoints = rec?.charmPoints || lb.charmPoints;
+    lb.lastPlayedAt = new Date().toISOString();
+    state.arenaLeaderboard[slot.userId] = lb;
+    appendActivity({
+      userId: slot.userId,
+      shortUserId: slot.shortUserId,
+      username: rec?.username,
+      userName: slot.userName,
+      module: 'multiplayer_game',
+      action: `${gameLabel} Victory`,
+      details: `Won online match (+${coins} Coins, +${xp} XP, +${charms} Charms)`,
+    });
+  }
+
+  function createGameRoomRecord(params: {
+    actorUid: string;
+    shortUserId?: string;
+    userName?: string;
+    gameType: 'connect4' | 'ludo' | 'tictactoe';
+    withBot?: boolean;
+    botCount?: number;
+    roomId?: string;
+  }): MultiplayerGameRoomState {
+    const gameType = params.gameType;
+    const withBot = Boolean(params.withBot);
+    const botCount = Math.max(1, Math.min(3, Number(params.botCount) || (gameType === 'ludo' ? 3 : 1)));
+    const prefix = gameType === 'connect4' ? 'C4' : gameType === 'ludo' ? 'LD' : 'TT';
+    const roomId =
+      typeof params.roomId === 'string' && /^[A-Z0-9]{4,8}$/.test(params.roomId.toUpperCase())
+        ? params.roomId.toUpperCase()
+        : `${prefix}${crypto.randomInt(1000, 9999)}`;
+
+    const verifiedRec = state.users[params.actorUid];
+    const hostSlot: MultiplayerPlayerSlot = {
+      userId: params.actorUid,
+      shortUserId: verifiedRec?.shortUserId || String(params.shortUserId || 'PLAYERRK00'),
+      userName: verifiedRec?.name || String(params.userName || 'Player').slice(0, 32),
+      slotIndex: 0,
+      color: LUDO_COLORS[0],
+    };
+
+    const players: MultiplayerPlayerSlot[] = [hostSlot];
+    if (withBot) {
+      const count = gameType === 'ludo' ? botCount : 1;
+      for (let i = 1; i <= count; i++) {
+        players.push({
+          userId: `bot_${roomId}_${i}`,
+          shortUserId: `BOT00${i}`,
+          userName: i === 1 ? 'CyberBot' : i === 2 ? 'NovaBot' : 'ApexBot',
+          slotIndex: i,
+          color: LUDO_COLORS[i % LUDO_COLORS.length],
+          isBot: true,
+        });
+      }
+    }
+
+    let room: MultiplayerGameRoomState;
+    if (gameType === 'connect4') {
+      room = {
+        roomId,
+        gameType: 'connect4',
+        status: players.length >= 2 ? 'playing' : 'waiting',
+        players,
+        board: createEmptyConnect4Board(),
+        turnSlot: 0,
+        winnerSlot: null,
+        updatedAt: new Date().toISOString(),
+      };
+    } else if (gameType === 'tictactoe') {
+      room = {
+        roomId,
+        gameType: 'tictactoe',
+        status: players.length >= 2 ? 'playing' : 'waiting',
+        players,
+        board: Array(9).fill(0),
+        turnSlot: 0,
+        winnerSlot: null,
+        lastMoveIndex: null,
+        updatedAt: new Date().toISOString(),
+      };
+    } else {
+      room = {
+        roomId,
+        gameType: 'ludo',
+        status: players.length >= 2 ? 'playing' : 'waiting',
+        players,
+        positions: players.map(() => 0),
+        turnSlot: 0,
+        lastRoll: null,
+        lastEvent: withBot
+          ? '4-Player Ludo Sprint ready! Roll the dice.'
+          : 'Waiting for 2–4 online players (or host can start anytime).',
+        winnerSlot: null,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    gameRooms.set(roomId, room);
+    return room;
+  }
+
+  function joinGameRoomRecord(
+    room: MultiplayerGameRoomState,
+    uid: string,
+    shortUserId?: string,
+    userName?: string
+  ): { ok: true; room: MultiplayerGameRoomState } | { ok: false; error: string; status: number } {
+    const verifiedRec = state.users[uid];
+    const already = room.players.find((pl) => pl.userId === uid);
+    if (!already) {
+      const maxPlayers = room.gameType === 'ludo' ? 4 : 2;
+      if (room.players.length >= maxPlayers) {
+        return { ok: false, error: `Room ${room.roomId} is full.`, status: 409 };
+      }
+      const nextSlot = room.players.length;
+      room.players.push({
+        userId: uid,
+        shortUserId: verifiedRec?.shortUserId || String(shortUserId || 'PLAYERRK00'),
+        userName: verifiedRec?.name || String(userName || 'Challenger').slice(0, 32),
+        slotIndex: nextSlot,
+        color: LUDO_COLORS[nextSlot % LUDO_COLORS.length],
+      });
+      if (room.gameType === 'ludo') {
+        room.positions.push(0);
+        room.lastEvent = `${String(userName || verifiedRec?.name || 'Challenger')} joined the Ludo race!`;
+      }
+      if (room.players.length >= 2 && room.status === 'waiting') {
+        room.status = 'playing';
+      }
+      room.updatedAt = new Date().toISOString();
+    }
+    return { ok: true, room };
+  }
+
+  function playConnect4MoveOnRoom(room: Connect4GameState, uid: string, col: number): boolean {
+    if (room.status !== 'playing') return false;
+    const currentPlayer = room.players[room.turnSlot];
+    if (!currentPlayer || currentPlayer.userId !== uid) return false;
+    if (!Number.isInteger(col) || col < 0 || col > 6) return false;
+
+    const applyConnect4Move = (targetCol: number, slotIdx: number): boolean => {
+      let landedRow = -1;
+      for (let r = 5; r >= 0; r--) {
+        if (room.board[r][targetCol] === 0) {
+          room.board[r][targetCol] = slotIdx + 1;
+          landedRow = r;
+          break;
+        }
+      }
+      if (landedRow === -1) return false;
+      room.lastMove = { row: landedRow, col: targetCol, slot: slotIdx };
+      const winCells = checkConnect4Win(room.board, slotIdx + 1);
+      if (winCells) {
+        room.status = 'finished';
+        room.winnerSlot = slotIdx;
+        room.winningCells = winCells;
+        awardMultiplayerWinner(room.players[slotIdx], 'Connect-4 Duel');
+      } else if (room.board[0].every((cell) => cell !== 0)) {
+        room.status = 'finished';
+        room.winnerSlot = -1;
+      } else {
+        room.turnSlot = (slotIdx + 1) % 2;
+      }
+      room.updatedAt = new Date().toISOString();
+      return true;
+    };
+
+    if (!applyConnect4Move(col, room.turnSlot)) return false;
+
+    if (room.status === 'playing' && room.players[room.turnSlot]?.isBot) {
+      const validCols = [0, 1, 2, 3, 4, 5, 6].filter((c) => room.board[0][c] === 0);
+      if (validCols.length > 0) {
+        let chosen = validCols[crypto.randomInt(0, validCols.length)];
+        if (validCols.includes(3) && crypto.randomInt(0, 10) > 4) chosen = 3;
+        applyConnect4Move(chosen, room.turnSlot);
+      }
+    }
+    return true;
+  }
+
+  function playTicTacToeMoveOnRoom(room: TicTacToeGameState, uid: string, index: number): boolean {
+    if (room.status !== 'playing') return false;
+    const currentPlayer = room.players[room.turnSlot];
+    if (!currentPlayer || currentPlayer.userId !== uid) return false;
+    if (!Number.isInteger(index) || index < 0 || index > 8) return false;
+
+    const applyTttMove = (cellIdx: number, slotIdx: number): boolean => {
+      if (room.board[cellIdx] !== 0) return false;
+      room.board[cellIdx] = slotIdx + 1;
+      room.lastMoveIndex = cellIdx;
+      const winLine = checkTicTacToeWin(room.board, slotIdx + 1);
+      if (winLine) {
+        room.status = 'finished';
+        room.winnerSlot = slotIdx;
+        room.winningLine = winLine;
+        awardMultiplayerWinner(room.players[slotIdx], 'Tic-Tac-Toe Live');
+      } else if (room.board.every((cell) => cell !== 0)) {
+        room.status = 'finished';
+        room.winnerSlot = -1;
+      } else {
+        room.turnSlot = (slotIdx + 1) % 2;
+      }
+      room.updatedAt = new Date().toISOString();
+      return true;
+    };
+
+    if (!applyTttMove(index, room.turnSlot)) return false;
+
+    if (room.status === 'playing' && room.players[room.turnSlot]?.isBot) {
+      const openCells = room.board
+        .map((v, i) => (v === 0 ? i : -1))
+        .filter((i) => i !== -1);
+      if (openCells.length > 0) {
+        const botSlot = room.turnSlot;
+        const botPiece = botSlot + 1;
+        const humanPiece = botPiece === 1 ? 2 : 1;
+        let chosen = -1;
+        // Try winning move, then block, then center
+        for (const c of openCells) {
+          room.board[c] = botPiece;
+          if (checkTicTacToeWin(room.board, botPiece)) chosen = c;
+          room.board[c] = 0;
+          if (chosen !== -1) break;
+        }
+        if (chosen === -1) {
+          for (const c of openCells) {
+            room.board[c] = humanPiece;
+            if (checkTicTacToeWin(room.board, humanPiece)) chosen = c;
+            room.board[c] = 0;
+            if (chosen !== -1) break;
+          }
+        }
+        if (chosen === -1 && room.board[4] === 0) chosen = 4;
+        if (chosen === -1) chosen = openCells[crypto.randomInt(0, openCells.length)];
+        applyTttMove(chosen, botSlot);
+      }
+    }
+    return true;
+  }
+
+  function playLudoRollOnRoom(room: LudoGameState, uid: string): boolean {
+    if (room.status !== 'playing') return false;
+    const currentPlayer = room.players[room.turnSlot];
+    if (!currentPlayer || currentPlayer.userId !== uid) return false;
+
+    const executeRoll = (slotIdx: number) => {
+      if (room.status !== 'playing') return;
+      const roll = crypto.randomInt(1, 7);
+      room.lastRoll = roll;
+      const actor = room.players[slotIdx];
+      const prevPos = room.positions[slotIdx] || 0;
+      const nextPos = prevPos + roll;
+      if (nextPos > 36) {
+        room.lastEvent = `${actor.userName} rolled ${roll} (needs ${36 - prevPos} to finish!).`;
+      } else {
+        room.positions[slotIdx] = nextPos;
+        let capturedName: string | null = null;
+        if (nextPos < 36 && !LUDO_SAFE_TILES.has(nextPos)) {
+          for (let j = 0; j < room.players.length; j++) {
+            if (j !== slotIdx && room.positions[j] === nextPos) {
+              room.positions[j] = 0;
+              capturedName = room.players[j].userName;
+            }
+          }
+        }
+        if (nextPos === 36) {
+          room.status = 'finished';
+          room.winnerSlot = slotIdx;
+          room.lastEvent = `${actor.userName} rolled ${roll} and crossed the Finish Home to WIN!`;
+          awardMultiplayerWinner(actor, 'Ludo Sprint Party');
+        } else if (capturedName) {
+          room.lastEvent = `${actor.userName} rolled ${roll} and KICKED ${capturedName} back to Start!`;
+        } else {
+          room.lastEvent = `${actor.userName} rolled ${roll} → Tile ${nextPos}/36${
+            roll === 6 ? ' (Bonus Turn!)' : ''
+          }`;
+        }
+      }
+      if (room.status === 'playing' && roll !== 6) {
+        room.turnSlot = (slotIdx + 1) % room.players.length;
+      }
+      room.updatedAt = new Date().toISOString();
+    };
+
+    executeRoll(room.turnSlot);
+    let safety = 0;
+    while (
+      room.status === 'playing' &&
+      room.players[room.turnSlot]?.isBot &&
+      safety < 8
+    ) {
+      executeRoll(room.turnSlot);
+      safety++;
+    }
+    return true;
+  }
+
+  function resetGameRoomForRematch(room: MultiplayerGameRoomState) {
+    if (room.gameType === 'connect4') {
+      room.board = createEmptyConnect4Board();
+      room.status = room.players.length >= 2 ? 'playing' : 'waiting';
+      room.turnSlot = 0;
+      room.winnerSlot = null;
+      room.winningCells = undefined;
+      room.lastMove = undefined;
+    } else if (room.gameType === 'tictactoe') {
+      room.board = Array(9).fill(0);
+      room.status = room.players.length >= 2 ? 'playing' : 'waiting';
+      room.turnSlot = 0;
+      room.winnerSlot = null;
+      room.winningLine = undefined;
+      room.lastMoveIndex = null;
+    } else {
+      room.positions = room.players.map(() => 0);
+      room.status = room.players.length >= 2 ? 'playing' : 'waiting';
+      room.turnSlot = 0;
+      room.lastRoll = null;
+      room.winnerSlot = null;
+      room.lastEvent = 'Rematch started! Roll the dice.';
+    }
+    room.updatedAt = new Date().toISOString();
+  }
+
+  app.get('/api/games/rooms', (_req, res) => {
+    return res.json({ rooms: getRoomSummaries() });
+  });
+
+  app.get('/api/games/rooms/:roomId', (req, res) => {
+    const roomId = String(req.params.roomId || '').trim().toUpperCase();
+    const room = gameRooms.get(roomId);
+    if (!room) {
+      return res.status(404).json({ error: `Room ${roomId} not found.` });
+    }
+    return res.json({ room });
+  });
+
+  app.post('/api/games/rooms', (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const sessionUid = extractPlayerUid(req);
+    const actorUid = String(sessionUid || body.userId || '').trim();
+    if (!actorUid || (state.users[actorUid] && sessionUid !== actorUid)) {
+      return res.status(401).json({ error: 'Authorized player identity required to create a room.' });
+    }
+    const rawType = String(body.gameType || 'tictactoe').toLowerCase();
+    const gameType: 'connect4' | 'ludo' | 'tictactoe' =
+      rawType === 'connect4' ? 'connect4' : rawType === 'ludo' ? 'ludo' : 'tictactoe';
+    const room = createGameRoomRecord({
+      actorUid,
+      shortUserId: typeof body.shortUserId === 'string' ? body.shortUserId : undefined,
+      userName: typeof body.userName === 'string' ? body.userName : undefined,
+      gameType,
+      withBot: Boolean(body.withBot),
+      botCount: Number(body.botCount),
+      roomId: typeof body.roomId === 'string' ? body.roomId : undefined,
+    });
+    broadcastGameRoom(room);
+    return res.json({ ok: true, room, rooms: getRoomSummaries() });
+  });
+
+  app.post('/api/games/rooms/:roomId/join', (req, res) => {
+    const roomId = String(req.params.roomId || '').trim().toUpperCase();
+    const room = gameRooms.get(roomId);
+    if (!room) {
+      return res.status(404).json({ error: `Room ${roomId} not found.` });
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const sessionUid = extractPlayerUid(req);
+    const actorUid = String(sessionUid || body.userId || '').trim();
+    if (!actorUid || (state.users[actorUid] && sessionUid !== actorUid)) {
+      return res.status(401).json({ error: 'Authorized player identity required to join room.' });
+    }
+    const joined = joinGameRoomRecord(
+      room,
+      actorUid,
+      typeof body.shortUserId === 'string' ? body.shortUserId : undefined,
+      typeof body.userName === 'string' ? body.userName : undefined
+    );
+    if (!joined.ok) {
+      return res.status(joined.status).json({ error: joined.error });
+    }
+    broadcastGameRoom(joined.room);
+    return res.json({ ok: true, room: joined.room, rooms: getRoomSummaries() });
+  });
+
+  app.post('/api/games/rooms/:roomId/move', (req, res) => {
+    const roomId = String(req.params.roomId || '').trim().toUpperCase();
+    const room = gameRooms.get(roomId);
+    if (!room) {
+      return res.status(404).json({ error: `Room ${roomId} not found.` });
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const sessionUid = extractPlayerUid(req);
+    const actorUid = String(sessionUid || body.userId || '').trim();
+    if (!actorUid || (state.users[actorUid] && sessionUid !== actorUid)) {
+      return res.status(401).json({ error: 'Authorized player identity required for game move.' });
+    }
+    let moved = false;
+    if (room.gameType === 'connect4') {
+      moved = playConnect4MoveOnRoom(room, actorUid, Number(body.col));
+    } else if (room.gameType === 'tictactoe') {
+      moved = playTicTacToeMoveOnRoom(room, actorUid, Number(body.index));
+    } else {
+      moved = playLudoRollOnRoom(room, actorUid);
+    }
+    if (!moved) {
+      return res.status(409).json({ error: 'Invalid move or not your turn.', room });
+    }
+    broadcastGameRoom(room);
+    return res.json({ ok: true, room });
+  });
+
+  app.post('/api/games/rooms/:roomId/rematch', (req, res) => {
+    const roomId = String(req.params.roomId || '').trim().toUpperCase();
+    const room = gameRooms.get(roomId);
+    if (!room) {
+      return res.status(404).json({ error: `Room ${roomId} not found.` });
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const sessionUid = extractPlayerUid(req);
+    const actorUid = String(sessionUid || body.userId || '').trim();
+    if (actorUid && state.users[actorUid] && sessionUid !== actorUid) {
+      return res.status(403).json({ error: 'Session does not match player identity.' });
+    }
+    if (actorUid && !room.players.some((p) => p.userId === actorUid)) {
+      return res.status(403).json({ error: 'Only room participants can trigger a rematch.' });
+    }
+    resetGameRoomForRematch(room);
+    broadcastGameRoom(room);
+    return res.json({ ok: true, room });
+  });
+
+  // 11. Admin Bootstrap & Login (Hidden Passcode, Zero Client Exposure)
+  app.post('/api/admin/bootstrap', authRateLimiter, (req, res) => {
+    if ((process.env.ADMIN_CONTROL_PASSCODE || '').trim()) {
+      return res.status(403).json({
+        error: 'Admin passcode is managed via server environment secrets.',
+      });
+    }
+    if (state.adminPasswordHash) {
+      return res.status(403).json({
+        error: 'Admin passcode is already configured. Please log in with your password.',
+      });
+    }
+    const { password } = req.body || {};
+    if (typeof password !== 'string' || password.trim().length < 8) {
+      return res.status(400).json({
+        error: 'Choose a strong admin passcode of at least 8 characters.',
+      });
+    }
+    state.adminPasswordHash = hashPasscodeScrypt(password.trim());
+    saveState(state);
+    const session = issueAdminToken('master_admin');
+    return res.json({
+      ok: true,
+      token: session.token,
+      expiresAt: session.expiresAt,
+    });
+  });
+
+  app.post('/api/admin/login', authRateLimiter, (req, res) => {
+    const { password } = req.body || {};
+    if (typeof password !== 'string' || !password) {
+      return res.status(400).json({ error: 'Admin passcode is required.' });
+    }
+    if (!verifyPasscodeTimingSafe(password)) {
+      return res.status(401).json({ error: 'Invalid admin passcode.' });
+    }
+    const session = issueAdminToken('master_admin');
+    return res.json({
+      ok: true,
+      token: session.token,
+      expiresAt: session.expiresAt,
+    });
+  });
+
+  // 12. Protected Admin Control Panel APIs
+  app.get('/api/admin/dashboard', (req, res) => {
+    if (!verifyAdminToken(req.headers.authorization)) {
+      return res.status(401).json({ error: 'Admin authorization required.' });
+    }
+    const usersList = Object.values(state.users)
+      .sort((a, b) => a.shortUserId.localeCompare(b.shortUserId))
+      .map(toPublicUserRecord);
+    const moduleUsage: Record<string, number> = {};
+    for (const log of state.activityLogs) {
+      moduleUsage[log.module] = (moduleUsage[log.module] || 0) + 1;
+    }
+    return res.json({
+      siteConfig: state.siteConfig,
+      users: usersList,
+      activityLogs: state.activityLogs.slice(0, 250),
+      moduleUsage,
+      arenaLeaderboard: Object.values(state.arenaLeaderboard).sort((a, b) => b.score - a.score),
+      adminSheetLink: state.adminSheetLink ?? null,
+    });
+  });
+
+  app.post('/api/admin/sheet-link', (req, res) => {
+    if (!verifyAdminToken(req.headers.authorization)) {
+      return res.status(401).json({ error: 'Admin authorization required.' });
+    }
+    const spreadsheetId = String(req.body?.spreadsheetId || '').trim().slice(0, 160);
+    const spreadsheetUrl = String(req.body?.spreadsheetUrl || '').trim().slice(0, 320);
+    if (!spreadsheetId || !spreadsheetUrl) {
+      return res.status(400).json({ error: 'spreadsheetId and spreadsheetUrl are required.' });
+    }
+    state.adminSheetLink = { spreadsheetId, spreadsheetUrl };
+    saveState(state);
+    return res.json({ ok: true, adminSheetLink: state.adminSheetLink });
+  });
+
+  app.put('/api/admin/site-config', (req, res) => {
+    if (!verifyAdminToken(req.headers.authorization)) {
+      return res.status(401).json({ error: 'Admin authorization required.' });
+    }
+    const patch = req.body || {};
+    const next: SiteConfig = {
+      ...state.siteConfig,
+      announcementBanner:
+        typeof patch.announcementBanner === 'string'
+          ? patch.announcementBanner.slice(0, 240)
+          : state.siteConfig.announcementBanner,
+      maintenanceMode:
+        typeof patch.maintenanceMode === 'boolean'
+          ? patch.maintenanceMode
+          : state.siteConfig.maintenanceMode,
+      xpMultiplier:
+        typeof patch.xpMultiplier === 'number' &&
+        patch.xpMultiplier >= 1 &&
+        patch.xpMultiplier <= 5
+          ? patch.xpMultiplier
+          : state.siteConfig.xpMultiplier,
+      dailyWheelEnabled:
+        typeof patch.dailyWheelEnabled === 'boolean'
+          ? patch.dailyWheelEnabled
+          : state.siteConfig.dailyWheelEnabled,
+      voice3dEnabled:
+        typeof patch.voice3dEnabled === 'boolean'
+          ? patch.voice3dEnabled
+          : state.siteConfig.voice3dEnabled,
+      arenaGamingEnabled:
+        typeof patch.arenaGamingEnabled === 'boolean'
+          ? patch.arenaGamingEnabled
+          : state.siteConfig.arenaGamingEnabled,
+      squadEnabled:
+        typeof patch.squadEnabled === 'boolean'
+          ? patch.squadEnabled
+          : state.siteConfig.squadEnabled,
+      shopEnabled:
+        typeof patch.shopEnabled === 'boolean'
+          ? patch.shopEnabled
+          : state.siteConfig.shopEnabled,
+      mapsEnabled:
+        typeof patch.mapsEnabled === 'boolean'
+          ? patch.mapsEnabled
+          : state.siteConfig.mapsEnabled,
+      workspaceEnabled:
+        typeof patch.workspaceEnabled === 'boolean'
+          ? patch.workspaceEnabled
+          : state.siteConfig.workspaceEnabled,
+      socialEnabled:
+        typeof patch.socialEnabled === 'boolean'
+          ? patch.socialEnabled
+          : state.siteConfig.socialEnabled,
+    };
+
+    state.siteConfig = next;
+    saveState(state);
+    broadcastWs({ type: 'site:config', payload: next });
+    return res.json({ siteConfig: next });
+  });
+
+  app.post('/api/admin/users', (req, res) => {
+    if (!verifyAdminToken(req.headers.authorization)) {
+      return res.status(401).json({ error: 'Admin authorization required.' });
+    }
+    const {
+      name,
+      username,
+      email,
+      password,
+      tier,
+      kycStatus,
+      role,
+      coinsBalance,
+      xp,
+      charmPoints,
+      city,
+      bio,
+      freeFireUid,
+      pubgBgmiId,
+      wePlayId,
+    } = req.body || {};
+
+    const cleanName = String(name || '').trim().slice(0, 100);
+    const cleanEmail = String(email || '').trim().toLowerCase().slice(0, 120);
+    const cleanUsername = String(username || '').trim().toLowerCase();
+    const rawPassword = String(password || '');
+
+    if (cleanName.length < 2) {
+      return res.status(400).json({ error: 'Player name is required (min 2 chars).' });
+    }
+    if (!isValidUsername(cleanUsername)) {
+      return res.status(400).json({ error: 'Username must be 3-20 unique non-reserved lowercase alphanumeric chars.' });
+    }
+    if (state.usernameIndex[cleanUsername] || isCodeGloballyTaken(cleanUsername)) {
+      return res.status(409).json({ error: `Username @${cleanUsername} or matching ID already exists.` });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Valid email address is required.' });
+    }
+    if (Object.values(state.users).some((u) => u.email.toLowerCase() === cleanEmail)) {
+      return res.status(409).json({ error: 'An account with this email already exists.' });
+    }
+    if (rawPassword.length < 6) {
+      return res.status(400).json({ error: 'Initial password must be at least 6 characters.' });
+    }
+
+    const uid = `usr_${crypto.randomBytes(7).toString('hex')}`;
+    const shortUserId = generateUniqueShortId();
+    const fixedRoomId = generateUniqueFixedRoomId();
+    const fixedGamingId = generateUniqueFixedGamingId();
+    const initXp = Number.isFinite(Number(xp)) ? Math.max(0, Math.floor(Number(xp))) : 0;
+    const initLevel = computeLevelFromXp(initXp);
+    const initials = cleanName
+      .split(' ')
+      .map((p) => p.charAt(0))
+      .join('');
+
+    const rec: ServerUserRecord = {
+      uid,
+      shortUserId,
+      fixedRoomId,
+      fixedGamingId,
+      username: cleanUsername,
+      name: cleanName,
+      email: cleanEmail,
+      avatarUrl: makeSvgAvatar(initials, '#059669', '#0f172a'),
+      avatarFrame: 'frame_none',
+      activeness: 15,
+      claimedActivenessChests: [],
+      completedTaskIds: [],
+      bio: typeof bio === 'string' ? bio.slice(0, 220) : 'ioisplay Registered Player',
+      city: typeof city === 'string' ? city.slice(0, 80) : 'India',
+      coverGradient: 'from-slate-900 via-emerald-900 to-slate-900',
+      freeFireUid: typeof freeFireUid === 'string' ? freeFireUid.trim().slice(0, 32) : undefined,
+      pubgBgmiId: typeof pubgBgmiId === 'string' ? pubgBgmiId.trim().slice(0, 32) : undefined,
+      wePlayId: typeof wePlayId === 'string' ? wePlayId.trim().slice(0, 32) : undefined,
+      role: role === 'admin' ? 'admin' : 'user',
+      tier: ['Bronze', 'Silver', 'Gold', 'Platinum'].includes(tier)
+        ? tier
+        : computeTierFromLevel(initLevel),
+      kycStatus: ['unverified', 'pending', 'verified'].includes(kycStatus)
+        ? kycStatus
+        : 'verified',
+      coinsBalance: Number.isFinite(Number(coinsBalance))
+        ? Math.max(0, Math.floor(Number(coinsBalance)))
+        : 1500,
+      xp: initXp,
+      level: initLevel,
+      charmPoints: Number.isFinite(Number(charmPoints))
+        ? Math.max(0, Math.floor(Number(charmPoints)))
+        : 0,
+      gamesPlayed: 0,
+      gamesWon: 0,
+      winStreak: 0,
+      joinedDate: new Date().toISOString().slice(0, 10),
+      lastActiveAt: new Date().toISOString(),
+      lastModuleUsed: 'admin_control',
+      totalActionsCount: 1,
+    };
+
+    state.users[uid] = rec;
+    state.userPasswords[uid] = hashPasscodeScrypt(rawPassword);
+    state.shortIdIndex[shortUserId] = uid;
+    state.fixedRoomIndex[fixedRoomId] = uid;
+    state.fixedGamingIndex[fixedGamingId] = uid;
+    state.usernameIndex[cleanUsername] = uid;
+
+    appendActivity({
+      userId: uid,
+      shortUserId,
+      username: cleanUsername,
+      userName: rec.name,
+      module: 'admin_control',
+      action: 'Admin Created Player',
+      details: `Provisioned ${shortUserId} · Room ${fixedRoomId} · Gaming ${fixedGamingId}`,
+    });
+    latestBroadcastWs?.({ type: 'players:update', payload: { uid } });
+
+    return res.json({ user: toPublicUserRecord(rec) });
+  });
+
+  app.patch('/api/admin/users/:uid', (req, res) => {
+    if (!verifyAdminToken(req.headers.authorization)) {
+      return res.status(401).json({ error: 'Admin authorization required.' });
+    }
+    const targetUid = String(req.params.uid || '').trim();
+    const userRec = state.users[targetUid];
+    if (!userRec) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+
+    const {
+      name,
+      username,
+      email,
+      bio,
+      city,
+      avatarUrl,
+      freeFireUid,
+      pubgBgmiId,
+      wePlayId,
+      tier,
+      kycStatus,
+      coinsBalance,
+      xp,
+      charmPoints,
+      role,
+      newPassword,
+    } = req.body || {};
+
+    const prevName = userRec.name;
+    const prevUsername = userRec.username;
+    if (typeof name === 'string' && name.trim()) {
+      userRec.name = name.trim().slice(0, 100);
+    }
+    if (typeof username === 'string' && username.trim()) {
+      const normalized = username.trim().toLowerCase();
+      if (!isValidUsername(normalized)) {
+        return res.status(400).json({ error: 'Username must be 3-20 lowercase alphanumeric characters.' });
+      }
+      const existingOwner = state.usernameIndex[normalized];
+      if ((existingOwner && existingOwner !== targetUid) || isCodeGloballyTaken(normalized, targetUid)) {
+        return res.status(409).json({ error: `Username @${normalized} or matching ID is already used by another player.` });
+      }
+      if (userRec.username && state.usernameIndex[userRec.username] === targetUid) {
+        delete state.usernameIndex[userRec.username];
+      }
+      userRec.username = normalized;
+      state.usernameIndex[normalized] = targetUid;
+    }
+    recordNameChange(targetUid, prevName, userRec.name, prevUsername, userRec.username, 'admin');
+    if (typeof email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      userRec.email = email.trim().toLowerCase().slice(0, 120);
+    }
+    if (typeof bio === 'string') {
+      userRec.bio = bio.slice(0, 220);
+    }
+    if (typeof city === 'string') {
+      userRec.city = city.slice(0, 80);
+    }
+    if (
+      typeof avatarUrl === 'string' &&
+      avatarUrl.trim() &&
+      avatarUrl.length <= 200000 &&
+      isSafeHttpOrMediaUrl(avatarUrl.trim(), { allowRelativeAsset: true })
+    ) {
+      userRec.avatarUrl = avatarUrl.trim();
+    }
+    if (typeof freeFireUid === 'string') {
+      userRec.freeFireUid = freeFireUid.trim().slice(0, 32);
+    }
+    if (typeof pubgBgmiId === 'string') {
+      userRec.pubgBgmiId = pubgBgmiId.trim().slice(0, 32);
+    }
+    if (typeof wePlayId === 'string') {
+      userRec.wePlayId = wePlayId.trim().slice(0, 32);
+    }
+    if (['Bronze', 'Silver', 'Gold', 'Platinum'].includes(tier)) {
+      userRec.tier = tier;
+    }
+    if (['unverified', 'pending', 'verified'].includes(kycStatus)) {
+      userRec.kycStatus = kycStatus;
+    }
+    if (['user', 'admin'].includes(role)) {
+      userRec.role = role;
+    }
+    if (typeof coinsBalance === 'number' && Number.isFinite(coinsBalance) && coinsBalance >= 0) {
+      const nextCoins = Math.floor(coinsBalance);
+      const diff = nextCoins - userRec.coinsBalance;
+      userRec.coinsBalance = nextCoins;
+      if (diff !== 0) {
+        recordCoinsLedger(targetUid, {
+          kind: diff > 0 ? 'credit' : 'spend',
+          amountCoins: diff,
+          balanceAfter: nextCoins,
+          source: 'Admin Adjustment',
+          details: `Admin updated coins balance (${diff > 0 ? '+' : ''}${diff})`,
+        });
+      }
+    }
+    if (typeof xp === 'number' && Number.isFinite(xp) && xp >= 0) {
+      userRec.xp = Math.floor(xp);
+      userRec.level = computeLevelFromXp(userRec.xp);
+      userRec.tier = computeTierFromLevel(userRec.level);
+    }
+    if (typeof charmPoints === 'number' && Number.isFinite(charmPoints) && charmPoints >= 0) {
+      const nextChm = Math.floor(charmPoints);
+      if (nextChm !== userRec.charmPoints) {
+        recordCharmLedger(targetUid, nextChm - userRec.charmPoints, nextChm, 'Admin Adjustment');
+      }
+      userRec.charmPoints = nextChm;
+    }
+
+    let passwordUpdated = false;
+    if (typeof newPassword === 'string' && newPassword.length > 0) {
+      if (newPassword.length < 6) {
+        return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+      }
+      state.userPasswords[targetUid] = hashPasscodeScrypt(newPassword);
+      passwordUpdated = true;
+    }
+
+    appendActivity({
+      userId: userRec.uid,
+      shortUserId: userRec.shortUserId,
+      username: userRec.username,
+      userName: userRec.name,
+      module: 'admin_control',
+      action: passwordUpdated ? 'Admin Profile & Password Update' : 'Admin Player Edit',
+      details: `Updated ${userRec.shortUserId} (Lvl ${userRec.level}, coins=${userRec.coinsBalance}${
+        passwordUpdated ? ', password reset' : ''
+      })`,
+    });
+    latestBroadcastWs?.({ type: 'players:update', payload: { uid: targetUid } });
+
+    return res.json({ user: toPublicUserRecord(userRec) });
+  });
+
+  // 12b. Admin Approve / Reject Moderation (Reject preserves user + records mandatory reason)
+  app.post('/api/admin/users/:uid/moderation', (req, res) => {
+    if (!verifyAdminToken(req.headers.authorization)) {
+      return res.status(401).json({ error: 'Admin authorization required.' });
+    }
+    const targetUid = String(req.params.uid || '').trim();
+    const userRec = state.users[targetUid];
+    if (!userRec) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+    const { approvalStatus, rejectionReason } = req.body || {};
+    if (!['pending', 'approved', 'rejected'].includes(approvalStatus)) {
+      return res.status(400).json({ error: 'Invalid approvalStatus.' });
+    }
+    const cleanReason = String(rejectionReason || '').trim().slice(0, 300);
+    if (approvalStatus === 'rejected' && cleanReason.length < 3) {
+      return res.status(400).json({ error: 'Rejection reason (min 3 chars) is required so the member sees why.' });
+    }
+
+    userRec.approvalStatus = approvalStatus;
+    userRec.rejectionReason = approvalStatus === 'rejected' ? cleanReason : undefined;
+    userRec.reviewedAt = new Date().toISOString();
+
+    pushUserNotification(targetUid, {
+      title:
+        approvalStatus === 'approved'
+          ? 'Account Approved by Admin'
+          : approvalStatus === 'rejected'
+          ? 'Account Rejected by Admin'
+          : 'Account Review Updated',
+      message:
+        approvalStatus === 'approved'
+          ? `Your profile (${userRec.shortUserId}) is approved on User Details Sheet.`
+          : approvalStatus === 'rejected'
+          ? `Reason: ${cleanReason}`
+          : 'Your account status is set to pending review.',
+      type: 'security',
+    });
+
+    appendActivity({
+      userId: userRec.uid,
+      shortUserId: userRec.shortUserId,
+      username: userRec.username,
+      userName: userRec.name,
+      module: 'admin_moderation',
+      action: `Admin Marked ${approvalStatus.toUpperCase()}`,
+      details: approvalStatus === 'rejected' ? `Reason: ${cleanReason}` : `Approved in User Details Sheet`,
+    });
+    latestBroadcastWs?.({
+      type: 'players:update',
+      payload: {
+        uid: targetUid,
+        approvalStatus: userRec.approvalStatus,
+        rejectionReason: userRec.rejectionReason,
+      },
+    });
+    return res.json({ user: toPublicUserRecord(userRec) });
+  });
+
+  // 12c. Live "User Details" Cloud Sheet Endpoint
+  app.get('/api/admin/user-details-sheet', (req, res) => {
+    if (!verifyAdminToken(req.headers.authorization)) {
+      return res.status(401).json({ error: 'Admin authorization required.' });
+    }
+    const headers = [
+      'UID',
+      'Fixed Player ID',
+      'Fixed Room ID',
+      'Fixed Gaming ID',
+      'Name',
+      'Username',
+      'Email',
+      'Approval Status',
+      'Rejection Reason',
+      'KYC Status',
+      'Tier',
+      'Level',
+      'Coins Balance',
+      'XP',
+      'Charm Points',
+      'Activeness',
+      'Gifts Sent',
+      'Gifts Received',
+      'Owned Rings',
+      'Owned Frames',
+      'Owned Skins',
+      'Free Fire UID',
+      'BGMI / PUBG ID',
+      'ioisplay / WePlay ID',
+      'Total Actions',
+      'Joined Date',
+      'Last Active',
+      'Reviewed At',
+    ];
+    const rows = Object.values(state.users)
+      .sort((a, b) => a.shortUserId.localeCompare(b.shortUserId))
+      .map((u) => {
+        const wall = u.giftWall || { sentCount: 0, receivedCount: 0 };
+        return {
+          uid: u.uid,
+          shortUserId: u.shortUserId,
+          fixedRoomId: u.fixedRoomId,
+          fixedGamingId: u.fixedGamingId,
+          name: u.name,
+          username: u.username ? `@${u.username}` : '',
+          email: u.email,
+          approvalStatus: u.approvalStatus || 'pending',
+          rejectionReason: u.rejectionReason || '',
+          kycStatus: u.kycStatus,
+          tier: u.tier,
+          level: u.level,
+          coinsBalance: u.coinsBalance,
+          xp: u.xp,
+          charmPoints: u.charmPoints,
+          activeness: u.activeness ?? 15,
+          giftsSent: wall.sentCount || 0,
+          giftsReceived: wall.receivedCount || 0,
+          ownedRings: (u.ownedRingIds || []).join(', '),
+          ownedFrames: (u.ownedFrameIds || []).join(', '),
+          ownedSkins: (u.ownedSkinIds || []).join(', '),
+          freeFireUid: u.freeFireUid || '',
+          pubgBgmiId: u.pubgBgmiId || '',
+          wePlayId: u.wePlayId || '',
+          totalActionsCount: u.totalActionsCount || 0,
+          joinedDate: u.joinedDate,
+          lastActiveAt: u.lastActiveAt,
+          reviewedAt: u.reviewedAt || '',
+          membershipTier: u.membershipTier || 'FREE',
+        };
+      });
+
+    return res.json({
+      sheetTitle: 'User Details',
+      generatedAt: new Date().toISOString(),
+      headers,
+      rows,
+    });
+  });
+
+  // 12d. Admin Import Registrations (e.g. from Google Forms Responses -> User Details Sheet)
+  app.post('/api/admin/import-registrations', (req, res) => {
+    if (!verifyAdminToken(req.headers.authorization)) {
+      return res.status(401).json({ error: 'Admin authorization required.' });
+    }
+    const entries = Array.isArray(req.body?.entries) ? req.body.entries : [];
+    let importedCount = 0;
+    let skippedCount = 0;
+
+    for (const raw of entries.slice(0, 100)) {
+      const cleanEmail = String(raw?.email || '').trim().toLowerCase().slice(0, 120);
+      const cleanName = String(raw?.name || raw?.fullName || 'Form Member').trim().slice(0, 100);
+      if (!cleanName) continue;
+      if (
+        cleanEmail &&
+        Object.values(state.users).some((u) => u.email.toLowerCase() === cleanEmail)
+      ) {
+        skippedCount++;
+        continue;
+      }
+      const uid = `usr_form_${crypto.randomBytes(6).toString('hex')}`;
+      const shortUserId = generateUniqueShortId();
+      const fixedRoomId = generateUniqueFixedRoomId();
+      const fixedGamingId = generateUniqueFixedGamingId();
+      const rawUser = String(raw?.username || cleanName.replace(/[^a-z0-9]/gi, '') || 'player')
+        .toLowerCase()
+        .slice(0, 14);
+      const candidateUname = `${rawUser}${crypto.randomInt(10, 99)}`.slice(0, 20);
+      const finalUsername =
+        isValidUsername(candidateUname) && !state.usernameIndex[candidateUname]
+          ? candidateUname
+          : undefined;
+      if (finalUsername) state.usernameIndex[finalUsername] = uid;
+
+      const rec: ServerUserRecord = {
+        uid,
+        shortUserId,
+        fixedRoomId,
+        fixedGamingId,
+        username: finalUsername,
+        name: cleanName,
+        email: cleanEmail || `${shortUserId.toLowerCase()}@ioisplay.gg`,
+        avatarUrl: makeSvgAvatar(cleanName.slice(0, 2), '#059669', '#0f172a'),
+        avatarFrame: 'frame_none',
+        activeness: 15,
+        claimedActivenessChests: [],
+        completedTaskIds: [],
+        ownedRingIds: [],
+        ownedFrameIds: ['frame_none'],
+        ownedSkinIds: [],
+        approvalStatus: 'pending',
+        giftWall: {
+          sentCount: 0,
+          receivedCount: 0,
+          totalCoinsGifted: 0,
+          totalCharmsFromGifts: 0,
+          giftsReceivedCounts: {},
+          giftsSentCounts: {},
+        },
+        freeFireUid: typeof raw?.freeFireUid === 'string' ? raw.freeFireUid.slice(0, 32) : undefined,
+        pubgBgmiId: typeof raw?.pubgBgmiId === 'string' ? raw.pubgBgmiId.slice(0, 32) : undefined,
+        wePlayId: typeof raw?.wePlayId === 'string' ? raw.wePlayId.slice(0, 32) : undefined,
+        role: 'user',
+        tier: 'Bronze',
+        kycStatus: 'pending',
+        coinsBalance: 1500,
+        xp: 0,
+        level: 1,
+        charmPoints: 0,
+        gamesPlayed: 0,
+        gamesWon: 0,
+        winStreak: 0,
+        joinedDate: new Date().toISOString().slice(0, 10),
+        lastActiveAt: new Date().toISOString(),
+        lastModuleUsed: 'google_forms_import',
+        totalActionsCount: 1,
+      };
+      state.users[uid] = rec;
+      state.shortIdIndex[shortUserId] = uid;
+      state.fixedRoomIndex[fixedRoomId] = uid;
+      state.fixedGamingIndex[fixedGamingId] = uid;
+      ensureUserVault(uid);
+      importedCount++;
+    }
+
+    if (importedCount > 0) {
+      saveState(state);
+      latestBroadcastWs?.({ type: 'players:update', payload: { importedCount } });
+    }
+    return res.json({ importedCount, skippedCount });
+  });
+
+  // 12e. Public External Registration & Health Bridge (for rainaksh.github.io/games & live portals)
+  registerExternalBridgeRoutes(app, {
+    getUsersMap: () => state.users,
+    getShortIdIndex: () => state.shortIdIndex,
+    getFixedRoomIndex: () => state.fixedRoomIndex,
+    getFixedGamingIndex: () => state.fixedGamingIndex,
+    getUsernameIndex: () => state.usernameIndex,
+    getUserPasswords: () => state.userPasswords,
+    generateUniqueShortId,
+    generateUniqueFixedRoomId,
+    generateUniqueFixedGamingId,
+    isValidUsername,
+    isValidShortId,
+    isCodeGloballyTaken,
+    makeSvgAvatar,
+    hashPasscodeScrypt,
+    ensureUserVault,
+    recordCoinsLedger,
+    pushUserNotification,
+    appendActivity,
+    toPublicUserRecord,
+    saveState: () => saveState(state),
+    broadcastWs: (msg) => latestBroadcastWs?.(msg),
+    rateLimiter: bridgeRateLimiter,
+  });
+
+  // 12f. Safe Google Forms Short-URL Resolver (strictly allowlisted to forms.gle & docs.google.com)
+  app.post('/api/workspace/resolve-form-url', async (req, res) => {
+    const rawUrl = String(req.body?.url || '').trim();
+    if (!rawUrl) {
+      return res.status(400).json({ error: 'Please provide a Google Form URL.' });
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl.startsWith('http') ? rawUrl : `https://${rawUrl}`);
+    } catch {
+      return res.status(400).json({ error: 'Invalid URL format.' });
+    }
+    if (
+      parsed.protocol !== 'https:' ||
+      (parsed.hostname !== 'forms.gle' && parsed.hostname !== 'docs.google.com')
+    ) {
+      return res.status(400).json({
+        error: 'Only official https://forms.gle/... or https://docs.google.com/forms/... URLs can be resolved.',
+      });
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6000);
+    try {
+      const response = await fetch(parsed.toString(), {
+        method: 'GET',
+        redirect: 'follow',
+        signal: controller.signal,
+        headers: { 'User-Agent': 'ioisplay-workspace-resolver/1.0' },
+      });
+      const resolvedUrl = response.url || parsed.toString();
+      let formIdMatch = resolvedUrl.match(/\/forms\/d\/(?:e\/)?([a-zA-Z0-9_-]{12,})/);
+      if (!formIdMatch) {
+        const html = await response.text().catch(() => '');
+        const bodyMatch = html.match(/https:\/\/docs\.google\.com\/forms\/d\/(?:e\/)?([a-zA-Z0-9_-]{12,})/);
+        if (bodyMatch) formIdMatch = bodyMatch;
+      }
+      const formId = formIdMatch?.[1] || null;
+      return res.json({
+        ok: Boolean(formId),
+        resolvedUrl,
+        formId,
+        isPublishedResponseUrl: resolvedUrl.includes('/forms/d/e/'),
+      });
+    } catch {
+      return res.status(502).json({
+        error: 'Could not reach forms.gle from the server right now. Paste the full docs.google.com/forms/d/{FORM_ID}/edit ID directly.',
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+  });
+
+  // Explicitly forbid user deletion (Zero-deletion / Zero-loss invariant)
+  app.delete('/api/admin/users/:uid', (_req, res) => {
+    return res.status(403).json({
+      error: 'Zero-deletion policy enforced: player accounts, rejected records, and vault logs cannot be deleted.',
+    });
+  });
+
+  // Frontend Vite / Static Integration
+  if (!IS_PROD) {
+    const { createServer } = await import('vite');
+    const vite = await createServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  const httpServer = http.createServer(app);
+  const wss = new WebSocketServer({ noServer: true });
+
+  interface LiveRoomSeat {
+    seatNumber: number;
+    userId: string;
+    shortUserId: string;
+    username?: string;
+    occupantName: string;
+    avatarUrl?: string;
+    micMuted: boolean;
+    ringName?: string;
+    level?: number;
+    charmPoints?: number;
+  }
+
+  interface RoomChatMsg {
+    id: string;
+    sender: string;
+    shortUserId?: string;
+    text: string;
+    timestamp: string;
+  }
+
+  interface VoiceRoomBucket {
+    roomId: string;
+    seats: Record<number, LiveRoomSeat>;
+    chatMessages: RoomChatMsg[];
+  }
+
+  const voiceRooms = new Map<string, VoiceRoomBucket>();
+
+  function getOrCreateVoiceRoom(rawRoomId?: unknown): VoiceRoomBucket {
+    const cleanRoomId =
+      typeof rawRoomId === 'string' && /^[A-Z0-9]{2,12}$/.test(rawRoomId.trim().toUpperCase())
+        ? rawRoomId.trim().toUpperCase()
+        : 'GLOBAL';
+    let bucket = voiceRooms.get(cleanRoomId);
+    if (!bucket) {
+      bucket = {
+        roomId: cleanRoomId,
+        seats: {},
+        chatMessages: [
+          {
+            id: `ws_welcome_${cleanRoomId}`,
+            sender: 'ioisplay Host',
+            text:
+              cleanRoomId === 'GLOBAL'
+                ? 'Welcome to the Global 3D Party Stage & Multiplayer Arena! Claim a seat or enter any Fixed Room ID.'
+                : `Welcome to Fixed Voice Room ${cleanRoomId}! Claim a 3D seat, send emotes, or chat live.`,
+            timestamp: new Date().toISOString(),
+          },
+        ],
+      };
+      voiceRooms.set(cleanRoomId, bucket);
+    }
+    return bucket;
+  }
+
+  getOrCreateVoiceRoom('GLOBAL');
+
+  // Server-authoritative WebSocket multiplayer & 3D voice lounge transport
+  const clientMeta = new WeakMap<
+    WebSocket,
+    { userId?: string; verifiedUid?: string | null; seatNumber?: number; voiceRoomId?: string }
+  >();
+
+  function broadcastWs(message: { type: string; payload: unknown }) {
+    const encoded = JSON.stringify(message);
+    for (const client of wss.clients) {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(encoded);
+      }
+    }
+  }
+  latestBroadcastWs = broadcastWs;
+
+  function broadcastRoomSnapshot(targetRoomId = 'GLOBAL') {
+    const bucket = getOrCreateVoiceRoom(targetRoomId);
+    broadcastWs({
+      type: 'room:state',
+      payload: {
+        roomId: bucket.roomId,
+        seats: Object.values(bucket.seats),
+        chatMessages: bucket.chatMessages.slice(-30),
+        onlineUsers: wss.clients.size,
+        leaderboard: Object.values(state.arenaLeaderboard)
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 15),
+        gameRooms: getRoomSummaries(),
+      },
+    });
+  }
+
+  function resolveWsVerifiedUid(
+    meta: { userId?: string; verifiedUid?: string | null; seatNumber?: number; voiceRoomId?: string },
+    payloadToken?: unknown
+  ): string | null {
+    if (meta.verifiedUid) return meta.verifiedUid;
+    if (typeof payloadToken === 'string' && payloadToken.trim()) {
+      const uid = verifyPlayerToken(`Bearer ${payloadToken.trim()}`);
+      if (uid) {
+        meta.verifiedUid = uid;
+        return uid;
+      }
+    }
+    return null;
+  }
+
+  function isWsActorAuthorized(
+    meta: { userId?: string; verifiedUid?: string | null; seatNumber?: number; voiceRoomId?: string },
+    actorUid: string,
+    payloadToken?: unknown
+  ): boolean {
+    const cleanActor = actorUid.trim();
+    if (!cleanActor) return false;
+    const verified = resolveWsVerifiedUid(meta, payloadToken);
+    if (verified && verified !== cleanActor) return false;
+    if (state.users[cleanActor] && verified !== cleanActor) return false;
+    return true;
+  }
+
+  wss.on('connection', (ws, request) => {
+    const upgradeReq = request as http.IncomingMessage & { verifiedPlayerUid?: string | null };
+    const initialVerifiedUid =
+      upgradeReq?.verifiedPlayerUid ??
+      (() => {
+        const cookieToken = parseCookies(request?.headers?.cookie)[PLAYER_COOKIE_NAME];
+        return cookieToken ? verifyPlayerToken(`Bearer ${cookieToken}`) : null;
+      })();
+
+    clientMeta.set(ws, { voiceRoomId: 'GLOBAL', verifiedUid: initialVerifiedUid });
+    ws.send(JSON.stringify({ type: 'site:config', payload: state.siteConfig }));
+    broadcastRoomSnapshot('GLOBAL');
+
+    ws.on('message', (rawBuf) => {
+      try {
+        const msg = JSON.parse(rawBuf.toString()) as { type: string; payload?: Record<string, unknown> };
+        const p = msg.payload || {};
+        const meta = clientMeta.get(ws) || { voiceRoomId: 'GLOBAL', verifiedUid: initialVerifiedUid };
+
+        if (msg.type === 'user:online') {
+          const uid = String(p.userId || '').trim();
+          if (uid && isWsActorAuthorized(meta, uid, p.token)) {
+            meta.userId = uid;
+            clientMeta.set(ws, meta);
+            onlineUidSet.add(uid);
+            broadcastWs({ type: 'players:update', payload: { uid, online: true } });
+          }
+        } else if (msg.type === 'user:offline') {
+          if (meta.userId) {
+            onlineUidSet.delete(meta.userId);
+            broadcastWs({ type: 'players:update', payload: { uid: meta.userId, online: false } });
+            meta.userId = undefined;
+          }
+          meta.verifiedUid = null;
+          clientMeta.set(ws, meta);
+        } else if (msg.type === 'room:join') {
+          const prevRoomId = meta.voiceRoomId || 'GLOBAL';
+          const nextBucket = getOrCreateVoiceRoom(p.roomId);
+          if (prevRoomId !== nextBucket.roomId && meta.seatNumber) {
+            const prevBucket = voiceRooms.get(prevRoomId);
+            if (prevBucket && prevBucket.seats[meta.seatNumber]?.userId === meta.userId) {
+              delete prevBucket.seats[meta.seatNumber];
+              broadcastRoomSnapshot(prevRoomId);
+            }
+            meta.seatNumber = undefined;
+          }
+          meta.voiceRoomId = nextBucket.roomId;
+          clientMeta.set(ws, meta);
+          broadcastRoomSnapshot(nextBucket.roomId);
+        } else if (msg.type === 'room:seat_claim') {
+          const bucket = getOrCreateVoiceRoom(p.roomId || meta.voiceRoomId);
+          const seatNum = Number(p.seatNumber);
+          const uid = String(p.userId || 'guest').trim();
+          if (seatNum >= 1 && seatNum <= 6 && isWsActorAuthorized(meta, uid, p.token)) {
+            if (meta.voiceRoomId && meta.voiceRoomId !== bucket.roomId && meta.seatNumber) {
+              const oldBucket = voiceRooms.get(meta.voiceRoomId);
+              if (oldBucket && oldBucket.seats[meta.seatNumber]?.userId === uid) {
+                delete oldBucket.seats[meta.seatNumber];
+                broadcastRoomSnapshot(meta.voiceRoomId);
+              }
+            }
+            if (meta.seatNumber && bucket.seats[meta.seatNumber]?.userId === uid) {
+              delete bucket.seats[meta.seatNumber];
+            }
+            const verifiedRec = state.users[uid];
+            meta.userId = uid;
+            meta.seatNumber = seatNum;
+            meta.voiceRoomId = bucket.roomId;
+            clientMeta.set(ws, meta);
+
+            const safeAvatar =
+              typeof p.avatarUrl === 'string' && isSafeHttpOrMediaUrl(p.avatarUrl, { allowRelativeAsset: true })
+                ? p.avatarUrl
+                : undefined;
+
+            bucket.seats[seatNum] = {
+              seatNumber: seatNum,
+              userId: uid,
+              shortUserId: verifiedRec?.shortUserId || String(p.shortUserId || 'PLAYERRK00'),
+              username: verifiedRec?.username || (typeof p.username === 'string' ? p.username : undefined),
+              occupantName: verifiedRec?.name || String(p.occupantName || 'Player').slice(0, 40),
+              avatarUrl: verifiedRec?.avatarUrl || safeAvatar,
+              micMuted: Boolean(p.micMuted),
+              ringName: typeof p.ringName === 'string' ? p.ringName : undefined,
+              level: verifiedRec?.level ?? (typeof p.level === 'number' ? p.level : undefined),
+              charmPoints: verifiedRec?.charmPoints ?? (typeof p.charmPoints === 'number' ? p.charmPoints : undefined),
+            };
+            broadcastRoomSnapshot(bucket.roomId);
+          }
+        } else if (msg.type === 'room:seat_mic') {
+          const bucket = getOrCreateVoiceRoom(p.roomId || meta.voiceRoomId);
+          const seatNum = Number(p.seatNumber);
+          const uid = String(p.userId || '').trim();
+          if (
+            isWsActorAuthorized(meta, uid, p.token) &&
+            bucket.seats[seatNum] &&
+            bucket.seats[seatNum].userId === uid
+          ) {
+            bucket.seats[seatNum].micMuted = Boolean(p.micMuted);
+            broadcastRoomSnapshot(bucket.roomId);
+          }
+        } else if (msg.type === 'room:chat') {
+          const bucket = getOrCreateVoiceRoom(p.roomId || meta.voiceRoomId);
+          const text = String(p.text || '').trim().slice(0, 280);
+          if (text) {
+            bucket.chatMessages.push({
+              id: `chat_${crypto.randomBytes(5).toString('hex')}`,
+              sender: String(p.sender || 'Player').slice(0, 40),
+              shortUserId: typeof p.shortUserId === 'string' ? p.shortUserId : undefined,
+              text,
+              timestamp: new Date().toISOString(),
+            });
+            if (bucket.chatMessages.length > 40) {
+              bucket.chatMessages = bucket.chatMessages.slice(-40);
+            }
+            broadcastRoomSnapshot(bucket.roomId);
+          }
+        } else if (msg.type === 'arena:chat') {
+          const text = String(p.text || '').trim().slice(0, 260);
+          if (text) {
+            const entry: ServerSquadChatMessage = {
+              id: `sqc_${crypto.randomBytes(5).toString('hex')}`,
+              userId: String(p.userId || 'guest'),
+              shortUserId: typeof p.shortUserId === 'string' ? p.shortUserId : undefined,
+              sender: String(p.sender || 'Player').slice(0, 40),
+              gameTag: String(p.gameTag || 'Squad Finder').slice(0, 24),
+              text,
+              timestamp: new Date().toISOString(),
+            };
+            state.squadChat = [...state.squadChat, entry].slice(-80);
+            saveState(state);
+            broadcastWs({ type: 'arena:chat', payload: entry });
+          }
+        } else if (
+          msg.type === 'stage:emote' ||
+          msg.type === 'stage:pose' ||
+          msg.type === 'stage:mood' ||
+          msg.type === 'sketch:stroke' ||
+          msg.type === 'sketch:clear'
+        ) {
+          const encoded = JSON.stringify({ type: msg.type, payload: p });
+          for (const client of wss.clients) {
+            if (client !== ws && client.readyState === WebSocket.OPEN) {
+              client.send(encoded);
+            }
+          }
+        } else if (msg.type === 'arena:score') {
+          const uid = String(p.userId || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+          const points = Math.min(2500, Math.max(0, Number(p.points || 0)));
+          const reactionMs = typeof p.reactionMs === 'number' ? p.reactionMs : undefined;
+          if (uid && Number.isFinite(points) && points >= 0 && isWsActorAuthorized(meta, uid, p.token)) {
+            const existing = state.arenaLeaderboard[uid] || {
+              userId: uid,
+              shortUserId: state.users[uid]?.shortUserId || String(p.shortUserId || 'PLAYERRK00'),
+              username: state.users[uid]?.username || (typeof p.username === 'string' ? p.username : undefined),
+              userName: state.users[uid]?.name || String(p.userName || 'Player').slice(0, 40),
+              score: 0,
+              gamesPlayed: 0,
+              gamesWon: state.users[uid]?.gamesWon || 0,
+              level: state.users[uid]?.level || 1,
+              charmPoints: state.users[uid]?.charmPoints || 0,
+              lastPlayedAt: new Date().toISOString(),
+            };
+            existing.score += Math.round(points);
+            existing.gamesPlayed += 1;
+            existing.level = state.users[uid]?.level || existing.level;
+            existing.charmPoints = state.users[uid]?.charmPoints || existing.charmPoints;
+            existing.lastPlayedAt = new Date().toISOString();
+            if (reactionMs && (!existing.bestReactionMs || reactionMs < existing.bestReactionMs)) {
+              existing.bestReactionMs = Math.round(reactionMs);
+            }
+            state.arenaLeaderboard[uid] = existing;
+            appendActivity({
+              userId: uid,
+              shortUserId: existing.shortUserId,
+              username: existing.username,
+              userName: existing.userName,
+              module: 'gaming_arena',
+              action: String(p.gameMode || 'Arena Match'),
+              details: `Scored +${Math.round(points)} pts (Total: ${existing.score})`,
+            });
+            broadcastRoomSnapshot();
+          }
+        } else if (msg.type === 'game:create') {
+          const actorUid = String(p.userId || 'guest').trim();
+          if (!isWsActorAuthorized(meta, actorUid, p.token)) return;
+          const rawType = String(p.gameType || 'connect4').toLowerCase();
+          const gameType: 'connect4' | 'ludo' | 'tictactoe' =
+            rawType === 'ludo' ? 'ludo' : rawType === 'tictactoe' ? 'tictactoe' : 'connect4';
+          const room = createGameRoomRecord({
+            actorUid,
+            shortUserId: typeof p.shortUserId === 'string' ? p.shortUserId : undefined,
+            userName: typeof p.userName === 'string' ? p.userName : undefined,
+            gameType,
+            withBot: Boolean(p.withBot),
+            botCount: Number(p.botCount),
+            roomId: typeof p.roomId === 'string' ? p.roomId : undefined,
+          });
+          broadcastGameRoom(room);
+        } else if (msg.type === 'game:join') {
+          const roomId = String(p.roomId || '').trim().toUpperCase();
+          const room = gameRooms.get(roomId);
+          if (!room) {
+            ws.send(JSON.stringify({ type: 'game:error', payload: { error: `Room ${roomId} not found.` } }));
+            return;
+          }
+          const uid = String(p.userId || 'guest').trim();
+          if (!isWsActorAuthorized(meta, uid, p.token)) {
+            ws.send(JSON.stringify({ type: 'game:error', payload: { error: 'Unauthorized player session for game join.' } }));
+            return;
+          }
+          const joined = joinGameRoomRecord(
+            room,
+            uid,
+            typeof p.shortUserId === 'string' ? p.shortUserId : undefined,
+            typeof p.userName === 'string' ? p.userName : undefined
+          );
+          if (!joined.ok) {
+            ws.send(JSON.stringify({ type: 'game:error', payload: { error: joined.error } }));
+            return;
+          }
+          broadcastGameRoom(joined.room);
+        } else if (msg.type === 'game:move') {
+          const roomId = String(p.roomId || '').trim().toUpperCase();
+          const room = gameRooms.get(roomId);
+          if (!room || room.gameType !== 'connect4') return;
+          const uid = String(p.userId || '').trim();
+          if (!isWsActorAuthorized(meta, uid, p.token)) return;
+          if (playConnect4MoveOnRoom(room, uid, Number(p.col))) {
+            broadcastGameRoom(room);
+          }
+        } else if (msg.type === 'game:ttt_move') {
+          const roomId = String(p.roomId || '').trim().toUpperCase();
+          const room = gameRooms.get(roomId);
+          if (!room || room.gameType !== 'tictactoe') return;
+          const uid = String(p.userId || '').trim();
+          if (!isWsActorAuthorized(meta, uid, p.token)) return;
+          if (playTicTacToeMoveOnRoom(room, uid, Number(p.index))) {
+            broadcastGameRoom(room);
+          }
+        } else if (msg.type === 'game:ludo_roll') {
+          const roomId = String(p.roomId || '').trim().toUpperCase();
+          const room = gameRooms.get(roomId);
+          if (!room || room.gameType !== 'ludo') return;
+          const uid = String(p.userId || '').trim();
+          if (!isWsActorAuthorized(meta, uid, p.token)) return;
+          if (playLudoRollOnRoom(room, uid)) {
+            broadcastGameRoom(room);
+          }
+        } else if (msg.type === 'game:rematch') {
+          const roomId = String(p.roomId || '').trim().toUpperCase();
+          const room = gameRooms.get(roomId);
+          if (!room) return;
+          const actorUid = String(p.userId || meta.userId || '').trim();
+          if (actorUid && !isWsActorAuthorized(meta, actorUid, p.token)) return;
+          if (actorUid && !room.players.some((pl) => pl.userId === actorUid)) return;
+          resetGameRoomForRematch(room);
+          broadcastGameRoom(room);
+        }
+      } catch {
+        // Ignore malformed WS payloads
+      }
+    });
+
+    ws.on('close', () => {
+      const meta = clientMeta.get(ws);
+      if (meta?.userId) {
+        onlineUidSet.delete(meta.userId);
+        broadcastWs({ type: 'players:update', payload: { uid: meta.userId, online: false } });
+      }
+      const rId = meta?.voiceRoomId || 'GLOBAL';
+      const bucket = voiceRooms.get(rId);
+      if (bucket && meta?.seatNumber && bucket.seats[meta.seatNumber]?.userId === meta.userId) {
+        delete bucket.seats[meta.seatNumber];
+      }
+      broadcastRoomSnapshot(rId);
+    });
+  });
+
+  httpServer.on('upgrade', (request, socket, head) => {
+    if (request.url?.startsWith('/ws')) {
+      const cookieToken = parseCookies(request.headers.cookie)[PLAYER_COOKIE_NAME];
+      (request as http.IncomingMessage & { verifiedPlayerUid?: string | null }).verifiedPlayerUid =
+        cookieToken ? verifyPlayerToken(`Bearer ${cookieToken}`) : null;
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        wss.emit('connection', ws, request);
+      });
+    }
+  });
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log(`ioisplay server running on http://0.0.0.0:${PORT} (${IS_PROD ? 'production' : 'development'})`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

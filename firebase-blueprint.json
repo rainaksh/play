@@ -1,0 +1,774 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public/non-PII earner profile metadata, unique symbol-free shortUserId, unique username, and tier state.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "shortUserId": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 16,
+          "pattern": "^PLAYERRK[0-9]{2,6}$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-z0-9]{3,20}$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "admin"]
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["Bronze", "Silver", "Gold", "Platinum"]
+        },
+        "referralCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9]+$"
+        },
+        "referredBy": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "kycStatus": {
+          "type": "string",
+          "enum": ["unverified", "pending", "verified"]
+        },
+        "streakDays": {
+          "type": "integer"
+        },
+        "coinsBalance": {
+          "type": "integer"
+        },
+        "xp": {
+          "type": "integer"
+        },
+        "charmPoints": {
+          "type": "integer"
+        },
+        "activeness": {
+          "type": "integer"
+        },
+        "gamesPlayed": {
+          "type": "integer"
+        },
+        "gamesWon": {
+          "type": "integer"
+        },
+        "winStreak": {
+          "type": "integer"
+        },
+        "avatarFrame": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "equippedSkin": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "approvalStatus": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "rejectionReason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "freeFireUid": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "pubgBgmiId": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "wePlayId": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "ownedRingIds": {
+          "type": "array"
+        },
+        "equippedRingId": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "ownedFrameIds": {
+          "type": "array"
+        },
+        "ownedSkinIds": {
+          "type": "array"
+        },
+        "joinedDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "shortUserId", "displayName", "role", "tier", "referralCode", "kycStatus", "streakDays", "joinedDate", "createdAt", "updatedAt"]
+    },
+    "UniqueUsername": {
+      "title": "UniqueUsername",
+      "description": "Immutable uniqueness reservation mapping lowercase alphanumeric username -> uid & shortUserId.",
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^[a-z0-9]{3,20}$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "shortUserId": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 16,
+          "pattern": "^PLAYERRK[0-9]{2,6}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["username", "uid", "shortUserId", "createdAt"]
+    },
+    "UniqueShortUserId": {
+      "title": "UniqueShortUserId",
+      "description": "Immutable uniqueness reservation mapping symbol-free shortUserId -> uid.",
+      "type": "object",
+      "properties": {
+        "shortUserId": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 16,
+          "pattern": "^PLAYERRK[0-9]{2,6}$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["shortUserId", "uid", "createdAt"]
+    },
+    "UserPrivateCredentials": {
+      "title": "UserPrivateCredentials",
+      "description": "Strictly isolated PII and encrypted authentication credentials (PIN hash, PBKDF2 salt, 2FA flag, masked/encrypted phone).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "isEmailVerified": {
+          "type": "boolean"
+        },
+        "phoneEncrypted": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "pinHash": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 128,
+          "pattern": "^[a-fA-F0-9]+$"
+        },
+        "pinSalt": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 64,
+          "pattern": "^[a-fA-F0-9]+$"
+        },
+        "credentialAlgorithm": {
+          "type": "string",
+          "enum": ["PBKDF2-SHA256", "AES-GCM-256"]
+        },
+        "keyVersion": {
+          "type": "integer"
+        },
+        "isTwoFactorEnabled": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "isEmailVerified", "phoneEncrypted", "pinHash", "pinSalt", "credentialAlgorithm", "keyVersion", "isTwoFactorEnabled", "createdAt", "updatedAt"]
+    },
+    "Wallet": {
+      "title": "Wallet",
+      "description": "User financial balances in base currency (INR).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "balance": {
+          "type": "number"
+        },
+        "pendingBalance": {
+          "type": "number"
+        },
+        "lifetimeEarnings": {
+          "type": "number"
+        },
+        "totalWithdrawn": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["INR", "USD", "EUR", "AED"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "balance", "pendingBalance", "lifetimeEarnings", "totalWithdrawn", "currency", "createdAt", "updatedAt"]
+    },
+    "EarningTask": {
+      "title": "EarningTask",
+      "description": "Commercial micro-task available in the marketplace.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1000
+        },
+        "rewardINR": {
+          "type": "number"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["surveys", "testing", "social", "reviews", "data"]
+        },
+        "estimatedMinutes": {
+          "type": "integer"
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["Easy", "Medium", "Advanced"]
+        },
+        "availableSlots": {
+          "type": "integer"
+        },
+        "totalCompleted": {
+          "type": "integer"
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "requirements": {
+          "type": "array"
+        },
+        "proofType": {
+          "type": "string",
+          "enum": ["url", "screenshot", "text"]
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "title", "description", "rewardINR", "category", "estimatedMinutes", "difficulty", "availableSlots", "totalCompleted", "companyName", "requirements", "proofType", "isActive", "createdAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Financial transaction record for earnings and payouts.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "type": {
+          "type": "string",
+          "enum": ["withdrawal", "task_earning", "referral_bonus", "streak_reward", "admin_bonus"]
+        },
+        "method": {
+          "type": "string",
+          "enum": ["upi", "bank", "paypal", "crypto", "card", "wallet_credit"]
+        },
+        "destinationMasked": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "amountINR": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["INR", "USD", "EUR", "AED"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "processing", "completed", "failed", "rejected"]
+        },
+        "txHash": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 128
+        },
+        "receiptNumber": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64
+        },
+        "initialAuditId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "userId", "userName", "type", "method", "amountINR", "currency", "status", "txHash", "receiptNumber", "initialAuditId", "createdAt", "updatedAt"]
+    },
+    "TransactionAuditLog": {
+      "title": "TransactionAuditLog",
+      "description": "Immutable append-only audit trail recording every payment status transition, timestamp, amount, and SHA-256 integrity checksum.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "transactionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "previousStatus": {
+          "type": "string",
+          "enum": ["none", "pending", "processing", "completed", "failed", "rejected"]
+        },
+        "newStatus": {
+          "type": "string",
+          "enum": ["pending", "processing", "completed", "failed", "rejected"]
+        },
+        "amountINR": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["INR", "USD", "EUR", "AED"]
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["upi", "bank", "paypal", "crypto", "card", "wallet_credit"]
+        },
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": ["user", "admin", "system"]
+        },
+        "gatewayReference": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 128
+        },
+        "checksumSha256": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "recordedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "transactionId", "userId", "previousStatus", "newStatus", "amountINR", "currency", "paymentMethod", "actorUid", "actorRole", "gatewayReference", "checksumSha256", "recordedAt"]
+    },
+    "UserActivityLog": {
+      "title": "UserActivityLog",
+      "description": "Immutable append-only activity log capturing user actions across all modules for Admin oversight.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "shortUserId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16
+        },
+        "username": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "module": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "action": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "details": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "recordedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "userId", "shortUserId", "module", "action", "details", "recordedAt"]
+    },
+    "Referral": {
+      "title": "Referral",
+      "description": "Affiliate downline record.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referrerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "emailMasked": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "tier": {
+          "type": "integer"
+        },
+        "joinedDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "totalEarnedINR": {
+          "type": "number"
+        },
+        "bonusPaidINR": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "referrerUid", "name", "emailMasked", "tier", "joinedDate", "totalEarnedINR", "bonusPaidINR", "createdAt"]
+    },
+    "PushNotification": {
+      "title": "PushNotification",
+      "description": "User-scoped notification record.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "type": {
+          "type": "string",
+          "enum": ["earning", "payout", "task", "security", "campaign"]
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "userId", "title", "message", "type", "read", "createdAt"]
+    },
+    "WorkspaceNote": {
+      "title": "WorkspaceNote",
+      "description": "User workspace note with optional Google Keep sync metadata.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "content": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 4000
+        },
+        "color": {
+          "type": "string",
+          "enum": ["slate", "amber", "emerald", "sky", "rose"]
+        },
+        "keepNoteName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "syncStatus": {
+          "type": "string",
+          "enum": ["local", "synced", "error"]
+        },
+        "lastSyncedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "userId", "title", "content", "color", "syncStatus", "createdAt", "updatedAt"]
+    },
+    "UserVaultHistory": {
+      "title": "UserVaultHistory",
+      "description": "Immutable per-user append-only ledger entry for coins, claims, purchases, gifts, tasks, charms, and name history.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ledgerType": {
+          "type": "string",
+          "enum": ["activity", "name", "coins", "coins_claim", "coins_buy", "task", "gift", "charm"]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "amountCoins": {
+          "type": "integer"
+        },
+        "recordedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "userId", "ledgerType", "summary", "recordedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Non-PII earner profile document keyed by Firebase Auth UID."
+    },
+    "/user_ids/{shortUserId}": {
+      "schema": { "$ref": "#/entities/UniqueShortUserId" },
+      "description": "Immutable uniqueness reservation mapping symbol-free shortUserId to uid."
+    },
+    "/usernames/{username}": {
+      "schema": { "$ref": "#/entities/UniqueUsername" },
+      "description": "Immutable uniqueness reservation mapping lowercase alphanumeric username to uid & shortUserId."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateCredentials" },
+      "description": "Strictly isolated PII & encrypted authentication credentials (PIN hash, salt, 2FA, encrypted phone)."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/WorkspaceNote" },
+      "description": "Owner-scoped workspace notes with optional Google Keep API sync tracking."
+    },
+    "/users/{userId}/histories/{historyId}": {
+      "schema": { "$ref": "#/entities/UserVaultHistory" },
+      "description": "Immutable append-only per-user vault ledger entries (no update or delete allowed)."
+    },
+    "/wallets/{userId}": {
+      "schema": { "$ref": "#/entities/Wallet" },
+      "description": "User financial balance ledger keyed by Firebase Auth UID."
+    },
+    "/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/EarningTask" },
+      "description": "Active commercial micro-tasks in the marketplace."
+    },
+    "/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Financial payout and earning transaction records."
+    },
+    "/transaction_audit_logs/{auditId}": {
+      "schema": { "$ref": "#/entities/TransactionAuditLog" },
+      "description": "Append-only immutable transaction audit log recording every status change, timestamp, amount, and integrity checksum."
+    },
+    "/user_activity_logs/{activityId}": {
+      "schema": { "$ref": "#/entities/UserActivityLog" },
+      "description": "Append-only immutable user activity log for Admin monitoring across all modules."
+    },
+    "/referrals/{referralId}": {
+      "schema": { "$ref": "#/entities/Referral" },
+      "description": "Affiliate referral downline metrics scoped to referrerUid."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/PushNotification" },
+      "description": "Real-time user notifications scoped to userId."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "EarnPulse - Global Earning & Payout Platform",
+  "description": "High-trust online earning and instant payout platform with real-time analytics, secure payment gateways, email verification, multi-language support, and admin earnings tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
