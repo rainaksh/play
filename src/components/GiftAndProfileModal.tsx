@@ -141,18 +141,10 @@ export const GiftAndProfileModal: React.FC<GiftAndProfileModalProps> = ({
   onUpdateAvatarFrame,
   ownedFrameIds = ['frame_none', 'frame_emerald'],
   coinsBalance,
-  onUpdateCoins,
-  onAwardCharms,
   recipient,
   onToggleFriend,
-  onTriggerNotification,
-  onGiftEffect,
-  onSendGiftCloud,
 }) => {
-  const [modalTab, setModalTab] = useState<'gifts' | 'profile' | 'avatar_studio'>('gifts');
-  const [lastGiftId, setLastGiftId] = useState<string | null>(null);
-  const [comboStreak, setComboStreak] = useState<number>(0);
-  const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
+  const [modalTab, setModalTab] = useState<'avatar_studio' | 'profile'>('avatar_studio');
   const [avatarSavedMsg, setAvatarSavedMsg] = useState<string | null>(null);
   const [studioCfg, setStudioCfg] = useState<VirtualAvatarConfig>(
     (user.avatarConfig as VirtualAvatarConfig | undefined) || DEFAULT_AVATAR_CONFIG
@@ -169,80 +161,6 @@ export const GiftAndProfileModal: React.FC<GiftAndProfileModalProps> = ({
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
-
-  const targetName = recipient?.name || 'Stage Partner';
-
-  const handleSendGift = async (gift: VirtualGift) => {
-    if (coinsBalance < gift.costCoins) {
-      setFeedbackBanner(
-        `Not enough Coins (${coinsBalance} available). Win matches in Game Arena or get a Coins Pack in Shop!`
-      );
-      return;
-    }
-
-    const nextStreak = lastGiftId === gift.id ? comboStreak + 1 : 1;
-    setLastGiftId(gift.id);
-    setComboStreak(nextStreak);
-
-    if (onSendGiftCloud) {
-      try {
-        const res = await onSendGiftCloud(gift, recipient, nextStreak);
-        const refundCoins = res?.refundedCoins || 0;
-        if (refundCoins > 0) {
-          const msg =
-            res?.comboMessage ||
-            `${nextStreak}x ${gift.name} Combo! +${refundCoins} Coins (10%) returned & +${gift.charmBoost} Charms earned.`;
-          setFeedbackBanner(msg);
-          soundEngine.playCashSound();
-          try {
-            confetti({ particleCount: 55, spread: 65, origin: { y: 0.6 } });
-          } catch {
-            // silent
-          }
-        } else {
-          setFeedbackBanner(
-            `Sent ${gift.icon} ${gift.name} to ${targetName}! (+${gift.charmBoost} Charms · Send 1 more for 10% Combo Coin Return)`
-          );
-          soundEngine.playChime();
-        }
-        onGiftEffect?.(gift.name, gift.icon);
-        return;
-      } catch (err) {
-        setFeedbackBanner(
-          err instanceof Error ? err.message : 'Unable to send gift right now.'
-        );
-        return;
-      }
-    }
-
-    let netDelta = -gift.costCoins;
-    let refundCoins = 0;
-
-    if (nextStreak >= 2) {
-      refundCoins = Math.max(1, Math.round(gift.costCoins * 0.1));
-      netDelta += refundCoins;
-      onUpdateCoins(netDelta);
-      onAwardCharms?.(gift.charmBoost, gift.name);
-
-      const bonusMsg = `${nextStreak}x ${gift.name} Combo! +${refundCoins} Coins (10%) returned & +${gift.charmBoost} Charms earned.`;
-      setFeedbackBanner(bonusMsg);
-      onTriggerNotification('Combo Bonus', bonusMsg, 'reward');
-      soundEngine.playCashSound();
-      try {
-        confetti({ particleCount: 55, spread: 65, origin: { y: 0.6 } });
-      } catch {
-        // silent
-      }
-    } else {
-      onUpdateCoins(netDelta);
-      onAwardCharms?.(gift.charmBoost, gift.name);
-      const sendMsg = `Sent ${gift.icon} ${gift.name} to ${targetName}! (+${gift.charmBoost} Charms · Send 1 more for 10% Combo Coin Return)`;
-      setFeedbackBanner(sendMsg);
-      soundEngine.playChime();
-    }
-
-    onGiftEffect?.(gift.name, gift.icon);
-  };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -272,23 +190,23 @@ export const GiftAndProfileModal: React.FC<GiftAndProfileModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-sm">
-      <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl max-w-2xl w-full border border-slate-200/80 dark:border-slate-700/80 shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
+      <div className="coin-flip-popup-card bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl max-w-2xl w-full border border-slate-200/80 dark:border-slate-700/80 shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
-              <Gift className="w-5 h-5" />
+              <Palette className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                Gifts, Virtual Avatar Studio &amp; Profile Frames
+                Avatar Studio &amp; Profile Frames
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 truncate">
                 <Coins className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                 <span className="font-mono font-bold text-slate-800 dark:text-slate-200 tabular-nums">
                   {coinsBalance.toLocaleString()} Coins
                 </span>
-                <span className="truncate">· Recipient: {targetName}</span>
+                <span className="truncate">· {user.shortUserId}</span>
               </p>
             </div>
           </div>
@@ -305,18 +223,6 @@ export const GiftAndProfileModal: React.FC<GiftAndProfileModalProps> = ({
 
         {/* Sub-tabs */}
         <div className="flex overflow-x-auto scrollbar-none border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 text-xs font-semibold shrink-0">
-          <button
-            type="button"
-            onClick={() => setModalTab('gifts')}
-            className={`flex-1 py-2.5 px-3 text-center whitespace-nowrap transition-colors flex items-center justify-center gap-1.5 ${
-              modalTab === 'gifts'
-                ? 'border-b-2 border-emerald-600 text-emerald-800 dark:text-emerald-300 bg-white dark:bg-slate-900 font-bold'
-                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-            }`}
-          >
-            <Gift className="w-3.5 h-3.5" />
-            <span>Send Gifts ({comboStreak}x)</span>
-          </button>
           <button
             type="button"
             onClick={() => setModalTab('avatar_studio')}
@@ -339,100 +245,12 @@ export const GiftAndProfileModal: React.FC<GiftAndProfileModalProps> = ({
             }`}
           >
             <Camera className="w-3.5 h-3.5" />
-            <span>Upload &amp; Friend Card</span>
+            <span>Upload Photo &amp; Presets</span>
           </button>
         </div>
 
         {/* Body */}
         <div className="p-5 overflow-y-auto overflow-x-hidden space-y-4">
-          {modalTab === 'gifts' && (
-            <>
-              {/* Combo Banner */}
-              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200">
-                  <Flame className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>
-                    Send <strong>2+ of the same gift in a row</strong> for an instant{' '}
-                    <strong>10% Combo Coin Return</strong> message &amp; Charm Boost!
-                  </span>
-                </div>
-                {comboStreak > 0 && (
-                  <span className="font-mono font-bold bg-amber-600 text-white px-2 py-0.5 rounded-lg shrink-0">
-                    {comboStreak}x
-                  </span>
-                )}
-              </div>
-
-              {/* Cloud Gift Wall Mini Summary */}
-              {user.giftWall && (
-                <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11px] tabular-nums">
-                  <div>
-                    <span className="text-slate-500 dark:text-slate-400">Sent Gifts:</span>{' '}
-                    <strong className="text-slate-900 dark:text-white">{user.giftWall.sentCount}</strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 dark:text-slate-400">Received:</span>{' '}
-                    <strong className="text-slate-900 dark:text-white">{user.giftWall.receivedCount}</strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 dark:text-slate-400">Gift Charms:</span>{' '}
-                    <strong className="text-rose-600 dark:text-rose-400">
-                      +{user.giftWall.totalCharmsFromGifts.toLocaleString()}
-                    </strong>
-                  </div>
-                </div>
-              )}
-
-              {feedbackBanner && (
-                <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 text-xs font-semibold flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span>{feedbackBanner}</span>
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {VIRTUAL_GIFTS.map((gift) => {
-                  const isStreakMatch = lastGiftId === gift.id && comboStreak > 0;
-                  return (
-                    <button
-                      key={gift.id}
-                      type="button"
-                      onClick={() => handleSendGift(gift)}
-                      className={`p-3 rounded-xl border text-left transition-all flex flex-col justify-between gap-2 ${
-                        isStreakMatch
-                          ? 'border-amber-500 bg-amber-50/70 dark:bg-amber-950/40 shadow-sm'
-                          : 'border-slate-200 dark:border-slate-700 hover:border-emerald-400 bg-white dark:bg-slate-800'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between">
-                        <span className="text-2xl leading-none">{gift.icon}</span>
-                        <div className="flex items-center gap-1">
-                          <span className="text-[10px] font-mono font-bold text-rose-600 dark:text-rose-400 flex items-center gap-0.5">
-                            <Heart className="w-2.5 h-2.5" />+{gift.charmBoost}
-                          </span>
-                          {isStreakMatch && (
-                            <span className="text-[10px] font-mono font-bold bg-amber-500 text-white px-1.5 py-0.5 rounded">
-                              {comboStreak}x
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-xs font-bold text-slate-900 dark:text-white">{gift.name}</div>
-                        <div className="text-[10px] text-slate-500 dark:text-slate-400 line-clamp-1">
-                          {gift.description}
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-700 text-[11px] font-mono font-bold text-amber-700 dark:text-amber-400">
-                        <span>{gift.costCoins} Coins</span>
-                        <span className="text-emerald-700 dark:text-emerald-400">Send →</span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          )}
 
           {modalTab === 'avatar_studio' && (
             <div className="space-y-4">
@@ -661,7 +479,7 @@ export const GiftAndProfileModal: React.FC<GiftAndProfileModalProps> = ({
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-bold text-slate-900 dark:text-white truncate">{user.name}</div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Upload a custom photo or pick an avatar preset below. Changes update immediately across Voice Rooms &amp; Social Feed.
+                    Upload a custom photo or pick an avatar preset below. Changes sync immediately across your Player ID &amp; Gaming Arena.
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     <input

@@ -4,6 +4,8 @@ const DEFAULT_ALLOWED_BRIDGE_PATTERNS: RegExp[] = [
   /^https:\/\/rainaksh\.github\.io$/i,
   /^https:\/\/[a-z0-9-]+\.github\.io$/i,
   /^https:\/\/[a-z0-9-]+\.run\.app$/i,
+  /^https:\/\/[a-z0-9-]+\.onrender\.com$/i,
+  /^https:\/\/[a-z0-9-]+\.up\.railway\.app$/i,
   /^http:\/\/localhost:3000$/i,
   /^http:\/\/127\.0\.0\.1:3000$/i,
 ];
@@ -13,6 +15,13 @@ export function isOriginAllowedForBridge(origin: string | undefined): boolean {
   const clean = origin.trim();
   const configuredAppUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
   if (configuredAppUrl && clean.toLowerCase() === configuredAppUrl.toLowerCase()) {
+    return true;
+  }
+  const extraOrigins = (process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((item) => item.trim().replace(/\/+$/, '').toLowerCase())
+    .filter(Boolean);
+  if (extraOrigins.includes(clean.toLowerCase())) {
     return true;
   }
   return DEFAULT_ALLOWED_BRIDGE_PATTERNS.some((re) => re.test(clean));
@@ -38,6 +47,33 @@ export function applySecurityHeaders(
 }
 
 /**
+ * Full-stack API CORS middleware for explicitly allowlisted frontends (e.g. GitHub Pages,
+ * custom domains in ALLOWED_ORIGINS, or Cloud Run) with credentials enabled for HttpOnly sessions.
+ */
+export function createApiCorsMiddleware() {
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+    if (origin && isOriginAllowedForBridge(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Content-Type, Authorization, X-Requested-With'
+      );
+      res.setHeader('Access-Control-Max-Age', '86400');
+    }
+    if (req.method === 'OPTIONS') {
+      return origin && isOriginAllowedForBridge(origin)
+        ? res.sendStatus(204)
+        : res.status(403).json({ error: 'Origin not allowlisted.' });
+    }
+    return next();
+  };
+}
+
+/**
  * Scoped CORS middleware exclusively for public external registration & bridge endpoints.
  * Reflects only explicitly allowlisted origins (never sets Access-Control-Allow-Origin: *).
  */
@@ -49,8 +85,9 @@ export function createScopedBridgeCorsMiddleware(bridgePaths: Set<string>) {
     const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
     if (origin && isOriginAllowedForBridge(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Vary', 'Origin');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
       res.setHeader('Access-Control-Max-Age', '86400');
     }

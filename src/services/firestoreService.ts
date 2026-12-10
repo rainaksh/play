@@ -3,6 +3,8 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -16,8 +18,10 @@ import {
 import type { User as FirebaseUser } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
+  HomeSliderPhoto,
   PrivateCredentialsRecord,
   PushNotification,
+  SiteConfig,
   UserActivityLog,
   UserProfile,
   WorkspaceNote,
@@ -268,6 +272,13 @@ export const FirestoreService = {
           equippedRingId: typeof d.equippedRingId === 'string' ? d.equippedRingId : null,
           ownedFrameIds: Array.isArray(d.ownedFrameIds) ? d.ownedFrameIds.map(String) : ['frame_none'],
           ownedSkinIds: Array.isArray(d.ownedSkinIds) ? d.ownedSkinIds.map(String) : [],
+          membershipTier:
+            d.membershipTier === 'VIP' || d.membershipTier === 'PREMIUM' || d.membershipTier === 'FREE'
+              ? d.membershipTier
+              : undefined,
+          membershipActivatedAt:
+            typeof d.membershipActivatedAt === 'string' ? d.membershipActivatedAt : undefined,
+          payoutUpiId: typeof d.payoutUpiId === 'string' ? d.payoutUpiId : undefined,
         });
       },
       (error) => handleFirestoreError(error, OperationType.GET, path)
@@ -308,7 +319,8 @@ export const FirestoreService = {
     const q = query(
       collection(db, 'notifications'),
       where('userId', '==', uid),
-      orderBy('createdAt', 'desc')
+      orderBy('createdAt', 'desc'),
+      limit(50)
     );
     return onSnapshot(
       q,
@@ -386,6 +398,10 @@ export const FirestoreService = {
     updates: {
       displayName?: string;
       avatarUrl?: string;
+      bio?: string;
+      city?: string;
+      coverGradient?: string;
+      payoutUpiId?: string;
       coinsBalance?: number;
       xp?: number;
       charmPoints?: number;
@@ -408,6 +424,18 @@ export const FirestoreService = {
       }
       if (updates.avatarUrl && updates.avatarUrl.length <= 500) {
         payload.avatarUrl = updates.avatarUrl;
+      }
+      if (typeof updates.bio === 'string') {
+        payload.bio = updates.bio.trim().slice(0, 240);
+      }
+      if (typeof updates.city === 'string') {
+        payload.city = updates.city.trim().slice(0, 80);
+      }
+      if (typeof updates.coverGradient === 'string') {
+        payload.coverGradient = updates.coverGradient.trim().slice(0, 120);
+      }
+      if (typeof updates.payoutUpiId === 'string') {
+        payload.payoutUpiId = updates.payoutUpiId.trim().slice(0, 80);
       }
       if (typeof updates.coinsBalance === 'number') {
         payload.coinsBalance = Math.max(0, Math.floor(updates.coinsBalance));
@@ -603,7 +631,8 @@ export const FirestoreService = {
   subscribeToAllActivityLogs(onChange: (logs: UserActivityLog[]) => void) {
     const q = query(
       collection(db, 'user_activity_logs'),
-      orderBy('recordedAt', 'desc')
+      orderBy('recordedAt', 'desc'),
+      limit(120)
     );
     return onSnapshot(
       q,
@@ -636,7 +665,8 @@ export const FirestoreService = {
     const path = `users/${cleanUid}/notes`;
     const q = query(
       collection(db, 'users', cleanUid, 'notes'),
-      orderBy('updatedAt', 'desc')
+      orderBy('updatedAt', 'desc'),
+      limit(100)
     );
     return onSnapshot(
       q,
@@ -742,6 +772,198 @@ export const FirestoreService = {
     const path = `users/${cleanUid}/notes/${cleanNoteId}`;
     try {
       await deleteDoc(doc(db, 'users', cleanUid, 'notes', cleanNoteId));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, path);
+    }
+  },
+
+  async fetchPublicPortalOverlay(): Promise<{
+    configPatch: Partial<SiteConfig> | null;
+    sliderPhotos: HomeSliderPhoto[];
+  }> {
+    let configPatch: Partial<SiteConfig> | null = null;
+    const sliderPhotos: HomeSliderPhoto[] = [];
+
+    try {
+      const cfgSnap = await getDoc(doc(db, 'portal_config', 'public'));
+      if (cfgSnap.exists()) {
+        const d = cfgSnap.data();
+        const patch: Partial<SiteConfig> = {};
+        if (typeof d.announcementBanner === 'string' && d.announcementBanner) {
+          patch.announcementBanner = d.announcementBanner;
+        }
+        if (typeof d.maintenanceMode === 'boolean') {
+          patch.maintenanceMode = d.maintenanceMode;
+        }
+        if (typeof d.contactWhatsapp === 'string' && d.contactWhatsapp) {
+          patch.contactWhatsapp = d.contactWhatsapp;
+        }
+        if (typeof d.contactTelegramHandle === 'string' && d.contactTelegramHandle) {
+          patch.contactTelegramHandle = d.contactTelegramHandle;
+        }
+        if (typeof d.contactTelegramUrl === 'string' && d.contactTelegramUrl) {
+          patch.contactTelegramUrl = d.contactTelegramUrl;
+        }
+        if (typeof d.contactEmail === 'string' && d.contactEmail) {
+          patch.contactEmail = d.contactEmail;
+        }
+        if (typeof d.contactAddress === 'string' && d.contactAddress) {
+          patch.contactAddress = d.contactAddress;
+        }
+        if (typeof d.superAdminName === 'string' && d.superAdminName) {
+          patch.superAdminName = d.superAdminName;
+        }
+        if (typeof d.superAdminTitle === 'string' && d.superAdminTitle) {
+          patch.superAdminTitle = d.superAdminTitle;
+        }
+        if (typeof d.superAdminAvatarUrl === 'string' && d.superAdminAvatarUrl) {
+          patch.superAdminAvatarUrl = d.superAdminAvatarUrl;
+        }
+        if (typeof d.superAdminBio === 'string' && d.superAdminBio) {
+          patch.superAdminBio = d.superAdminBio;
+        }
+        if (typeof d.superAdminCity === 'string' && d.superAdminCity) {
+          patch.superAdminCity = d.superAdminCity;
+        }
+        if (Object.keys(patch).length > 0) {
+          configPatch = patch;
+        }
+      }
+    } catch {
+      // Non-fatal read fallback
+    }
+
+    try {
+      const q = query(
+        collection(db, 'portal_config', 'public', 'slider_photos'),
+        where('isPublic', '==', true),
+        limit(7)
+      );
+      const snap = await getDocs(q);
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        if (typeof d.imageUrl === 'string' && d.imageUrl.length >= 5) {
+          sliderPhotos.push({
+            id: typeof d.id === 'string' ? d.id : docSnap.id,
+            title: typeof d.title === 'string' ? d.title : 'Promo Highlight',
+            imageUrl: d.imageUrl,
+            linkUrl: typeof d.linkUrl === 'string' ? d.linkUrl : undefined,
+            naturalWidth:
+              typeof d.naturalWidth === 'number' && Number.isFinite(d.naturalWidth)
+                ? Math.floor(d.naturalWidth)
+                : undefined,
+            naturalHeight:
+              typeof d.naturalHeight === 'number' && Number.isFinite(d.naturalHeight)
+                ? Math.floor(d.naturalHeight)
+                : undefined,
+            uploadedAt: toIsoString(d.createdAt),
+          });
+        }
+      });
+    } catch {
+      // Non-fatal read fallback
+    }
+
+    return { configPatch, sliderPhotos };
+  },
+
+  async savePublicPortalConfigToCloud(siteConfig: Partial<SiteConfig>): Promise<void> {
+    const path = 'portal_config/public';
+    try {
+      const payload: Record<string, unknown> = {
+        updatedAt: serverTimestamp(),
+      };
+      if (typeof siteConfig.announcementBanner === 'string') {
+        payload.announcementBanner = siteConfig.announcementBanner.trim().slice(0, 300);
+      }
+      if (typeof siteConfig.maintenanceMode === 'boolean') {
+        payload.maintenanceMode = siteConfig.maintenanceMode;
+      }
+      if (typeof siteConfig.contactWhatsapp === 'string') {
+        payload.contactWhatsapp = siteConfig.contactWhatsapp.trim().slice(0, 32);
+      }
+      if (typeof siteConfig.contactTelegramHandle === 'string') {
+        payload.contactTelegramHandle = siteConfig.contactTelegramHandle.trim().slice(0, 64);
+      }
+      if (typeof siteConfig.contactTelegramUrl === 'string') {
+        payload.contactTelegramUrl = siteConfig.contactTelegramUrl.trim().slice(0, 200);
+      }
+      if (typeof siteConfig.contactEmail === 'string') {
+        payload.contactEmail = siteConfig.contactEmail.trim().slice(0, 120);
+      }
+      if (typeof siteConfig.contactAddress === 'string') {
+        payload.contactAddress = siteConfig.contactAddress.trim().slice(0, 200);
+      }
+      if (typeof siteConfig.superAdminName === 'string') {
+        payload.superAdminName = siteConfig.superAdminName.trim().slice(0, 80);
+      }
+      if (typeof siteConfig.superAdminTitle === 'string') {
+        payload.superAdminTitle = siteConfig.superAdminTitle.trim().slice(0, 120);
+      }
+      if (
+        typeof siteConfig.superAdminAvatarUrl === 'string' &&
+        siteConfig.superAdminAvatarUrl.trim().length <= 500
+      ) {
+        payload.superAdminAvatarUrl = siteConfig.superAdminAvatarUrl.trim();
+      }
+      if (typeof siteConfig.superAdminBio === 'string') {
+        payload.superAdminBio = siteConfig.superAdminBio.trim().slice(0, 400);
+      }
+      if (typeof siteConfig.superAdminCity === 'string') {
+        payload.superAdminCity = siteConfig.superAdminCity.trim().slice(0, 80);
+      }
+      await setDoc(doc(db, 'portal_config', 'public'), payload);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
+  },
+
+  async addPublicSliderPhotoToCloud(photo: HomeSliderPhoto): Promise<void> {
+    if (!photo.imageUrl || photo.imageUrl.length < 5 || photo.imageUrl.length > 450000) {
+      return;
+    }
+    const cleanPhotoId = sanitizeId(photo.id || `slide_${Date.now()}`);
+    const path = `portal_config/public/slider_photos/${cleanPhotoId}`;
+    try {
+      const payload: Record<string, unknown> = {
+        id: cleanPhotoId,
+        imageUrl: photo.imageUrl,
+        isPublic: true,
+        createdAt: serverTimestamp(),
+      };
+      if (photo.title && photo.title.trim()) {
+        payload.title = photo.title.trim().slice(0, 120);
+      }
+      if (photo.linkUrl && photo.linkUrl.trim()) {
+        payload.linkUrl = photo.linkUrl.trim().slice(0, 300);
+      }
+      if (
+        typeof photo.naturalWidth === 'number' &&
+        Number.isFinite(photo.naturalWidth) &&
+        photo.naturalWidth >= 1 &&
+        photo.naturalWidth <= 10000
+      ) {
+        payload.naturalWidth = Math.floor(photo.naturalWidth);
+      }
+      if (
+        typeof photo.naturalHeight === 'number' &&
+        Number.isFinite(photo.naturalHeight) &&
+        photo.naturalHeight >= 1 &&
+        photo.naturalHeight <= 10000
+      ) {
+        payload.naturalHeight = Math.floor(photo.naturalHeight);
+      }
+      await setDoc(doc(db, 'portal_config', 'public', 'slider_photos', cleanPhotoId), payload);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  },
+
+  async deletePublicSliderPhotoFromCloud(photoId: string): Promise<void> {
+    const cleanPhotoId = sanitizeId(photoId);
+    const path = `portal_config/public/slider_photos/${cleanPhotoId}`;
+    try {
+      await deleteDoc(doc(db, 'portal_config', 'public', 'slider_photos', cleanPhotoId));
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, path);
     }

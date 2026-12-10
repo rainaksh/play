@@ -71,7 +71,9 @@ service cloud.firestore {
           'coinsBalance', 'xp', 'charmPoints', 'activeness', 'gamesPlayed',
           'gamesWon', 'winStreak', 'avatarFrame', 'equippedSkin',
           'approvalStatus', 'rejectionReason', 'freeFireUid', 'pubgBgmiId',
-          'wePlayId', 'ownedRingIds', 'equippedRingId', 'ownedFrameIds',
+          'wePlayId', 'bio', 'city', 'coverGradient', 'payoutUpiId',
+          'membershipTier', 'membershipActivatedAt',
+          'ownedRingIds', 'equippedRingId', 'ownedFrameIds',
           'ownedSkinIds', 'joinedDate', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.uid) &&
@@ -99,6 +101,12 @@ service cloud.firestore {
         (!('freeFireUid' in data) || (data.freeFireUid is string && data.freeFireUid.size() <= 32)) &&
         (!('pubgBgmiId' in data) || (data.pubgBgmiId is string && data.pubgBgmiId.size() <= 32)) &&
         (!('wePlayId' in data) || (data.wePlayId is string && data.wePlayId.size() <= 32)) &&
+        (!('bio' in data) || (data.bio is string && data.bio.size() <= 240)) &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 80)) &&
+        (!('coverGradient' in data) || (data.coverGradient is string && data.coverGradient.size() <= 120)) &&
+        (!('payoutUpiId' in data) || (data.payoutUpiId is string && data.payoutUpiId.size() <= 80)) &&
+        (!('membershipTier' in data) || data.membershipTier in ['FREE', 'VIP', 'PREMIUM']) &&
+        (!('membershipActivatedAt' in data) || (data.membershipActivatedAt is string && data.membershipActivatedAt.size() <= 64)) &&
         (!('ownedRingIds' in data) || isValidStringArray(data.ownedRingIds, 50)) &&
         (!('equippedRingId' in data) || (data.equippedRingId is string && data.equippedRingId.size() <= 48)) &&
         (!('ownedFrameIds' in data) || isValidStringArray(data.ownedFrameIds, 50)) &&
@@ -336,6 +344,45 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidPortalPublicConfig(data) {
+      return data.keys().hasAll(['updatedAt']) &&
+        data.keys().hasOnly([
+          'announcementBanner', 'maintenanceMode', 'contactWhatsapp',
+          'contactTelegramHandle', 'contactTelegramUrl', 'contactEmail',
+          'contactAddress', 'superAdminName', 'superAdminTitle',
+          'superAdminAvatarUrl', 'superAdminBio', 'superAdminCity', 'updatedAt'
+        ]) &&
+        (!('announcementBanner' in data) || (data.announcementBanner is string && data.announcementBanner.size() <= 300)) &&
+        (!('maintenanceMode' in data) || data.maintenanceMode is bool) &&
+        (!('contactWhatsapp' in data) || (data.contactWhatsapp is string && data.contactWhatsapp.size() <= 32)) &&
+        (!('contactTelegramHandle' in data) || (data.contactTelegramHandle is string && data.contactTelegramHandle.size() <= 64)) &&
+        (!('contactTelegramUrl' in data) || (data.contactTelegramUrl is string && data.contactTelegramUrl.size() <= 200)) &&
+        (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 120)) &&
+        (!('contactAddress' in data) || (data.contactAddress is string && data.contactAddress.size() <= 200)) &&
+        (!('superAdminName' in data) || (data.superAdminName is string && data.superAdminName.size() <= 80)) &&
+        (!('superAdminTitle' in data) || (data.superAdminTitle is string && data.superAdminTitle.size() <= 120)) &&
+        (!('superAdminAvatarUrl' in data) || (data.superAdminAvatarUrl is string && data.superAdminAvatarUrl.size() <= 500)) &&
+        (!('superAdminBio' in data) || (data.superAdminBio is string && data.superAdminBio.size() <= 400)) &&
+        (!('superAdminCity' in data) || (data.superAdminCity is string && data.superAdminCity.size() <= 80)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPortalSliderPhoto(data) {
+      return data.keys().hasAll(['id', 'imageUrl', 'isPublic', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'imageUrl', 'title', 'linkUrl', 'naturalWidth',
+          'naturalHeight', 'isPublic', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.imageUrl is string && data.imageUrl.size() >= 5 && data.imageUrl.size() <= 450000 &&
+        (!('title' in data) || (data.title is string && data.title.size() <= 120)) &&
+        (!('linkUrl' in data) || (data.linkUrl is string && data.linkUrl.size() <= 300)) &&
+        (!('naturalWidth' in data) || (data.naturalWidth is int && data.naturalWidth >= 1 && data.naturalWidth <= 10000)) &&
+        (!('naturalHeight' in data) || (data.naturalHeight is int && data.naturalHeight >= 1 && data.naturalHeight <= 10000)) &&
+        data.isPublic == true &&
+        data.createdAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Collection Rules
     // -------------------------------------------------------------------------
@@ -352,7 +399,11 @@ service cloud.firestore {
         userId == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        (isAdmin() || (incoming().role == 'user' && incoming().kycStatus == 'unverified'));
+        (isAdmin() || (
+          incoming().role == 'user' &&
+          incoming().kycStatus == 'unverified' &&
+          (!('membershipTier' in incoming()) || incoming().membershipTier == 'FREE')
+        ));
 
       allow update: if isVerifiedUser() &&
         isValidId(userId) &&
@@ -364,7 +415,9 @@ service cloud.firestore {
         (
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
             'displayName', 'tier', 'kycStatus', 'coinsBalance', 'streakDays',
-            'xp', 'charmPoints', 'activeness', 'approvalStatus', 'rejectionReason', 'updatedAt'
+            'xp', 'charmPoints', 'activeness', 'approvalStatus', 'rejectionReason',
+            'bio', 'city', 'coverGradient', 'payoutUpiId',
+            'membershipTier', 'membershipActivatedAt', 'updatedAt'
           ])) ||
           (
             isOwner(userId) &&
@@ -374,7 +427,9 @@ service cloud.firestore {
               'displayName', 'avatarUrl', 'username', 'referralCode', 'referredBy',
               'streakDays', 'coinsBalance', 'xp', 'charmPoints', 'activeness',
               'gamesPlayed', 'gamesWon', 'winStreak', 'avatarFrame', 'equippedSkin',
-              'freeFireUid', 'pubgBgmiId', 'wePlayId', 'ownedRingIds', 'equippedRingId',
+              'freeFireUid', 'pubgBgmiId', 'wePlayId',
+              'bio', 'city', 'coverGradient', 'payoutUpiId',
+              'ownedRingIds', 'equippedRingId',
               'ownedFrameIds', 'ownedSkinIds', 'updatedAt'
             ])
           )
@@ -672,14 +727,60 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 8. Admin Allowlist Registry
+    // 8. Public Portal Showcase Config & 7-Photo Home Slider (Admin-Only Writes)
+    match /portal_config/{docId} {
+      allow get: if isValidId(docId) && docId == 'public';
+      allow list: if false;
+
+      allow create: if isAdmin() &&
+        isValidId(docId) &&
+        docId == 'public' &&
+        isValidPortalPublicConfig(incoming()) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(docId) &&
+        docId == 'public' &&
+        isValidPortalPublicConfig(incoming()) &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if false;
+
+      match /slider_photos/{photoId} {
+        allow get: if isValidId(docId) && docId == 'public' && isValidId(photoId) && existing().isPublic == true;
+        allow list: if docId == 'public' && resource.data.isPublic == true;
+
+        allow create: if isAdmin() &&
+          isValidId(docId) &&
+          docId == 'public' &&
+          isValidId(photoId) &&
+          isValidPortalSliderPhoto(incoming()) &&
+          incoming().id == photoId &&
+          incoming().createdAt == request.time;
+
+        allow update: if isAdmin() &&
+          isValidId(docId) &&
+          docId == 'public' &&
+          isValidId(photoId) &&
+          isValidPortalSliderPhoto(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().createdAt == existing().createdAt;
+
+        allow delete: if isAdmin() &&
+          isValidId(docId) &&
+          docId == 'public' &&
+          isValidId(photoId);
+      }
+    }
+
+    // 9. Admin Allowlist Registry
     match /admins/{adminUid} {
       allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
       allow list: if false;
       allow create, update, delete: if isAdmin() && isValidId(adminUid);
     }
 
-    // 9. Connection Check Document
+    // 10. Connection Check Document
     match /test/{docId} {
       allow get: if isSignedIn() && docId == 'connection';
       allow list, write: if false;

@@ -106,6 +106,30 @@
           "type": "string",
           "maxLength": 32
         },
+        "bio": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "coverGradient": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "payoutUpiId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "membershipTier": {
+          "type": "string",
+          "enum": ["FREE", "VIP", "PREMIUM"]
+        },
+        "membershipActivatedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
         "ownedRingIds": {
           "type": "array"
         },
@@ -715,6 +739,48 @@
         }
       },
       "required": ["id", "userId", "ledgerType", "summary", "recordedAt"]
+    },
+    "PortalPublicConfig": {
+      "title": "PortalPublicConfig",
+      "description": "Admin-managed non-PII public portal showcase settings (FME Super Admin profile card, official support channels, announcement banner).",
+      "type": "object",
+      "properties": {
+        "announcementBanner": { "type": "string", "maxLength": 300 },
+        "maintenanceMode": { "type": "boolean" },
+        "contactWhatsapp": { "type": "string", "maxLength": 32 },
+        "contactTelegramHandle": { "type": "string", "maxLength": 64 },
+        "contactTelegramUrl": { "type": "string", "maxLength": 200 },
+        "contactEmail": { "type": "string", "maxLength": 120 },
+        "contactAddress": { "type": "string", "maxLength": 200 },
+        "superAdminName": { "type": "string", "maxLength": 80 },
+        "superAdminTitle": { "type": "string", "maxLength": 120 },
+        "superAdminAvatarUrl": { "type": "string", "maxLength": 500 },
+        "superAdminBio": { "type": "string", "maxLength": 400 },
+        "superAdminCity": { "type": "string", "maxLength": 80 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedAt"]
+    },
+    "PortalSliderPhoto": {
+      "title": "PortalSliderPhoto",
+      "description": "Home-only promotional slider photo managed by Admin (up to 7 items).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "imageUrl": { "type": "string", "minLength": 5, "maxLength": 450000 },
+        "title": { "type": "string", "maxLength": 120 },
+        "linkUrl": { "type": "string", "maxLength": 300 },
+        "naturalWidth": { "type": "integer" },
+        "naturalHeight": { "type": "integer" },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "imageUrl", "isPublic", "createdAt"]
     }
   },
   "firestore": {
@@ -769,6 +835,14 @@
     "/notifications/{notificationId}": {
       "schema": { "$ref": "#/entities/PushNotification" },
       "description": "Real-time user notifications scoped to userId."
+    },
+    "/portal_config/{docId}": {
+      "schema": { "$ref": "#/entities/PortalPublicConfig" },
+      "description": "Admin-managed public showcase configuration for IOISINDIA portal."
+    },
+    "/portal_config/{docId}/slider_photos/{photoId}": {
+      "schema": { "$ref": "#/entities/PortalSliderPhoto" },
+      "description": "Admin-managed home slider popup photos."
     }
   }
 }

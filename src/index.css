@@ -517,42 +517,205 @@ html.dark .card-glow-surface:hover {
     0 4px 14px -4px rgba(0, 0, 0, 0.5);
 }
 
-@keyframes coinSpin3D {
-  0% {
-    transform: perspective(600px) rotateY(0deg) rotateX(6deg);
+@keyframes logoLightCatch3D {
+  0%, 100% {
+    transform: perspective(750px) rotateY(-12deg) rotateX(3deg);
   }
   50% {
-    transform: perspective(600px) rotateY(180deg) rotateX(-6deg);
+    transform: perspective(750px) rotateY(12deg) rotateX(-3deg);
+  }
+}
+
+@keyframes coinSpin3D {
+  0% {
+    transform: perspective(900px) rotateY(0deg) rotateX(4deg);
+  }
+  50% {
+    transform: perspective(900px) rotateY(180deg) rotateX(-4deg);
   }
   100% {
-    transform: perspective(600px) rotateY(360deg) rotateX(6deg);
+    transform: perspective(900px) rotateY(360deg) rotateX(4deg);
   }
 }
 
 @keyframes titleOrbit3D {
   0%, 100% {
-    transform: perspective(700px) rotateX(0deg) rotateY(-8deg);
+    transform: perspective(700px) rotateX(0deg) rotateY(-5deg);
   }
   50% {
-    transform: perspective(700px) rotateX(4deg) rotateY(8deg);
+    transform: perspective(700px) rotateX(3deg) rotateY(5deg);
   }
 }
 
 .logo-spin-3d {
   transform-style: preserve-3d;
-  animation: coinSpin3D 7.5s linear infinite;
+  animation: logoLightCatch3D 5.8s ease-in-out infinite;
+}
+
+.coin-medallion-spin {
+  transform-style: preserve-3d;
+  animation: coinSpin3D 10s linear infinite;
 }
 
 .logo-title-3d {
   display: inline-flex;
   transform-style: preserve-3d;
-  animation: titleOrbit3D 6s ease-in-out infinite;
+  animation: titleOrbit3D 6.5s ease-in-out infinite;
+}
+
+/* ============================================================================
+   Smooth Premium 3D Coin-Flip Intro & Gentle Pop-Up Turn Transitions
+   ============================================================================ */
+@keyframes coinStageFlip {
+  0% {
+    opacity: 1;
+    transform: perspective(1600px) rotateY(0deg) scale(1);
+  }
+  42% {
+    opacity: 0.35;
+    transform: perspective(1600px) rotateY(90deg) scale(0.95);
+  }
+  58% {
+    opacity: 0.35;
+    transform: perspective(1600px) rotateY(-90deg) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1600px) rotateY(0deg) scale(1);
+  }
+}
+
+@keyframes coinFlipPopupReveal {
+  0% {
+    opacity: 0;
+    transform: perspective(1600px) rotateY(-24deg) translateY(10px) scale(0.95);
+  }
+  65% {
+    opacity: 1;
+    transform: perspective(1600px) rotateY(2deg) translateY(-1px) scale(1.005);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1600px) rotateY(0deg) translateY(0) scale(1);
+  }
+}
+
+@keyframes coinFlipTabSettle {
+  0% {
+    opacity: 0.2;
+    transform: perspective(1400px) rotateY(-8deg) scale(0.986);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1400px) rotateY(0deg) scale(1);
+  }
+}
+
+@keyframes coinFlipLogoBurst {
+  0% {
+    opacity: 0;
+    transform: perspective(1000px) translateY(10px) rotateY(0deg) scale(0.76);
+  }
+  22% {
+    opacity: 1;
+    transform: perspective(1000px) translateY(-6px) rotateY(120deg) scale(1.06);
+  }
+  74% {
+    opacity: 0.95;
+    transform: perspective(1000px) translateY(-2px) rotateY(320deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: perspective(1000px) translateY(0px) rotateY(360deg) scale(0.88);
+  }
+}
+
+@keyframes coinCountdownFill {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.coin-stage-flipping {
+  transform-style: preserve-3d;
+  animation: coinStageFlip 980ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.coin-stage-resting {
+  transform-style: preserve-3d;
+}
+
+.coin-flip-popup-card {
+  transform-style: preserve-3d;
+  animation: coinFlipPopupReveal 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.coin-flip-tab-settle {
+  transform-style: preserve-3d;
+  animation: coinFlipTabSettle 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.coin-flip-logo-burst {
+  transform-style: preserve-3d;
+  animation: coinFlipLogoBurst 820ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes coinZoomOutIn {
+  0% {
+    opacity: 0;
+    transform: scale(1.16);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.coin-zoom-out-in {
+  animation: coinZoomOutIn 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes ioisTickerScroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.iois-ticker-track {
+  display: inline-flex;
+  width: max-content;
+  animation: ioisTickerScroll var(--ticker-duration, 34s) linear infinite;
+}
+
+.iois-ticker-paused {
+  animation-play-state: paused !important;
+}
+
+.mobile-safe-text {
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .logo-ambient-aura,
   .logo-spin-3d,
   .logo-title-3d,
+  .coin-stage-flipping,
+  .coin-flip-popup-card,
+  .coin-flip-tab-settle,
+  .coin-flip-logo-burst,
+  .coin-zoom-out-in,
+  .iois-ticker-track,
   .page-route-sweep,
   .page-stage-enter,
   .section-stagger-1,
@@ -572,3 +735,53 @@ html.dark .card-glow-surface:hover {
   }
 }
 
+/* ============================================================================
+   WePlay-Style Beveled Arcade Game Banners & Circular Quick Orbs
+   ============================================================================ */
+.arcade-bevel-shell {
+  clip-path: polygon(
+    11px 0%,
+    calc(100% - 11px) 0%,
+    100% 11px,
+    100% calc(100% - 11px),
+    calc(100% - 11px) 100%,
+    11px 100%,
+    0% calc(100% - 11px),
+    0% 11px
+  );
+  padding: 2.5px;
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), filter 160ms ease;
+}
+
+.arcade-bevel-shell:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.04);
+}
+
+.arcade-bevel-shell:active {
+  transform: translateY(1px);
+}
+
+.arcade-bevel-inner {
+  clip-path: polygon(
+    9px 0%,
+    calc(100% - 9px) 0%,
+    100% 9px,
+    100% calc(100% - 9px),
+    calc(100% - 9px) 100%,
+    9px 100%,
+    0% calc(100% - 9px),
+    0% 9px
+  );
+  position: relative;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arcade-bevel-shell,
+  .arcade-bevel-shell:hover,
+  .arcade-bevel-shell:active {
+    transform: none;
+    transition: none;
+  }
+}

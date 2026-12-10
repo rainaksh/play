@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import {
   Bot,
@@ -12,7 +12,6 @@ import {
   KeyRound,
   Lock,
   MessageSquare,
-  Palette,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -58,8 +57,7 @@ export type ArenaGameTab =
 
 interface GamingArenaProps {
   user: UserProfile;
-  musicBpm: number;
-  voice3dEnabled: boolean;
+  musicBpm?: number;
   requestedTab?: ArenaGameTab | null;
   onAwardProgress: (params: {
     coins: number;
@@ -70,7 +68,6 @@ interface GamingArenaProps {
     gameMode: string;
   }) => void;
   onClaimMission: (payload: MissionClaimPayload) => void;
-  onNavigateToVoice3D: () => void;
 }
 
 const LUDO_SAFE_TILES = new Set([0, 6, 12, 18, 24, 30]);
@@ -95,12 +92,10 @@ function formatCountdown(ms: number): string {
 
 export const GamingArena: React.FC<GamingArenaProps> = ({
   user,
-  musicBpm,
-  voice3dEnabled,
+  musicBpm = 110,
   requestedTab,
   onAwardProgress,
   onClaimMission,
-  onNavigateToVoice3D,
 }) => {
   const [arenaTab, setArenaTab] = useState<ArenaGameTab>(requestedTab || 'tournaments');
 
@@ -269,8 +264,17 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
     };
   }, [user.id]);
 
-  // Live 1-second timer for Custom Room reveal countdowns + auto-unlock refresh
+  // Live 1-second timer only while viewing tournaments or waiting on a locked joined room reveal
+  const hasLockedJoinedTournament = useMemo(
+    () =>
+      tournaments.some(
+        (t) => t.roomLocked && t.joinedPlayers.some((p) => p.userId === user.id)
+      ),
+    [tournaments, user.id]
+  );
+
   useEffect(() => {
+    if (arenaTab !== 'tournaments' && !hasLockedJoinedTournament) return;
     const timer = setInterval(() => {
       const ts = Date.now();
       setNowMs(ts);
@@ -293,7 +297,7 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
       }
     }, 1000);
     return () => clearInterval(timer);
-  }, [tournaments, user.id]);
+  }, [arenaTab, hasLockedJoinedTournament, tournaments, user.id]);
 
   useEffect(() => {
     const box = squadChatBoxRef.current;
@@ -735,7 +739,6 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
               user={user}
               onClaimMission={onClaimMission}
               onNavigateToArenaTab={(tab) => setArenaTab(tab)}
-              onNavigateToVoice3D={onNavigateToVoice3D}
             />
           )}
 
@@ -1813,28 +1816,8 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
           )}
         </div>
 
-        {/* Right Column: Live Global Leaderboard + 3D Party Shortcut */}
+        {/* Right Column: Live Global Leaderboard + Squad Finder Chat */}
         <div className="space-y-5 min-w-0">
-          {voice3dEnabled && (
-            <div className="iois-hero-bar p-5 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-bold text-rose-300">
-                <Sparkles className="w-4 h-4 shrink-0" />
-                <span>3D Voice Lounge &amp; Sketch</span>
-              </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Jump into the 6-seat 3D Party Stage with Hugging, Kissing, High-Five, Emotion Aura FX &amp; No-Repeat Sketch &amp; Guess!
-              </p>
-              <button
-                type="button"
-                onClick={onNavigateToVoice3D}
-                className="iois-btn w-full bg-rose-600 hover:bg-rose-500 text-white"
-              >
-                <Palette className="w-4 h-4" />
-                <span>Open 3D Party &amp; Sketch</span>
-              </button>
-            </div>
-          )}
-
           <div className="iois-card p-5 flex flex-col">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">

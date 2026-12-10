@@ -4,9 +4,11 @@ import http from 'http';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
+import zlib from 'zlib';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
   applySecurityHeaders,
+  createApiCorsMiddleware,
   createRateLimiter,
   createScopedBridgeCorsMiddleware,
   isSafeHttpOrMediaUrl,
@@ -22,11 +24,33 @@ import {
 import { registerExternalBridgeRoutes } from './server/externalBridgeRoutes';
 import { createAsyncStateSaver } from './server/statePersistence';
 import { registerSocialRoutes } from './server/routes/socialRoutes';
+import {
+  registerIoisPortalRoutes,
+  sendTelegramNotification,
+  type HomeSliderPhotoRecord,
+  type ContactMessageRecord,
+} from './server/routes/ioisPortalRoutes';
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STATE_FILE = path.join(DATA_DIR, 'platform_state.json');
+
+const CACHED_FIREBASE_APPLET_CONFIG = (() => {
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      return JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
+        apiKey?: string;
+        projectId?: string;
+        firestoreDatabaseId?: string;
+      };
+    }
+  } catch {
+    // Non-fatal if missing
+  }
+  return {} as { apiKey?: string; projectId?: string; firestoreDatabaseId?: string };
+})();
 
 export interface SiteConfig {
   announcementBanner: string;
@@ -40,6 +64,17 @@ export interface SiteConfig {
   mapsEnabled: boolean;
   workspaceEnabled: boolean;
   socialEnabled: boolean;
+  homeSliderPhotos?: HomeSliderPhotoRecord[];
+  contactWhatsapp?: string;
+  contactTelegramHandle?: string;
+  contactTelegramUrl?: string;
+  contactEmail?: string;
+  contactAddress?: string;
+  superAdminName?: string;
+  superAdminTitle?: string;
+  superAdminAvatarUrl?: string;
+  superAdminBio?: string;
+  superAdminCity?: string;
 }
 
 export interface ServerPrivacyPrefs {
@@ -118,6 +153,7 @@ export interface ServerUserRecord {
   clientPrefs?: ServerClientPreferences;
   membershipTier?: 'FREE' | 'VIP' | 'PREMIUM';
   membershipActivatedAt?: string;
+  payoutUpiId?: string;
 }
 
 export { OFFICIAL_UPI_ID, OFFICIAL_PAYEE_NAME, PAYMENT_PLANS_CATALOG };
@@ -473,6 +509,7 @@ interface PersistedState {
   adminSheetLink?: { spreadsheetId: string; spreadsheetUrl: string } | null;
   deviceClientPrefs: Record<string, ServerClientPreferences>;
   paymentOrders: Record<string, ServerPaymentOrder>;
+  contactMessages: ContactMessageRecord[];
 }
 
 const DEFAULT_SITE_CONFIG: SiteConfig = {
@@ -487,6 +524,18 @@ const DEFAULT_SITE_CONFIG: SiteConfig = {
   mapsEnabled: true,
   workspaceEnabled: true,
   socialEnabled: true,
+  homeSliderPhotos: [],
+  contactWhatsapp: '+91 8877490845',
+  contactTelegramHandle: '@IOISINDIA',
+  contactTelegramUrl: 'https://t.me/IOISINDIA',
+  contactEmail: 'accaiwork@gmail.com',
+  contactAddress: 'IOISINDIA Digital Hub, Patna / New Delhi, India',
+  superAdminName: 'Vikas Kumar',
+  superAdminTitle: 'FME SUPER ADMIN · IOIS PLATFORM Founder',
+  superAdminAvatarUrl: '',
+  superAdminBio:
+    'Founder & Official Mentor at IOISINDIA (Indian Online Income Supporting System) — transparent digital learning, career preparation, and community ecosystem.',
+  superAdminCity: 'India',
 };
 
 function computeLevelFromXp(xp: number): number {
@@ -570,7 +619,11 @@ function loadState(): PersistedState {
           giftsSentCounts: {},
         };
 
-        if (!rec.shortUserId || !/^PLAYERRK[0-9]{2,6}$/.test(rec.shortUserId)) {
+        if (
+          rec.uid !== 'admin_rainaksh' &&
+          rec.shortUserId !== 'RAINAKSH' &&
+          (!rec.shortUserId || !/^PLAYERRK[0-9]{2,6}$/.test(rec.shortUserId))
+        ) {
           while (shortIdIndex[`PLAYERRK${String(nextShortSeq).padStart(2, '0')}`]) {
             nextShortSeq++;
           }
@@ -676,6 +729,7 @@ function loadState(): PersistedState {
           parsed.paymentOrders && typeof parsed.paymentOrders === 'object'
             ? parsed.paymentOrders
             : {},
+        contactMessages: Array.isArray(parsed.contactMessages) ? parsed.contactMessages : [],
       };
       if (purgedDemoRecords) {
         saveState(loaded);
@@ -717,6 +771,7 @@ function loadState(): PersistedState {
     adminSheetLink: null,
     deviceClientPrefs: {},
     paymentOrders: {},
+    contactMessages: [],
   };
   saveState(initial);
   return initial;
@@ -756,6 +811,7 @@ const DEFAULT_PRIVACY_PREFS: ServerPrivacyPrefs = {
 
 const RESERVED_HANDLES = new Set([
   'admin',
+  'rainaksh',
   'ioisplay',
   'support',
   'system',
@@ -796,7 +852,9 @@ function isCodeGloballyTaken(rawCode: string, excludeUid?: string): boolean {
   if (!clean) return false;
   const upper = clean.toUpperCase();
   const lower = clean.toLowerCase();
-  if (RESERVED_HANDLES.has(lower)) return true;
+  if (RESERVED_HANDLES.has(lower) && !(lower === 'rainaksh' && excludeUid === 'admin_rainaksh')) {
+    return true;
+  }
   for (const u of Object.values(state.users)) {
     if (excludeUid && u.uid === excludeUid) continue;
     if (
@@ -1068,6 +1126,95 @@ function issueAdminToken(subject: string): { token: string; expiresAt: number } 
     .digest('base64url');
   return { token: `${payload}.${sig}`, expiresAt };
 }
+
+function ensurePrimaryAdminAccount(): void {
+  const adminUid = 'admin_rainaksh';
+  const existing = state.users[adminUid];
+  const fixedRoomId =
+    existing?.fixedRoomId && /^[0-9]{4,8}$/.test(existing.fixedRoomId)
+      ? existing.fixedRoomId
+      : '9001';
+  const fixedGamingId =
+    existing?.fixedGamingId && /^GM[0-9]{4,6}$/.test(existing.fixedGamingId)
+      ? existing.fixedGamingId
+      : 'GM9001';
+
+  const adminRecord: ServerUserRecord = existing
+    ? {
+        ...existing,
+        uid: adminUid,
+        shortUserId: 'RAINAKSH',
+        fixedRoomId,
+        fixedGamingId,
+        username: 'rainaksh',
+        role: 'admin',
+        approvalStatus: 'approved',
+        kycStatus: 'verified',
+        tier: existing.tier || 'Platinum',
+        membershipTier: 'PREMIUM',
+        privacyPrefs: normalizePrivacyPrefs(existing.privacyPrefs),
+        tokenVersion: existing.tokenVersion ?? 1,
+        mustChangePassword: false,
+      }
+    : {
+        uid: adminUid,
+        shortUserId: 'RAINAKSH',
+        fixedRoomId,
+        fixedGamingId,
+        username: 'rainaksh',
+        name: 'Admin RAINAKSH',
+        email: 'rainaksh@ioisplay.gg',
+        avatarUrl: makeSvgAvatar('AR', '#059669', '#0f172a'),
+        avatarFrame: 'frame_gold',
+        activeness: 100,
+        claimedActivenessChests: [],
+        completedTaskIds: [],
+        ownedRingIds: [],
+        ownedFrameIds: ['frame_none', 'frame_gold'],
+        ownedSkinIds: [],
+        approvalStatus: 'approved',
+        bio: 'Verified Platform Administrator & Gaming Lead',
+        city: 'India',
+        coverGradient: 'from-slate-900 via-emerald-900 to-slate-900',
+        privacyPrefs: { ...DEFAULT_PRIVACY_PREFS },
+        tokenVersion: 1,
+        mustChangePassword: false,
+        role: 'admin',
+        tier: 'Platinum',
+        membershipTier: 'PREMIUM',
+        kycStatus: 'verified',
+        coinsBalance: 15000,
+        xp: 1200,
+        level: 5,
+        charmPoints: 500,
+        gamesPlayed: 0,
+        gamesWon: 0,
+        winStreak: 0,
+        joinedDate: new Date().toISOString().slice(0, 10),
+        lastActiveAt: new Date().toISOString(),
+        lastModuleUsed: 'admin_control',
+        totalActionsCount: 1,
+      };
+
+  state.users[adminUid] = adminRecord;
+  state.shortIdIndex['RAINAKSH'] = adminUid;
+  state.usernameIndex['rainaksh'] = adminUid;
+  state.fixedRoomIndex[fixedRoomId] = adminUid;
+  state.fixedGamingIndex[fixedGamingId] = adminUid;
+
+  const envAdminPassword = (process.env.ADMIN_LOGIN_PASSWORD || '').trim();
+  if (envAdminPassword) {
+    state.userPasswords[adminUid] = hashPasscodeScrypt(envAdminPassword);
+  } else if (!state.userPasswords[adminUid]) {
+    state.userPasswords[adminUid] = hashPasscodeScrypt('829832');
+  }
+
+  ensureUserVault(adminUid);
+  saveState(state);
+  statePersistence.flushSync(state);
+}
+
+ensurePrimaryAdminAccount();
 
 function verifyAdminToken(authHeader?: string): boolean {
   if (!authHeader || !authHeader.startsWith('Bearer ')) return false;
@@ -1485,6 +1632,38 @@ async function startServer() {
     '/api/auth/register',
   ]);
   app.use(createScopedBridgeCorsMiddleware(EXTERNAL_REG_PATHS));
+  app.use('/api', createApiCorsMiddleware());
+
+  // Async gzip compression for /api JSON responses >= 1KB
+  app.use('/api', (req, res, next) => {
+    const acceptEncoding = String(req.headers['accept-encoding'] || '');
+    if (!/\bgzip\b/i.test(acceptEncoding)) {
+      return next();
+    }
+    const origJson = res.json.bind(res);
+    res.json = ((body?: unknown) => {
+      try {
+        const jsonStr = JSON.stringify(body);
+        if (!jsonStr || jsonStr.length < 1024 || res.headersSent) {
+          return origJson(body);
+        }
+        zlib.gzip(jsonStr, { level: 5 }, (err, compressed) => {
+          if (err || res.headersSent) {
+            return origJson(body);
+          }
+          res.setHeader('Content-Encoding', 'gzip');
+          res.setHeader('Vary', 'Accept-Encoding');
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Content-Length', String(compressed.length));
+          res.end(compressed);
+        });
+        return res;
+      } catch {
+        return origJson(body);
+      }
+    }) as express.Response['json'];
+    next();
+  });
 
   const authRateLimiter = createRateLimiter({
     windowMs: 60_000,
@@ -1586,23 +1765,20 @@ async function startServer() {
       });
   }
 
+  function resolveReferrerUidFromCode(rawCode?: unknown, excludeUid?: string): string | undefined {
+    if (typeof rawCode !== 'string' || !rawCode.trim()) return undefined;
+    const clean = rawCode.trim().replace(/^@/, '');
+    const upper = clean.toUpperCase();
+    const lower = clean.toLowerCase();
+    const match =
+      (isValidShortId(upper) ? state.shortIdIndex[upper] : undefined) ||
+      (isValidUsername(lower) ? state.usernameIndex[lower] : undefined);
+    if (!match || (excludeUid && match === excludeUid)) return undefined;
+    return match;
+  }
+
   // 0. Live API & Database Health Check
   app.get('/api/health', (_req, res) => {
-    let firebaseProjectId = '';
-    let firestoreDatabaseId = '';
-    try {
-      const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-      if (fs.existsSync(cfgPath)) {
-        const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
-          projectId?: string;
-          firestoreDatabaseId?: string;
-        };
-        firebaseProjectId = cfg.projectId || '';
-        firestoreDatabaseId = cfg.firestoreDatabaseId || '';
-      }
-    } catch {
-      // silent
-    }
     return res.json({
       ok: true,
       platform: 'ioisplay',
@@ -1611,20 +1787,18 @@ async function startServer() {
       onlineUsers: onlineUidSet.size,
       activeGuilds: Object.keys(state.guilds).length,
       globalMessages: state.globalChat.length,
-      firebaseProjectId,
-      firestoreDatabaseId,
+      firebaseProjectId: CACHED_FIREBASE_APPLET_CONFIG.projectId || '',
+      firestoreDatabaseId: CACHED_FIREBASE_APPLET_CONFIG.firestoreDatabaseId || '',
       timestamp: new Date().toISOString(),
     });
   });
 
-  // 1. Public Site Config & Admin Bootstrap Status (never exposes secrets)
+  // 1. Public Site Config Status (never exposes admin setup or secrets)
   app.get('/api/site-config', (_req, res) => {
-    const envSet = Boolean((process.env.ADMIN_CONTROL_PASSCODE || '').trim());
-    const adminConfigured = envSet || Boolean(state.adminPasswordHash);
     res.json({
       siteConfig: state.siteConfig,
-      adminConfigured,
-      requiresBootstrap: !adminConfigured,
+      adminConfigured: true,
+      requiresBootstrap: false,
     });
   });
 
@@ -1694,18 +1868,7 @@ async function startServer() {
     let isNewUser = false;
     let welcomeNotification: ServerNotification | null = null;
 
-    let resolvedReferrerUid: string | undefined;
-    if (typeof referredByCode === 'string' && referredByCode.trim()) {
-      const code = referredByCode.trim().replace(/^@/, '');
-      const upper = code.toUpperCase();
-      const lower = code.toLowerCase();
-      resolvedReferrerUid =
-        (isValidShortId(upper) ? state.shortIdIndex[upper] : undefined) ||
-        (isValidUsername(lower) ? state.usernameIndex[lower] : undefined);
-      if (resolvedReferrerUid === cleanUid) {
-        resolvedReferrerUid = undefined;
-      }
-    }
+    const resolvedReferrerUid = resolveReferrerUidFromCode(referredByCode, cleanUid);
 
     if (!existing) {
       isNewUser = true;
@@ -1818,9 +1981,13 @@ async function startServer() {
       });
       latestBroadcastWs?.({ type: 'players:update', payload: { uid: cleanUid } });
     } else {
-      // Existing account: NEVER overwrite coins, xp, or approval status; only bump lastActiveAt
-      existing.lastActiveAt = new Date().toISOString();
-      saveState(state);
+      // Existing account: NEVER overwrite coins, xp, or approval status; throttle idle state saves to 30s
+      const nowMs = Date.now();
+      const prevMs = existing.lastActiveAt ? Date.parse(existing.lastActiveAt) : 0;
+      if (!Number.isFinite(prevMs) || nowMs - prevMs >= 30_000) {
+        existing.lastActiveAt = new Date(nowMs).toISOString();
+        saveState(state);
+      }
     }
 
     return res.json({
@@ -1837,10 +2004,7 @@ async function startServer() {
       return res.status(400).json({ error: 'Valid Firebase ID token is required.' });
     }
     try {
-      const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-      const cfg = fs.existsSync(cfgPath)
-        ? (JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { apiKey?: string })
-        : {};
+      const cfg = CACHED_FIREBASE_APPLET_CONFIG;
       if (!cfg.apiKey) {
         return res.status(500).json({ error: 'Firebase client configuration missing on server.' });
       }
@@ -1886,13 +2050,7 @@ async function startServer() {
         }
         const fixedRoomId = generateUniqueFixedRoomId();
         const fixedGamingId = generateUniqueFixedGamingId();
-        let resolvedReferrerUid: string | undefined;
-        if (typeof referredByCode === 'string' && referredByCode.trim()) {
-          const code = referredByCode.trim().replace(/^@/, '');
-          resolvedReferrerUid =
-            state.shortIdIndex[code.toUpperCase()] ||
-            state.usernameIndex[code.toLowerCase()];
-        }
+        const resolvedReferrerUid = resolveReferrerUidFromCode(referredByCode, cleanUid);
         const autoUsername = generateAutoUsername(displayName);
         userRec = {
           uid: cleanUid,
@@ -1913,7 +2071,7 @@ async function startServer() {
           privacyPrefs: { ...DEFAULT_PRIVACY_PREFS },
           tokenVersion: 1,
           mustChangePassword: false,
-          role: email === 'accaiwork@gmail.com' && fbAccount.emailVerified ? 'admin' : 'user',
+          role: 'user',
           tier: 'Bronze',
           kycStatus: fbAccount.emailVerified ? 'verified' : 'unverified',
           coinsBalance: 1500,
@@ -2018,6 +2176,7 @@ async function startServer() {
       pubgBgmiId,
       wePlayId,
       referredByCode,
+      payoutUpiId,
     } = req.body || {};
 
     const cleanName = String(name || '').trim().slice(0, 100);
@@ -2055,13 +2214,7 @@ async function startServer() {
     const fixedRoomId = generateUniqueFixedRoomId();
     const fixedGamingId = generateUniqueFixedGamingId();
 
-    let resolvedReferrerUid: string | undefined;
-    if (typeof referredByCode === 'string' && referredByCode.trim()) {
-      const code = referredByCode.trim().replace(/^@/, '');
-      resolvedReferrerUid =
-        state.shortIdIndex[code.toUpperCase()] ||
-        state.usernameIndex[code.toLowerCase()];
-    }
+    const resolvedReferrerUid = resolveReferrerUidFromCode(referredByCode, uid);
 
     const initials = cleanName
       .split(' ')
@@ -2112,6 +2265,10 @@ async function startServer() {
       gamesWon: 0,
       winStreak: 0,
       referredBy: resolvedReferrerUid,
+      payoutUpiId:
+        typeof payoutUpiId === 'string' && payoutUpiId.trim()
+          ? payoutUpiId.trim().slice(0, 80)
+          : undefined,
       joinedDate: new Date().toISOString().slice(0, 10),
       lastActiveAt: new Date().toISOString(),
       lastModuleUsed: 'auth',
@@ -2162,6 +2319,9 @@ async function startServer() {
       saveState(state);
     }
     setPlayerSessionCookie(res, req, session.token);
+    void sendTelegramNotification(
+      `🆕 IOIS New Registration\nName: ${newUser.name}\nUser ID: ${shortUserId} (@${cleanUsername})\nEmail: ${cleanEmail}\nPayout UPI: ${newUser.payoutUpiId || 'Not entered'}\nSponsor: ${referredByCode || 'Direct'}`
+    );
     return res.json({
       user: toPublicUserRecord(newUser),
       token: session.token,
@@ -2339,6 +2499,7 @@ async function startServer() {
       user: toPublicUserRecord(rec),
       token: refreshed.token,
       expiresAt: refreshed.expiresAt,
+      ...(rec.role === 'admin' ? { adminToken: issueAdminToken(rec.uid).token } : {}),
       pendingRegistration: clientPrefs.pendingRegistration || null,
       clientPrefs,
     });
@@ -2482,6 +2643,7 @@ async function startServer() {
       user: toPublicUserRecord(userRec),
       token: session.token,
       expiresAt: session.expiresAt,
+      ...(userRec.role === 'admin' ? { adminToken: issueAdminToken(userRec.uid).token } : {}),
       clientPrefs: getMergedClientPrefs(deviceId, userRec.uid),
     });
   });
@@ -2522,6 +2684,7 @@ async function startServer() {
       freeFireUid,
       pubgBgmiId,
       wePlayId,
+      payoutUpiId,
     } = req.body || {};
 
     const prevName = rec.name;
@@ -2542,6 +2705,7 @@ async function startServer() {
     if (typeof freeFireUid === 'string') rec.freeFireUid = freeFireUid.trim().slice(0, 32);
     if (typeof pubgBgmiId === 'string') rec.pubgBgmiId = pubgBgmiId.trim().slice(0, 32);
     if (typeof wePlayId === 'string') rec.wePlayId = wePlayId.trim().slice(0, 32);
+    if (typeof payoutUpiId === 'string') rec.payoutUpiId = payoutUpiId.trim().slice(0, 80);
 
     recordNameChange(rec.uid, prevName, rec.name, rec.username, rec.username, 'user');
     rec.lastActiveAt = new Date().toISOString();
@@ -2554,6 +2718,7 @@ async function startServer() {
       action: 'Updated Own Profile',
       details: `Profile synced for ${rec.shortUserId}`,
     });
+    saveState(state);
     latestBroadcastWs?.({ type: 'players:update', payload: { uid } });
     return res.json({ user: toPublicUserRecord(rec) });
   });
@@ -2628,6 +2793,9 @@ async function startServer() {
       type: 'payments:update',
       payload: { orderId, uid: cleanUid, status: order.status },
     });
+    void sendTelegramNotification(
+      `💳 New IOIS UPI Payment Order\nOrder: ${orderId}\nPlan: ${plan.title} (₹${plan.amountInr})\nUser: ${userRec.name} (${userRec.shortUserId})\nPayout UPI: ${userRec.payoutUpiId || 'Not set'}`
+    );
 
     return res.status(201).json({ order, plan });
   });
@@ -3000,6 +3168,7 @@ async function startServer() {
       user: toPublicUserRecord(rec),
       token: refreshed.token,
       expiresAt: refreshed.expiresAt,
+      ...(rec.role === 'admin' ? { adminToken: issueAdminToken(rec.uid).token } : {}),
     });
   });
 
@@ -4651,47 +4820,16 @@ async function startServer() {
     return res.json({ ok: true, room });
   });
 
-  // 11. Admin Bootstrap & Login (Hidden Passcode, Zero Client Exposure)
-  app.post('/api/admin/bootstrap', authRateLimiter, (req, res) => {
-    if ((process.env.ADMIN_CONTROL_PASSCODE || '').trim()) {
-      return res.status(403).json({
-        error: 'Admin passcode is managed via server environment secrets.',
-      });
-    }
-    if (state.adminPasswordHash) {
-      return res.status(403).json({
-        error: 'Admin passcode is already configured. Please log in with your password.',
-      });
-    }
-    const { password } = req.body || {};
-    if (typeof password !== 'string' || password.trim().length < 8) {
-      return res.status(400).json({
-        error: 'Choose a strong admin passcode of at least 8 characters.',
-      });
-    }
-    state.adminPasswordHash = hashPasscodeScrypt(password.trim());
-    saveState(state);
-    const session = issueAdminToken('master_admin');
-    return res.json({
-      ok: true,
-      token: session.token,
-      expiresAt: session.expiresAt,
+  // 11. Legacy Passcode Endpoints Disabled (Admin login works exclusively via verified RAINAKSH account)
+  app.post('/api/admin/bootstrap', authRateLimiter, (_req, res) => {
+    return res.status(403).json({
+      error: 'Direct passcode access disabled. Sign in with authorized Admin credentials.',
     });
   });
 
-  app.post('/api/admin/login', authRateLimiter, (req, res) => {
-    const { password } = req.body || {};
-    if (typeof password !== 'string' || !password) {
-      return res.status(400).json({ error: 'Admin passcode is required.' });
-    }
-    if (!verifyPasscodeTimingSafe(password)) {
-      return res.status(401).json({ error: 'Invalid admin passcode.' });
-    }
-    const session = issueAdminToken('master_admin');
-    return res.json({
-      ok: true,
-      token: session.token,
-      expiresAt: session.expiresAt,
+  app.post('/api/admin/login', authRateLimiter, (_req, res) => {
+    return res.status(403).json({
+      error: 'Direct passcode access disabled. Sign in with authorized Admin credentials.',
     });
   });
 
@@ -4784,6 +4922,53 @@ async function startServer() {
         typeof patch.socialEnabled === 'boolean'
           ? patch.socialEnabled
           : state.siteConfig.socialEnabled,
+      contactWhatsapp:
+        typeof patch.contactWhatsapp === 'string'
+          ? patch.contactWhatsapp.trim().slice(0, 40)
+          : state.siteConfig.contactWhatsapp,
+      contactTelegramHandle:
+        typeof patch.contactTelegramHandle === 'string'
+          ? patch.contactTelegramHandle.trim().slice(0, 60)
+          : state.siteConfig.contactTelegramHandle,
+      contactTelegramUrl:
+        typeof patch.contactTelegramUrl === 'string'
+          ? isSafeHttpOrMediaUrl(patch.contactTelegramUrl.trim(), { allowRelativeAsset: false })
+            ? patch.contactTelegramUrl.trim().slice(0, 200)
+            : state.siteConfig.contactTelegramUrl
+          : state.siteConfig.contactTelegramUrl,
+      contactEmail:
+        typeof patch.contactEmail === 'string'
+          ? patch.contactEmail.trim().slice(0, 120)
+          : state.siteConfig.contactEmail,
+      contactAddress:
+        typeof patch.contactAddress === 'string'
+          ? patch.contactAddress.trim().slice(0, 240)
+          : state.siteConfig.contactAddress,
+      superAdminName:
+        typeof patch.superAdminName === 'string'
+          ? patch.superAdminName.trim().slice(0, 80)
+          : state.siteConfig.superAdminName,
+      superAdminTitle:
+        typeof patch.superAdminTitle === 'string'
+          ? patch.superAdminTitle.trim().slice(0, 120)
+          : state.siteConfig.superAdminTitle,
+      superAdminAvatarUrl:
+        typeof patch.superAdminAvatarUrl === 'string'
+          ? !patch.superAdminAvatarUrl.trim()
+            ? ''
+            : patch.superAdminAvatarUrl.length <= 500000 &&
+                isSafeHttpOrMediaUrl(patch.superAdminAvatarUrl.trim(), { allowRelativeAsset: true })
+              ? patch.superAdminAvatarUrl.trim()
+              : state.siteConfig.superAdminAvatarUrl
+          : state.siteConfig.superAdminAvatarUrl,
+      superAdminBio:
+        typeof patch.superAdminBio === 'string'
+          ? patch.superAdminBio.trim().slice(0, 320)
+          : state.siteConfig.superAdminBio,
+      superAdminCity:
+        typeof patch.superAdminCity === 'string'
+          ? patch.superAdminCity.trim().slice(0, 80)
+          : state.siteConfig.superAdminCity,
     };
 
     state.siteConfig = next;
@@ -4812,6 +4997,7 @@ async function startServer() {
       freeFireUid,
       pubgBgmiId,
       wePlayId,
+      payoutUpiId,
     } = req.body || {};
 
     const cleanName = String(name || '').trim().slice(0, 100);
@@ -4868,6 +5054,7 @@ async function startServer() {
       freeFireUid: typeof freeFireUid === 'string' ? freeFireUid.trim().slice(0, 32) : undefined,
       pubgBgmiId: typeof pubgBgmiId === 'string' ? pubgBgmiId.trim().slice(0, 32) : undefined,
       wePlayId: typeof wePlayId === 'string' ? wePlayId.trim().slice(0, 32) : undefined,
+      payoutUpiId: typeof payoutUpiId === 'string' ? payoutUpiId.trim().slice(0, 80) : undefined,
       role: role === 'admin' ? 'admin' : 'user',
       tier: ['Bronze', 'Silver', 'Gold', 'Platinum'].includes(tier)
         ? tier
@@ -4940,6 +5127,7 @@ async function startServer() {
       charmPoints,
       role,
       newPassword,
+      payoutUpiId,
     } = req.body || {};
 
     const prevName = userRec.name;
@@ -4988,6 +5176,9 @@ async function startServer() {
     }
     if (typeof wePlayId === 'string') {
       userRec.wePlayId = wePlayId.trim().slice(0, 32);
+    }
+    if (typeof payoutUpiId === 'string') {
+      userRec.payoutUpiId = payoutUpiId.trim().slice(0, 80);
     }
     if (['Bronze', 'Silver', 'Gold', 'Platinum'].includes(tier)) {
       userRec.tier = tier;
@@ -5143,6 +5334,8 @@ async function startServer() {
       'Joined Date',
       'Last Active',
       'Reviewed At',
+      'Membership Tier',
+      'Payout UPI ID',
     ];
     const rows = Object.values(state.users)
       .sort((a, b) => a.shortUserId.localeCompare(b.shortUserId))
@@ -5178,6 +5371,7 @@ async function startServer() {
           lastActiveAt: u.lastActiveAt,
           reviewedAt: u.reviewedAt || '',
           membershipTier: u.membershipTier || 'FREE',
+          payoutUpiId: u.payoutUpiId || '',
         };
       });
 
@@ -5367,6 +5561,22 @@ async function startServer() {
     });
   });
 
+  // 12g. 7-Photo Home Slider & Contact Us Portal Routes
+  registerIoisPortalRoutes(app, {
+    getSiteConfig: () => state.siteConfig,
+    setSiteConfig: (next) => {
+      state.siteConfig = next;
+    },
+    getContactMessages: () => state.contactMessages,
+    setContactMessages: (next) => {
+      state.contactMessages = next;
+    },
+    verifyAdminToken,
+    saveState: () => saveState(state),
+    broadcastWs: (msg) => latestBroadcastWs?.(msg),
+    authRateLimiter,
+  });
+
   // Frontend Vite / Static Integration
   if (!IS_PROD) {
     const { createServer } = await import('vite');
@@ -5377,8 +5587,24 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      '/assets',
+      express.static(path.join(distDir, 'assets'), {
+        maxAge: '30d',
+        immutable: true,
+      })
+    );
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('index.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
@@ -5771,6 +5997,7 @@ async function startServer() {
 
     ws.on('close', () => {
       const meta = clientMeta.get(ws);
+      let roomChanged = false;
       if (meta?.userId) {
         onlineUidSet.delete(meta.userId);
         broadcastWs({ type: 'players:update', payload: { uid: meta.userId, online: false } });
@@ -5779,8 +6006,11 @@ async function startServer() {
       const bucket = voiceRooms.get(rId);
       if (bucket && meta?.seatNumber && bucket.seats[meta.seatNumber]?.userId === meta.userId) {
         delete bucket.seats[meta.seatNumber];
+        roomChanged = true;
       }
-      broadcastRoomSnapshot(rId);
+      if (roomChanged) {
+        broadcastRoomSnapshot(rId);
+      }
     });
   });
 

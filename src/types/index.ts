@@ -99,6 +99,7 @@ export interface UserProfile {
   giftWall?: GiftWallSummary;
   membershipTier?: MembershipTier;
   membershipActivatedAt?: string;
+  payoutUpiId?: string;
 }
 
 export type MembershipTier = 'FREE' | 'VIP' | 'PREMIUM';
@@ -159,6 +160,27 @@ export interface UpiPaymentOrder {
   fulfilledRewardsSummary?: string;
 }
 
+export interface HomeSliderPhoto {
+  id: string;
+  title: string;
+  imageUrl: string;
+  linkUrl?: string;
+  naturalWidth?: number;
+  naturalHeight?: number;
+  uploadedAt: string;
+}
+
+export interface ContactInquiryMessage {
+  id: string;
+  name: string;
+  email: string;
+  telegramOrPhone?: string;
+  subject: string;
+  message: string;
+  createdAt: string;
+  telegramSent?: boolean;
+}
+
 export interface SiteConfig {
   announcementBanner: string;
   maintenanceMode: boolean;
@@ -171,6 +193,17 @@ export interface SiteConfig {
   mapsEnabled: boolean;
   workspaceEnabled: boolean;
   socialEnabled: boolean;
+  homeSliderPhotos?: HomeSliderPhoto[];
+  contactWhatsapp?: string;
+  contactTelegramHandle?: string;
+  contactTelegramUrl?: string;
+  contactEmail?: string;
+  contactAddress?: string;
+  superAdminName?: string;
+  superAdminTitle?: string;
+  superAdminAvatarUrl?: string;
+  superAdminBio?: string;
+  superAdminCity?: string;
 }
 
 export interface UserActivityLog {
@@ -243,6 +276,7 @@ export interface ServerUserRecord {
   giftWall?: GiftWallSummary;
   membershipTier?: MembershipTier;
   membershipActivatedAt?: string;
+  payoutUpiId?: string;
 }
 
 export interface GiftWallSummary {
@@ -356,6 +390,7 @@ export interface UserDetailsSheetRow {
   lastActiveAt: string;
   reviewedAt: string;
   membershipTier?: MembershipTier;
+  payoutUpiId?: string;
 }
 
 export interface LiveRoomSeat {

@@ -2,31 +2,24 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'rea
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import {
   AlertTriangle,
-  Flame,
   Gamepad2,
   Home,
   Megaphone,
   Menu,
+  Palette,
+  ShieldCheck,
   Sparkles,
-  Users,
   WifiOff,
-  X,
 } from 'lucide-react';
 import { Navbar } from './components/Navbar';
-import { BrandLogo } from './components/BrandLogo';
 import { HomeDashboard } from './components/HomeDashboard';
 import { NotificationCenter } from './components/NotificationCenter';
 import { LiveWallpaperLayer } from './components/LiveWallpaperLayer';
+import { CoinFlipIntroStage } from './components/CoinFlipIntroStage';
+import { CoinFlipLogoBurstOverlay, triggerCoinFlipBurst } from './components/CoinFlipLogoBurst';
 import type { ArenaGameTab } from './components/GamingArena';
-import type { DailyGamingTask } from './components/DailyRewards';
 import type { AuthModalTab } from './components/AuthModal';
-import {
-  INITIAL_PLAYLIST_TRACKS,
-  MISSION_TRACKS,
-  SHOP_CATALOG,
-  getMetricValueForUser,
-  type MissionClaimPayload,
-} from './data/catalog';
+import type { MissionClaimPayload } from './components/MissionControl';
 import { useTabRouter } from './hooks/useTabRouter';
 import {
   clearPendingRegistration,
@@ -39,27 +32,17 @@ import {
 } from './lib/sessionRecovery';
 import {
   ClientPreferencesState,
-  DirectChatMessage,
   FriendRecord,
-  FriendRelationshipTag,
-  GlobalChatMessage,
-  GuildFamilyRecord,
   LiveWallpaperConfig,
-  MomentPost,
   PlatformScreenId,
-  PlaylistTrack,
   PrivacyPrefs,
   PrivateCredentialsRecord,
   PushNotification,
   ServerUserRecord,
-  ShopItem,
   SiteConfig,
   SponsorResolvedCard,
-  SquadMember,
-  StoryItem,
   SupportedLanguage,
   UserProfile,
-  VirtualGift,
 } from './types';
 import {
   computePlayerLevel,
@@ -85,34 +68,9 @@ import {
 const GamingArena = lazy(() =>
   import('./components/GamingArena').then((m) => ({ default: m.GamingArena }))
 );
-const VoiceRoom3D = lazy(() =>
-  import('./components/VoiceRoom3D').then((m) => ({ default: m.VoiceRoom3D }))
-);
-const SocialProfileHub = lazy(() =>
-  import('./components/SocialProfileHub').then((m) => ({ default: m.SocialProfileHub }))
-);
-const ShopView = lazy(() =>
-  import('./components/ShopView').then((m) => ({ default: m.ShopView }))
-);
-const MusicPlaylistPlayer = lazy(() =>
-  import('./components/MusicPlaylistPlayer').then((m) => ({ default: m.MusicPlaylistPlayer }))
-);
 const AdminPanel = lazy(() =>
   import('./components/AdminPanel').then((m) => ({ default: m.AdminPanel }))
 );
-const DailyRewards = lazy(() =>
-  import('./components/DailyRewards').then((m) => ({ default: m.DailyRewards }))
-);
-const ReferralHub = lazy(() =>
-  import('./components/ReferralHub').then((m) => ({ default: m.ReferralHub }))
-);
-const MapsExplorerView = lazy(() =>
-  import('./components/MapsExplorerView').then((m) => ({ default: m.MapsExplorerView }))
-);
-const WorkspaceHub = lazy(() =>
-  import('./components/WorkspaceHub').then((m) => ({ default: m.WorkspaceHub }))
-);
-
 const AuthModal = lazy(() =>
   import('./components/AuthModal').then((m) => ({ default: m.AuthModal }))
 );
@@ -124,13 +82,8 @@ const LiveWallpaperStudioModal = lazy(() =>
     default: m.LiveWallpaperStudioModal,
   }))
 );
-const UserHistoryVaultModal = lazy(() =>
-  import('./components/UserHistoryVaultModal').then((m) => ({
-    default: m.UserHistoryVaultModal,
-  }))
-);
-const UpiQrPaymentModal = lazy(() =>
-  import('./components/UpiQrPaymentModal').then((m) => ({ default: m.UpiQrPaymentModal }))
+const HomePromoSliderModal = lazy(() =>
+  import('./components/HomePromoSliderModal').then((m) => ({ default: m.HomePromoSliderModal }))
 );
 
 function ModuleLoadingSkeleton() {
@@ -154,14 +107,15 @@ const DEFAULT_SITE_CONFIG: SiteConfig = {
   announcementBanner: '',
   maintenanceMode: false,
   xpMultiplier: 1,
-  dailyWheelEnabled: true,
-  voice3dEnabled: true,
+  dailyWheelEnabled: false,
+  voice3dEnabled: false,
   arenaGamingEnabled: true,
-  squadEnabled: true,
-  shopEnabled: true,
-  mapsEnabled: true,
-  workspaceEnabled: true,
-  socialEnabled: true,
+  squadEnabled: false,
+  shopEnabled: false,
+  mapsEnabled: false,
+  workspaceEnabled: false,
+  socialEnabled: false,
+  homeSliderPhotos: [],
 };
 
 export default function App() {
@@ -179,18 +133,13 @@ export default function App() {
   const [privateCredentials, setPrivateCredentials] =
     useState<PrivateCredentialsRecord | null>(null);
 
-  // Server SiteConfig & Hidden-Passcode Authorization (strictly in-memory only!)
+  // Server SiteConfig & Verified-Account Admin Token (strictly issued on RAINAKSH login/restore)
   const [siteConfig, setSiteConfig] = useState<SiteConfig>(DEFAULT_SITE_CONFIG);
-  const [requiresAdminBootstrap, setRequiresAdminBootstrap] = useState(false);
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [playerToken, setPlayerToken] = useState<string | null>(null);
 
-  // Tier 2 GMP Quota Warning Banner State
-  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
-
-  // Core Player, Squad & Notification States
+  // Core Player & Notification States
   const [user, setUser] = useState<UserProfile>(() => StorageService.getUser());
-  const [squad, setSquad] = useState<SquadMember[]>(() => StorageService.getSquad());
   const [notifications, setNotifications] = useState<PushNotification[]>(() =>
     StorageService.getNotifications()
   );
@@ -201,63 +150,36 @@ export default function App() {
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
 
-  // Social, Shop, Voice Room & Music States (100% Live Server Hydrated)
+  // Player Profile & Cosmetic Inventory States
   const [coinsBalance, setCoinsBalance] = useState<number>(1500);
-  const [ownedRingIds, setOwnedRingIds] = useState<string[]>(['ring_emerald']);
   const [equippedRingId, setEquippedRingId] = useState<string | null>('ring_emerald');
   const [ownedFrameIds, setOwnedFrameIds] = useState<string[]>(['frame_none', 'frame_emerald']);
-  const [ownedSkinIds, setOwnedSkinIds] = useState<string[]>([]);
   const [friends, setFriends] = useState<FriendRecord[]>([]);
-  const [moments, setMoments] = useState<MomentPost[]>([]);
-  const [stories, setStories] = useState<StoryItem[]>([]);
-  const [directMessages, setDirectMessages] = useState<DirectChatMessage[]>([]);
-  const [globalChatMessages, setGlobalChatMessages] = useState<GlobalChatMessage[]>([]);
-  const [guilds, setGuilds] = useState<GuildFamilyRecord[]>([]);
-  const [playlistTracks, setPlaylistTracks] = useState<PlaylistTrack[]>(INITIAL_PLAYLIST_TRACKS);
   const [profileMeta, setProfileMeta] = useState<{
     bio: string;
     city: string;
     coverGradient: string;
   }>({
-    bio: 'ioisplay Strategist · 3D Voice Stage & Live Multiplayer',
+    bio: 'Gaming Arena Strategist · Verified Player ID',
     city: 'New Delhi, India',
     coverGradient: 'from-slate-900 via-emerald-900 to-slate-900',
   });
 
-  // Music sync for 3D Voice Room dancing
-  const [isMusicPlaying, setIsMusicPlaying] = useState(false);
-  const [musicBpm, setMusicBpm] = useState(110);
-
-  // Active Modals & Universal 3D Menu State
+  // Active Modals & Universal Menu State
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [giftModalOpen, setGiftModalOpen] = useState(false);
-  const [giftRecipient, setGiftRecipient] = useState<FriendRecord | null>(null);
   const [toastAlert, setToastAlert] = useState<string | null>(null);
-  const [historyVaultModal, setHistoryVaultModal] = useState<{
-    isOpen: boolean;
-    uid: string;
-    name?: string;
-  }>({ isOpen: false, uid: '' });
-  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
-  const [paymentInitialPlanId, setPaymentInitialPlanId] = useState<string>('membership_vip');
 
-  // Incomplete registration sync recovery & admin rejection notice states
+  // Incomplete registration recovery & rejection notice
   const [pendingRegDraft, setPendingRegDraft] = useState<PendingRegistrationDraft | null>(null);
   const [pendingRetryPassword, setPendingRetryPassword] = useState('');
   const [pendingSyncBusy, setPendingSyncBusy] = useState(false);
   const [pendingSyncError, setPendingSyncError] = useState<string | null>(null);
   const [rejectionDismissedForSession, setRejectionDismissedForSession] = useState(false);
-  const [lastStageGiftBurst, setLastStageGiftBurst] = useState<{
-    id: string;
-    icon: string;
-    name: string;
-    senderName: string;
-    comboCount?: number;
-  } | null>(null);
 
-  // Live Animated Per-Screen Natural Wallpaper State (Add, Update, Edit, Delete, Persisted to Cloud)
+  // Live Animated Per-Screen Natural Wallpaper State
   const [wallpaperState, setWallpaperState] = useState<{
     wallpapers: LiveWallpaperConfig[];
     activeId: string;
@@ -267,8 +189,11 @@ export default function App() {
   }));
   const [wallpaperModalOpen, setWallpaperModalOpen] = useState(false);
   const [resolvedSponsorCard, setResolvedSponsorCard] = useState<SponsorResolvedCard | null>(null);
+  const [sessionChecked, setSessionChecked] = useState(false);
+  const [showCoinIntro, setShowCoinIntro] = useState(true);
+  const [homeSliderDismissed, setHomeSliderDismissed] = useState(false);
 
-  // Mandatory First-Login Password Change Pop-Up state (when enrolled by sponsor)
+  // Mandatory First-Login Password Change Pop-Up state
   const [forceCurPw, setForceCurPw] = useState('');
   const [forceNewPw, setForceNewPw] = useState('');
   const [forceConfirmPw, setForceConfirmPw] = useState('');
@@ -277,9 +202,16 @@ export default function App() {
 
   const clientPrefsHydratedRef = useRef(false);
   const skipNextPrefsSyncRef = useRef(false);
+  const userIdRef = useRef(user.id);
+  userIdRef.current = user.id;
+  const playerTokenRef = useRef(playerToken);
+  playerTokenRef.current = playerToken;
+  const lastHydratedUidRef = useRef<string | null>(null);
 
-  const activeScreenId: PlatformScreenId =
-    (activeTab as PlatformScreenId) || 'home';
+  const isPlayerLoggedIn = Boolean(playerToken || firebaseUser);
+  const isAdminAuthorized = Boolean(isPlayerLoggedIn && adminToken && user.role === 'admin');
+
+  const activeScreenId: PlatformScreenId = (activeTab as PlatformScreenId) || 'home';
 
   const activeWallpaper = useMemo(
     () =>
@@ -291,6 +223,13 @@ export default function App() {
       ),
     [wallpaperState, pageWallpapers, activeScreenId]
   );
+
+  // Silently redirect unauthorized visitors/normal players away from #admin
+  useEffect(() => {
+    if (sessionChecked && activeTab === 'admin' && !isAdminAuthorized) {
+      setActiveTab('home');
+    }
+  }, [sessionChecked, activeTab, isAdminAuthorized, setActiveTab]);
 
   const handleSelectWallpaperForScreen = (screenId: PlatformScreenId, wallpaperId: string) => {
     setWallpaperState((prev) => ({ ...prev, activeId: wallpaperId }));
@@ -360,11 +299,6 @@ export default function App() {
     }));
   };
 
-  const isFirebaseAdmin =
-    Boolean(firebaseUser?.emailVerified) && firebaseUser?.email === 'accaiwork@gmail.com';
-  const isAdminAuthorized = Boolean(adminToken) || isFirebaseAdmin;
-  const isPlayerLoggedIn = Boolean(playerToken || firebaseUser);
-
   const logUserActivity = (module: string, action: string, details: string) => {
     void LiveApi.logActivity({
       userId: user.id,
@@ -388,17 +322,32 @@ export default function App() {
     }
   };
 
-  const userIdRef = useRef(user.id);
-  userIdRef.current = user.id;
-  const playerTokenRef = useRef(playerToken);
-  playerTokenRef.current = playerToken;
-  const playlistHydratedRef = useRef(false);
-  const voiceSyncAccumRef = useRef(0);
-  const prevMilestonesRef = useRef<{
-    userId: string;
-    missionIds: Set<string>;
-    activenessThresholds: Set<number>;
-  } | null>(null);
+  const triggerNotification = (
+    title: string,
+    message: string,
+    type: PushNotification['type'] = 'game',
+    options?: { silent?: boolean }
+  ) => {
+    const newNotif: PushNotification = {
+      id: `notif_${Date.now()}`,
+      title,
+      message,
+      timestamp: 'Just now',
+      read: false,
+      type,
+    };
+    setNotifications((prev) => [newNotif, ...prev]);
+    setToastAlert(`${title}: ${message}`);
+    if (!options?.silent) {
+      soundEngine.playChime();
+    }
+    if (firebaseUser) {
+      FirestoreService.createNotification(firebaseUser.uid, newNotif).catch(() => {});
+    }
+    setTimeout(() => {
+      setToastAlert((curr) => (curr === `${title}: ${message}` ? null : curr));
+    }, 4500);
+  };
 
   const applyServerUserRecord = (serverUser: ServerUserRecord, token?: string) => {
     if (token) {
@@ -448,6 +397,7 @@ export default function App() {
       freeFireUid: serverUser.freeFireUid ?? prev.freeFireUid,
       pubgBgmiId: serverUser.pubgBgmiId ?? prev.pubgBgmiId,
       wePlayId: serverUser.wePlayId ?? prev.wePlayId,
+      payoutUpiId: serverUser.payoutUpiId ?? prev.payoutUpiId,
       approvalStatus: serverUser.approvalStatus || prev.approvalStatus || 'pending',
       rejectionReason: serverUser.rejectionReason ?? prev.rejectionReason,
       reviewedAt: serverUser.reviewedAt ?? prev.reviewedAt,
@@ -455,8 +405,6 @@ export default function App() {
       equippedRingId: serverUser.equippedRingId ?? prev.equippedRingId,
       ownedFrameIds: serverUser.ownedFrameIds ?? prev.ownedFrameIds,
       ownedSkinIds: serverUser.ownedSkinIds ?? prev.ownedSkinIds,
-      customPlaylistTracks: serverUser.customPlaylistTracks ?? prev.customPlaylistTracks,
-      giftWall: serverUser.giftWall ?? prev.giftWall,
       membershipTier: serverUser.membershipTier ?? prev.membershipTier ?? 'FREE',
       membershipActivatedAt:
         serverUser.membershipActivatedAt ?? prev.membershipActivatedAt,
@@ -467,24 +415,11 @@ export default function App() {
     if (typeof serverUser.coinsBalance === 'number') {
       setCoinsBalance(serverUser.coinsBalance);
     }
-    if (Array.isArray(serverUser.ownedRingIds) && serverUser.ownedRingIds.length > 0) {
-      setOwnedRingIds(serverUser.ownedRingIds);
-    }
     if (serverUser.equippedRingId !== undefined) {
       setEquippedRingId(serverUser.equippedRingId);
     }
     if (Array.isArray(serverUser.ownedFrameIds) && serverUser.ownedFrameIds.length > 0) {
       setOwnedFrameIds(serverUser.ownedFrameIds);
-    }
-    if (Array.isArray(serverUser.ownedSkinIds)) {
-      setOwnedSkinIds(serverUser.ownedSkinIds);
-    }
-    if (
-      Array.isArray(serverUser.customPlaylistTracks) &&
-      serverUser.customPlaylistTracks.length > 0
-    ) {
-      playlistHydratedRef.current = false;
-      setPlaylistTracks(serverUser.customPlaylistTracks);
     }
     setProfileMeta((prev) => ({
       bio: serverUser.bio || prev.bio,
@@ -496,38 +431,13 @@ export default function App() {
     }
   };
 
-  const refreshGuilds = async () => {
+  const refreshPlayerNotifications = async (uid: string) => {
+    lastHydratedUidRef.current = uid;
     try {
-      const res = await LiveApi.getGuilds();
-      setGuilds(res.guilds || []);
-    } catch {
-      // ignore network error
-    }
-  };
-
-  const refreshSocialLiveData = async (uid: string) => {
-    try {
-      const [dirRes, momRes, styRes, chatRes, notifRes, squadRes, globalRes, guildsRes] =
-        await Promise.all([
-          LiveApi.getPlayerDirectory(uid),
-          LiveApi.getMoments(uid),
-          LiveApi.getStories(),
-          LiveApi.getDirectMessages(uid),
-          LiveApi.getNotifications(uid),
-          LiveApi.getSquadMembers(uid),
-          LiveApi.getGlobalChat(),
-          LiveApi.getGuilds(),
-        ]);
-      setFriends(dirRes.players);
-      setMoments(momRes.moments);
-      setStories(styRes.stories);
-      setDirectMessages(chatRes.messages);
+      const notifRes = await LiveApi.getNotifications(uid);
       if (notifRes.notifications.length > 0) {
         setNotifications(notifRes.notifications);
       }
-      setSquad(squadRes.squad);
-      setGlobalChatMessages(globalRes.messages || []);
-      setGuilds(guildsRes.guilds || []);
     } catch {
       // Non-fatal network retry
     }
@@ -555,7 +465,6 @@ export default function App() {
     }
   };
 
-  // Unified Cross-Device Cloud Sync for Dark Mode, Language, Per-Screen Natural Wallpapers
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
   }, [darkMode]);
@@ -566,16 +475,19 @@ export default function App() {
       skipNextPrefsSyncRef.current = false;
       return;
     }
-    void LiveApi.patchClientState(
-      {
-        darkMode,
-        language,
-        wallpapers: wallpaperState.wallpapers,
-        activeWallpaperId: wallpaperState.activeId,
-        pageWallpapers,
-      },
-      playerTokenRef.current
-    ).catch(() => {});
+    const timer = window.setTimeout(() => {
+      void LiveApi.patchClientState(
+        {
+          darkMode,
+          language,
+          wallpapers: wallpaperState.wallpapers,
+          activeWallpaperId: wallpaperState.activeId,
+          pageWallpapers,
+        },
+        playerTokenRef.current
+      ).catch(() => {});
+    }, 250);
+    return () => window.clearTimeout(timer);
   }, [darkMode, language, wallpaperState, pageWallpapers]);
 
   useEffect(() => {
@@ -589,7 +501,7 @@ export default function App() {
     };
   }, []);
 
-  // Restore HttpOnly-cookie cloud session, preferences & incomplete registration recovery drafts (zero localStorage)
+  // Restore Session & SiteConfig + Live WebSocket Sync
   useEffect(() => {
     const restoreSessionAndDrafts = async () => {
       const memoryDraft = loadPendingRegistration();
@@ -608,9 +520,15 @@ export default function App() {
           clearPendingRegistration();
           setPendingRegDraft(null);
           applyServerUserRecord(restored.user, restored.token);
+          setAdminToken(
+            restored.user.role === 'admin' && restored.adminToken
+              ? restored.adminToken
+              : null
+          );
           realtimeHub.identify(restored.user.uid, restored.token);
-          void refreshSocialLiveData(restored.user.uid);
+          void refreshPlayerNotifications(restored.user.uid);
         } else {
+          setAdminToken(null);
           clearPersistedPlayerSession();
           if (cloudDraft && (cloudDraft.syncFailed || memoryDraft)) {
             setPendingRegDraft(cloudDraft);
@@ -619,6 +537,7 @@ export default function App() {
           }
         }
       } catch (err) {
+        setAdminToken(null);
         clientPrefsHydratedRef.current = true;
         if (memoryDraft) {
           setPendingRegDraft(memoryDraft);
@@ -629,6 +548,8 @@ export default function App() {
         if (!/expired|invalid|unauthorized|401/i.test(msg)) {
           setToastAlert('Could not reach cloud server on startup. Retry connection when online.');
         }
+      } finally {
+        setSessionChecked(true);
       }
     };
 
@@ -636,12 +557,14 @@ export default function App() {
 
     LiveApi.getSiteConfig()
       .then((res) => {
-        setSiteConfig({ ...DEFAULT_SITE_CONFIG, ...(res?.siteConfig || {}) });
-        setRequiresAdminBootstrap(Boolean(res?.requiresBootstrap));
+        if (res?.siteConfig) {
+          setSiteConfig({
+            ...DEFAULT_SITE_CONFIG,
+            ...res.siteConfig,
+          });
+        }
       })
       .catch(() => {});
-
-    LiveApi.getApiHealth().catch(() => {});
 
     const unsubWs = realtimeHub.subscribe((msg) => {
       const activeUid = userIdRef.current;
@@ -650,7 +573,7 @@ export default function App() {
           ...DEFAULT_SITE_CONFIG,
           ...((msg.payload || {}) as Partial<SiteConfig>),
         });
-      } else if (msg.type === 'friends:update' || msg.type === 'players:update') {
+      } else if (msg.type === 'players:update' || msg.type === 'friends:update') {
         const p = msg.payload as
           | { uid?: string; approvalStatus?: 'pending' | 'approved' | 'rejected'; rejectionReason?: string }
           | undefined;
@@ -665,99 +588,19 @@ export default function App() {
           }
           void LiveApi.restoreSession(playerTokenRef.current, true)
             .then((res) => {
-              if (res.ok && res.user) applyServerUserRecord(res.user, res.token);
+              if (res.ok && res.user) {
+                applyServerUserRecord(res.user, res.token);
+                setAdminToken(
+                  res.user.role === 'admin' && res.adminToken ? res.adminToken : null
+                );
+              }
             })
             .catch(() => {});
-        }
-        void LiveApi.getPlayerDirectory(activeUid)
-          .then((r) => setFriends(r.players))
-          .catch(() => {});
-      } else if (msg.type === 'payments:update' && msg.payload) {
-        const pay = msg.payload as {
-          uid?: string;
-          status?: string;
-          planTitle?: string;
-          amountInr?: number;
-          fulfilledRewardsSummary?: string;
-          rejectionReason?: string;
-        };
-        if (pay.uid && pay.uid === activeUid) {
-          if (pay.status === 'approved') {
-            soundEngine.playCashSound();
-            triggerNotification(
-              'UPI Payment Approved!',
-              `${pay.planTitle || 'Order'} (₹${pay.amountInr || ''}) verified. ${pay.fulfilledRewardsSummary || 'Rewards credited!'}`.trim(),
-              'reward',
-              { silent: true }
-            );
-          } else if (pay.status === 'rejected') {
-            triggerNotification(
-              'UPI Payment Rejected',
-              pay.rejectionReason || 'Please review UTR details in UPI Receipts.',
-              'security'
-            );
-          }
-          void LiveApi.restoreSession(playerTokenRef.current, true)
-            .then((res) => {
-              if (res.ok && res.user) applyServerUserRecord(res.user, res.token);
-            })
-            .catch(() => {});
-        }
-      } else if (msg.type === 'stage:gift' && msg.payload) {
-        const g = msg.payload as {
-          giftName?: string;
-          giftIcon?: string;
-          senderName?: string;
-          toName?: string;
-          comboCount?: number;
-          refundedCoins?: number;
-        };
-        setLastStageGiftBurst({
-          id: `gift_${Date.now()}`,
-          icon: g.giftIcon || '🎁',
-          name: g.giftName || 'Gift',
-          senderName: g.senderName || 'Player',
-          comboCount: g.comboCount,
-        });
-        if (g.giftName && g.senderName) {
-          setToastAlert(
-            `${g.giftIcon || '🎁'} ${g.senderName} sent ${g.giftName} to ${g.toName || 'Partner'}${
-              g.comboCount && g.comboCount >= 2 ? ` (${g.comboCount}x Combo!)` : ''
-            }`
-          );
-        }
-      } else if (msg.type === 'moments:update') {
-        void LiveApi.getMoments(activeUid)
-          .then((r) => setMoments(r.moments))
-          .catch(() => {});
-      } else if (msg.type === 'stories:update') {
-        void LiveApi.getStories()
-          .then((r) => setStories(r.stories))
-          .catch(() => {});
-      } else if (msg.type === 'guilds:update') {
-        void refreshGuilds();
-      } else if (msg.type === 'chat:global' && msg.payload) {
-        const gmsg = msg.payload as GlobalChatMessage;
-        setGlobalChatMessages((prev) =>
-          prev.some((m) => m.id === gmsg.id) ? prev : [...prev, gmsg]
-        );
-        if ((gmsg.userId || gmsg.senderUid) !== activeUid) {
-          soundEngine.playMessage();
         }
       } else if (msg.type === 'notifications:update' && msg.payload) {
         const p = msg.payload as { uid?: string; notifications?: PushNotification[] };
         if (p.uid === activeUid && Array.isArray(p.notifications)) {
           setNotifications(p.notifications);
-        }
-      } else if (msg.type === 'chat:dm' && msg.payload) {
-        const dm = msg.payload as DirectChatMessage;
-        if (dm.fromUid === activeUid || dm.toUid === activeUid) {
-          setDirectMessages((prev) =>
-            prev.some((existing) => existing.id === dm.id) ? prev : [...prev, dm]
-          );
-          if (dm.fromUid !== activeUid) {
-            soundEngine.playMessage();
-          }
         }
       }
     });
@@ -773,11 +616,6 @@ export default function App() {
               ...prev,
               referredBy: res.referrer?.shortUserId,
             }));
-            setToastAlert(
-              `Sponsor Verified: ${res.referrer.displayName} (${res.referrer.shortUserId}${
-                res.referrer.username ? ` · @${res.referrer.username}` : ''
-              })`
-            );
           }
         })
         .catch(() => {});
@@ -788,49 +626,19 @@ export default function App() {
     };
   }, []);
 
-  // Register / hydrate player from live server registry & load live social state
+  // Hydrate notifications on identity change
   useEffect(() => {
+    if (!sessionChecked) return;
     realtimeHub.identify(user.id, playerTokenRef.current);
-    const isGuestPreview = !playerToken && !firebaseUser && /^usr_/.test(user.id);
-    LiveApi.registerUser({
-      uid: user.id,
-      name: user.name,
-      email: user.email,
-      avatarUrl: user.avatarUrl.length <= 80000 ? user.avatarUrl : undefined,
-      bio: profileMeta.bio,
-      city: profileMeta.city,
-      kycStatus: user.kycStatus,
-      coinsBalance,
-      xp: user.xp,
-      charmPoints: user.charmPoints,
-      referredByCode: user.referredBy,
-      requestedShortId: user.shortUserId,
-      username: user.username,
-      isGuest: isGuestPreview,
-    })
-      .then((res) => {
-        if (res.user && !res.isGuest) {
-          applyServerUserRecord(res.user);
-        }
-        if (res.isNewUser && res.welcomeNotification) {
-          setToastAlert(res.welcomeNotification.title);
-          soundEngine.playChime();
-        }
-        void refreshSocialLiveData(user.id);
-      })
-      .catch(() => {
-        void refreshSocialLiveData(user.id);
-      });
-  }, [user.id, user.referredBy]);
+    if (lastHydratedUidRef.current === user.id && (playerTokenRef.current || firebaseUser)) {
+      return;
+    }
+    if (playerToken || firebaseUser) {
+      void refreshPlayerNotifications(user.id);
+    }
+  }, [sessionChecked, user.id, playerToken, firebaseUser]);
 
-  // Google Maps Platform Tier 2 Quota Exceeded Event Listener
-  useEffect(() => {
-    const onQuotaExceeded = () => setGmpQuotaExceeded(true);
-    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
-    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
-  }, []);
-
-  // Firebase Auth & Firestore Subscriptions
+  // Firebase Auth listener for Google Sign-In
   useEffect(() => {
     let unsubProfile: (() => void) | null = null;
     let unsubCreds: (() => void) | null = null;
@@ -855,7 +663,6 @@ export default function App() {
         const refParam = new URLSearchParams(window.location.search).get('ref') || undefined;
         await FirestoreService.ensureUserProvisioned(fbUser, refParam);
 
-        // Bridge real Firebase ID token into live Express session + Fixed IDs
         fbUser
           .getIdToken()
           .then((idToken) =>
@@ -871,25 +678,10 @@ export default function App() {
               }
               playerTokenRef.current = sessionRes.token;
               setPlayerToken(sessionRes.token);
-              setUser((prev) => ({
-                ...prev,
-                id: sessionRes.user.uid,
-                shortUserId: sessionRes.user.shortUserId || prev.shortUserId,
-                fixedRoomId: sessionRes.user.fixedRoomId || prev.fixedRoomId,
-                fixedGamingId: sessionRes.user.fixedGamingId || prev.fixedGamingId,
-                username: sessionRes.user.username || prev.username,
-                referralCode: sessionRes.user.shortUserId || prev.referralCode,
-                avatarFrame: sessionRes.user.avatarFrame || prev.avatarFrame,
-                equippedSkin: sessionRes.user.equippedSkin || prev.equippedSkin,
-                activeness: sessionRes.user.activeness ?? prev.activeness,
-                completedTaskIds: sessionRes.user.completedTaskIds ?? prev.completedTaskIds,
-                claimedActivenessChests:
-                  sessionRes.user.claimedActivenessChests ?? prev.claimedActivenessChests,
-                mustChangePassword: Boolean(sessionRes.user.mustChangePassword),
-                privacyPrefs: sessionRes.user.privacyPrefs ?? prev.privacyPrefs,
-              }));
+              setAdminToken(null);
+              applyServerUserRecord(sessionRes.user, sessionRes.token);
               realtimeHub.identify(sessionRes.user.uid, sessionRes.token);
-              void refreshSocialLiveData(sessionRes.user.uid);
+              void refreshPlayerNotifications(sessionRes.user.uid);
             }
           })
           .catch(() => {});
@@ -900,28 +692,18 @@ export default function App() {
           (profile) => {
             setUser((prev) => ({
               ...profile,
-              shortUserId:
-                prev.shortUserId && /^PLAYERRK/.test(prev.shortUserId)
-                  ? prev.shortUserId
-                  : profile.shortUserId,
-              fixedRoomId:
-                prev.fixedRoomId && /^[0-9]+$/.test(prev.fixedRoomId)
-                  ? prev.fixedRoomId
-                  : profile.fixedRoomId,
+              shortUserId: prev.shortUserId || profile.shortUserId,
+              fixedRoomId: prev.fixedRoomId || profile.fixedRoomId,
               fixedGamingId: prev.fixedGamingId || profile.fixedGamingId,
+              role: prev.role || profile.role,
               xp: prev.xp,
               level: prev.level,
               charmPoints: prev.charmPoints,
-              activeness: prev.activeness,
-              completedTaskIds: prev.completedTaskIds,
-              claimedActivenessChests: prev.claimedActivenessChests,
               avatarFrame: prev.avatarFrame || profile.avatarFrame,
-              equippedSkin: prev.equippedSkin || profile.equippedSkin,
               gamesPlayed: prev.gamesPlayed,
               gamesWon: prev.gamesWon,
               winStreak: prev.winStreak,
               bestWinStreak: prev.bestWinStreak || 0,
-              voiceRoomSeconds: prev.voiceRoomSeconds || 0,
               claimedMissionIds: prev.claimedMissionIds || [],
               equippedTitle: prev.equippedTitle || profile.equippedTitle,
               freeFireUid: prev.freeFireUid,
@@ -953,48 +735,27 @@ export default function App() {
     };
   }, []);
 
-  // In-memory state sync & Cloud Playlist Sync (Zero localStorage)
   useEffect(() => {
     StorageService.saveUser(user);
   }, [user]);
 
   useEffect(() => {
-    StorageService.saveSquad(squad);
-  }, [squad]);
-
-  useEffect(() => {
     StorageService.saveNotifications(notifications);
   }, [notifications]);
 
-  useEffect(() => {
-    const persistable = playlistTracks.filter(
-      (t) => !(t.sourceType === 'uploaded' && t.url?.startsWith('blob:'))
-    );
-    if (!playlistHydratedRef.current) {
-      playlistHydratedRef.current = true;
-      return;
-    }
-    if (isPlayerLoggedIn && user.id) {
-      void LiveApi.saveUserPlaylist(user.id, persistable).catch(() => {});
-    }
-  }, [playlistTracks, isPlayerLoggedIn, user.id]);
-
-  const equippedRing = useMemo(
-    () => SHOP_CATALOG.find((item) => item.id === equippedRingId) || null,
-    [equippedRingId]
-  );
-
-  const equippedRingHex = useMemo(() => {
-    if (!equippedRing?.badgeColor) return null;
-    return parseInt(equippedRing.badgeColor.replace('#', ''), 16);
-  }, [equippedRing]);
-
-  const handleOpenUpiPayment = (planId?: string) => {
-    setPaymentInitialPlanId(planId || 'membership_vip');
-    setPaymentModalOpen(true);
-  };
+  const equippedRing = useMemo(() => {
+    if (!equippedRingId) return null;
+    const ringNames: Record<string, string> = {
+      ring_emerald: 'Emerald Ring',
+      ring_amber: 'Solar Gold Ring',
+      ring_royal: 'Royal Crown Ring',
+      ring_obsidian: 'Obsidian Elite Ring',
+    };
+    return { id: equippedRingId, name: ringNames[equippedRingId] || 'Signature Ring' };
+  }, [equippedRingId]);
 
   const handleOpenAuth = (initialTab?: AuthModalTab) => {
+    triggerCoinFlipBurst('auth');
     const safeTab =
       isPlayerLoggedIn && (initialTab === 'login' || initialTab === 'register' || !initialTab)
         ? 'profile'
@@ -1006,7 +767,7 @@ export default function App() {
   const handleTabSwitch = (nextTab: string, arenaSubTab?: ArenaGameTab) => {
     if (nextTab === 'admin') {
       if (!isAdminAuthorized) {
-        handleOpenAuth('admin_access');
+        setActiveTab('home');
         return;
       }
       setActiveTab('admin');
@@ -1025,107 +786,7 @@ export default function App() {
     }
   };
 
-  const triggerNotification = (
-    title: string,
-    message: string,
-    type: PushNotification['type'] = 'game',
-    options?: { silent?: boolean }
-  ) => {
-    const newNotif: PushNotification = {
-      id: `notif_${Date.now()}`,
-      title,
-      message,
-      timestamp: 'Just now',
-      read: false,
-      type,
-    };
-    setNotifications((prev) => [newNotif, ...prev]);
-    setToastAlert(`${title}: ${message}`);
-    if (!options?.silent) {
-      soundEngine.playChime();
-    }
-
-    if (firebaseUser) {
-      FirestoreService.createNotification(firebaseUser.uid, newNotif).catch(() => {});
-    }
-
-    setTimeout(() => {
-      setToastAlert((curr) => (curr === `${title}: ${message}` ? null : curr));
-    }, 4500);
-  };
-
-  // Detect live milestone unlocks (Mission Control objectives & Activeness chests)
-  useEffect(() => {
-    const claimedMissions = new Set(user.claimedMissionIds || []);
-    const eligibleMissions = new Set<string>();
-    const newlyUnlockedLabels: string[] = [];
-
-    for (const track of MISSION_TRACKS) {
-      for (const tier of track.tiers) {
-        if (claimedMissions.has(tier.id)) continue;
-        const val = getMetricValueForUser(user, tier.metric || track.defaultMetric);
-        if (val >= tier.target) {
-          eligibleMissions.add(tier.id);
-          if (
-            prevMilestonesRef.current &&
-            prevMilestonesRef.current.userId === user.id &&
-            !prevMilestonesRef.current.missionIds.has(tier.id)
-          ) {
-            newlyUnlockedLabels.push(`${track.title}: ${tier.objective}`);
-          }
-        }
-      }
-    }
-
-    const activeness = Math.min(100, Math.max(0, user.activeness ?? 15));
-    const claimedChests = new Set(user.claimedActivenessChests || []);
-    const eligibleChests = new Set<number>();
-    for (const threshold of [25, 50, 75, 100]) {
-      if (activeness >= threshold && !claimedChests.has(threshold)) {
-        eligibleChests.add(threshold);
-        if (
-          prevMilestonesRef.current &&
-          prevMilestonesRef.current.userId === user.id &&
-          !prevMilestonesRef.current.activenessThresholds.has(threshold)
-        ) {
-          newlyUnlockedLabels.push(`${threshold}pt Activeness Chest unlocked`);
-        }
-      }
-    }
-
-    const hadSnapshotForUser =
-      prevMilestonesRef.current && prevMilestonesRef.current.userId === user.id;
-
-    prevMilestonesRef.current = {
-      userId: user.id,
-      missionIds: eligibleMissions,
-      activenessThresholds: eligibleChests,
-    };
-
-    if (hadSnapshotForUser && newlyUnlockedLabels.length > 0) {
-      soundEngine.playMilestoneAchieved();
-      triggerNotification(
-        'Milestone Achieved',
-        `${newlyUnlockedLabels[0]} — ready to claim!`,
-        'reward',
-        { silent: true }
-      );
-    }
-  }, [
-    user.id,
-    user.xp,
-    user.charmPoints,
-    user.gamesPlayed,
-    user.gamesWon,
-    user.winStreak,
-    user.bestWinStreak,
-    user.voiceRoomSeconds,
-    user.activeness,
-    user.claimedMissionIds,
-    user.claimedActivenessChests,
-  ]);
-
-  // Unified Pure Gaming Progression Handler
+  // Unified Gaming Progression Handler
   const awardGameProgress = (params: {
     coins: number;
     xp: number;
@@ -1210,555 +871,6 @@ export default function App() {
     }
   };
 
-  const handlePlayerAuthenticated = (
-    serverUser: ServerUserRecord,
-    token: string,
-    clientPrefs?: ClientPreferencesState | null
-  ) => {
-    clearPendingRegistration();
-    setPendingRegDraft(null);
-    setRejectionDismissedForSession(false);
-    setResolvedSponsorCard(null);
-    if (clientPrefs) {
-      hydrateClientPrefs(clientPrefs);
-    }
-    applyServerUserRecord(serverUser, token);
-    realtimeHub.identify(serverUser.uid, token);
-    void refreshSocialLiveData(serverUser.uid);
-    triggerNotification(
-      `Welcome ${serverUser.name}`,
-      `Fixed ID: ${serverUser.shortUserId} · Room: ${serverUser.fixedRoomId} · Gaming ID: ${serverUser.fixedGamingId}`,
-      'security'
-    );
-  };
-
-  const handleForcedPasswordUpdate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setForcePwError(null);
-    if (!playerTokenRef.current) {
-      setForcePwError('Session expired. Please sign in again.');
-      return;
-    }
-    if (forceNewPw.length < 6) {
-      setForcePwError('New password must be at least 6 characters.');
-      return;
-    }
-    if (forceNewPw === forceCurPw) {
-      setForcePwError('Choose a new password different from your temporary sponsor password.');
-      return;
-    }
-    if (forceNewPw !== forceConfirmPw) {
-      setForcePwError('New password and confirmation do not match.');
-      return;
-    }
-    setForcePwBusy(true);
-    try {
-      const res = await LiveApi.changeMyPassword(playerTokenRef.current, {
-        currentPassword: forceCurPw,
-        newPassword: forceNewPw,
-      });
-      if (res.user) {
-        applyServerUserRecord(res.user, res.token);
-        if (res.token) {
-          realtimeHub.identify(res.user.uid, res.token);
-        }
-      }
-      setForceCurPw('');
-      setForceNewPw('');
-      setForceConfirmPw('');
-      soundEngine.playCashSound();
-      triggerNotification(
-        'Private Password Set!',
-        'Your sponsor-issued temporary password has been replaced cleanly.',
-        'security'
-      );
-    } catch (err) {
-      setForcePwError(err instanceof Error ? err.message : 'Unable to update password.');
-    } finally {
-      setForcePwBusy(false);
-    }
-  };
-
-  const handleRetryPendingRegistration = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!pendingRegDraft) return;
-    setPendingSyncBusy(true);
-    setPendingSyncError(null);
-    try {
-      const res = await LiveApi.registerAccount({
-        name: pendingRegDraft.name,
-        username: pendingRegDraft.username,
-        email: pendingRegDraft.email,
-        password: pendingRetryPassword,
-        city: pendingRegDraft.city,
-        bio: pendingRegDraft.bio,
-        freeFireUid: pendingRegDraft.freeFireUid,
-        pubgBgmiId: pendingRegDraft.pubgBgmiId,
-        wePlayId: pendingRegDraft.wePlayId,
-        referredByCode: pendingRegDraft.referredByCode,
-      });
-      clearPendingRegistration();
-      setPendingRegDraft(null);
-      setPendingRetryPassword('');
-      handlePlayerAuthenticated(res.user, res.token, res.clientPrefs);
-      soundEngine.playCashSound();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Cloud sync retry failed.';
-      setPendingSyncError(msg);
-      savePendingRegistration({
-        ...pendingRegDraft,
-        password: pendingRetryPassword || pendingRegDraft.password,
-        syncFailed: true,
-        lastError: msg,
-        attempts: (pendingRegDraft.attempts || 1) + 1,
-      });
-    } finally {
-      setPendingSyncBusy(false);
-    }
-  };
-
-  const handlePlayerLogout = async () => {
-    const activeToken = playerTokenRef.current;
-    playerTokenRef.current = null;
-    realtimeHub.clearIdentity();
-    clearPersistedPlayerSession();
-    setPlayerToken(null);
-    setAdminToken(null);
-    setRejectionDismissedForSession(false);
-    if (activeToken) {
-      void LiveApi.logoutAccount(activeToken).catch(() => {});
-    }
-    if (firebaseUser) {
-      void auth.signOut().catch(() => {});
-    }
-    const fresh = createFreshPlayerProfile();
-    setUser(fresh);
-    setCoinsBalance(1500);
-    setOwnedRingIds(['ring_emerald']);
-    setEquippedRingId('ring_emerald');
-    setOwnedFrameIds(['frame_none', 'frame_emerald']);
-    setOwnedSkinIds([]);
-    setIsMenuOpen(false);
-    setActiveTab('home');
-    setProfileMeta({
-      bio: 'Arena Strategist · 3D Voice Studio & Live Multiplayer',
-      city: 'New Delhi, India',
-      coverGradient: 'from-slate-900 via-emerald-900 to-slate-900',
-    });
-    setActiveTab('home');
-    setIsAuthModalOpen(false);
-    // Refresh anonymous visitor prefs without overwriting signed-out user's synced settings
-    void LiveApi.restoreSession(null, true)
-      .then((res) => {
-        if (res.clientPrefs) hydrateClientPrefs(res.clientPrefs);
-      })
-      .catch(() => {});
-    triggerNotification(
-      'Logged Out Cleanly',
-      'Your account stays safely saved on the server. Sign in anytime with your ID, username, or email.',
-      'security'
-    );
-  };
-
-  const handleUpdateAvatar = (newAvatarUrl: string, avatarConfig?: VirtualAvatarConfig) => {
-    setUser((prev) => ({
-      ...prev,
-      avatarUrl: newAvatarUrl,
-      avatarConfig: avatarConfig || prev.avatarConfig,
-    }));
-    const profilePatch: Record<string, unknown> = { avatarUrl: newAvatarUrl };
-    if (avatarConfig) {
-      profilePatch.avatarConfig = avatarConfig as unknown as Record<string, unknown>;
-    }
-    if (playerToken) {
-      void LiveApi.updateMyProfile(playerToken, profilePatch).catch(() => {});
-    } else {
-      void LiveApi.updateUserProfile(user.id, profilePatch).catch(() => {});
-    }
-    if (firebaseUser && newAvatarUrl.length <= 500) {
-      FirestoreService.updateUserProfileFields(firebaseUser.uid, {
-        avatarUrl: newAvatarUrl,
-      }).catch(() => {});
-    }
-    logUserActivity('profile', 'Updated Avatar', 'Customized player avatar studio');
-    triggerNotification(
-      'Profile Picture Updated',
-      'Your virtual avatar is now live across 3D Voice Rooms, Global Chat & Leaderboards.',
-      'security'
-    );
-  };
-
-  const handleUpdateAvatarFrame = (frameId: string) => {
-    setUser((prev) => ({ ...prev, avatarFrame: frameId }));
-    if (playerToken) {
-      void LiveApi.updateMyProfile(playerToken, { avatarFrame: frameId }).catch(() => {});
-    } else {
-      void LiveApi.updateUserProfile(user.id, { avatarFrame: frameId }).catch(() => {});
-    }
-    void LiveApi.syncProgression(user.id, { avatarFrame: frameId }).catch(() => {});
-    triggerNotification('Avatar Frame Equipped', 'Updated your profile avatar frame.', 'reward');
-  };
-
-  const handleClaimDailyReward = (
-    reward: { coins: number; xp: number; charms: number },
-    isStreak: boolean,
-    spinProof?: { spinId: string }
-  ) => {
-    const nextStreak = Math.min(7, user.streakDays + 1);
-    if (isStreak) {
-      setUser((prev) => ({
-        ...prev,
-        streakDays: nextStreak,
-        lastClaimDate: new Date().toISOString(),
-      }));
-      if (firebaseUser) {
-        FirestoreService.updateStreakCount(firebaseUser.uid, nextStreak).catch(() => {});
-      }
-    }
-
-    awardGameProgress({
-      coins: reward.coins,
-      xp: reward.xp,
-      charms: reward.charms,
-      won: false,
-      matchPlayed: false,
-      gameMode: isStreak
-        ? `Day ${user.streakDays} Login Streak`
-        : `Fortune Wheel (${spinProof?.spinId || 'Live'})`,
-    });
-  };
-
-  const handleBonusAwarded = (coins: number, xp: number) => {
-    awardGameProgress({
-      coins,
-      xp,
-      charms: 25,
-      won: false,
-      matchPlayed: false,
-      gameMode: 'Email Verification Welcome Bonus',
-    });
-  };
-
-  const handleBuyCharmPack = (item: ShopItem): boolean => {
-    const cost = item.priceCoins || 0;
-    if (coinsBalance < cost || cost <= 0) return false;
-
-    const charms = item.charmBonus || 0;
-    const xpGain = item.xpBonus || 0;
-    const nextCoins = coinsBalance - cost;
-    setCoinsBalance(nextCoins);
-
-    setUser((prev) => {
-      const nextXp = prev.xp + xpGain;
-      const nextLevel = computePlayerLevel(nextXp);
-      return {
-        ...prev,
-        xp: nextXp,
-        level: nextLevel,
-        tier: computePlayerTier(nextLevel),
-        charmPoints: prev.charmPoints + charms,
-      };
-    });
-
-    void LiveApi.purchaseShopItem({
-      uid: user.id,
-      itemId: item.id,
-      itemType: 'charm_pack',
-      itemName: item.name,
-      priceCoins: cost,
-      charmBonus: charms,
-      xpBonus: xpGain,
-    })
-      .then((res) => {
-        if (res.user) applyServerUserRecord(res.user);
-      })
-      .catch(() => {});
-
-    if (firebaseUser) {
-      FirestoreService.updateUserProfileFields(firebaseUser.uid, {
-        coinsBalance: nextCoins,
-      }).catch(() => {});
-    }
-
-    logUserActivity('shop', 'Unlocked Charm Pack', `${item.name} (-${cost} Coins)`);
-    triggerNotification(
-      'Charm & XP Pack Unlocked',
-      `${item.name}: +${charms} Charm Points & +${xpGain} XP added!`,
-      'reward'
-    );
-    return true;
-  };
-
-  const handleBuyOrEquipRing = (item: ShopItem): string => {
-    if (ownedRingIds.includes(item.id)) {
-      const next = equippedRingId === item.id ? null : item.id;
-      setEquippedRingId(next);
-      void LiveApi.syncProgression(user.id, { equippedRingId: next }).catch(() => {});
-      logUserActivity('shop', 'Toggled 3D Ring', `${item.name}`);
-      return next
-        ? `Equipped ${item.name} on your 3D avatar & social profile!`
-        : `Unequipped ${item.name}.`;
-    }
-
-    const cost = item.priceCoins || 0;
-    if (coinsBalance < cost) {
-      return `You need ${cost - coinsBalance} more Game Coins to buy ${item.name}.`;
-    }
-
-    const nextCoins = coinsBalance - cost;
-    setCoinsBalance(nextCoins);
-    setOwnedRingIds((prev) => [...prev, item.id]);
-    setEquippedRingId(item.id);
-
-    void LiveApi.purchaseShopItem({
-      uid: user.id,
-      itemId: item.id,
-      itemType: 'ring',
-      itemName: item.name,
-      priceCoins: cost,
-      equipNow: true,
-    })
-      .then((res) => {
-        if (res.user) applyServerUserRecord(res.user);
-      })
-      .catch(() => {});
-
-    if (firebaseUser) {
-      FirestoreService.updateUserProfileFields(firebaseUser.uid, {
-        coinsBalance: nextCoins,
-      }).catch(() => {});
-    }
-    logUserActivity('shop', 'Purchased 3D Ring', `${item.name} (-${cost} Coins)`);
-    triggerNotification(
-      '3D Ring Unlocked',
-      `Purchased and equipped ${item.name} for your 3D avatar!`,
-      'campaign'
-    );
-    return `Unlocked & equipped ${item.name}!`;
-  };
-
-  const handleBuyOrEquipFrame = (item: ShopItem): string => {
-    const fid = item.frameId || item.id;
-    if (ownedFrameIds.includes(fid)) {
-      const nextFrame = user.avatarFrame === fid ? 'frame_none' : fid;
-      handleUpdateAvatarFrame(nextFrame);
-      return nextFrame === 'frame_none'
-        ? `Removed ${item.name}.`
-        : `Equipped ${item.name} on your avatar!`;
-    }
-    const cost = item.priceCoins || 0;
-    if (coinsBalance < cost) {
-      return `You need ${cost - coinsBalance} more Game Coins to buy ${item.name}.`;
-    }
-    const nextCoins = coinsBalance - cost;
-    setCoinsBalance(nextCoins);
-    setOwnedFrameIds((prev) => [...prev, fid]);
-    setUser((prev) => ({ ...prev, avatarFrame: fid }));
-    void LiveApi.purchaseShopItem({
-      uid: user.id,
-      itemId: item.id,
-      itemType: 'frame',
-      itemName: item.name,
-      priceCoins: cost,
-      frameId: fid,
-      equipNow: true,
-    })
-      .then((res) => {
-        if (res.user) applyServerUserRecord(res.user);
-      })
-      .catch(() => {});
-    if (firebaseUser) {
-      FirestoreService.updateUserProfileFields(firebaseUser.uid, {
-        coinsBalance: nextCoins,
-      }).catch(() => {});
-    }
-    triggerNotification('Avatar Frame Unlocked', `Equipped ${item.name}!`, 'reward');
-    return `Unlocked & equipped ${item.name}!`;
-  };
-
-  const handleBuyCoinsPack = (item: ShopItem): string => {
-    handleOpenUpiPayment(item.paymentPlanId || item.id);
-    return `Opening Official IOIS PLAY UPI QR for ${item.name} (₹${item.priceInr || 49})...`;
-  };
-
-  const handleBuyOrEquipSkinOrPowerup = (item: ShopItem): string => {
-    if (item.type === 'skin') {
-      if (ownedSkinIds.includes(item.id)) {
-        const nextSkin = user.equippedSkin === item.id ? undefined : item.id;
-        setUser((prev) => ({ ...prev, equippedSkin: nextSkin }));
-        void LiveApi.syncProgression(user.id, { equippedSkin: nextSkin || '' }).catch(() => {});
-        return nextSkin ? `Equipped ${item.name}!` : `Unequipped ${item.name}.`;
-      }
-      const cost = item.priceCoins || 0;
-      if (coinsBalance < cost) {
-        return `You need ${cost - coinsBalance} more Coins for ${item.name}.`;
-      }
-      const nextCoins = coinsBalance - cost;
-      setCoinsBalance(nextCoins);
-      setOwnedSkinIds((prev) => [...prev, item.id]);
-      setUser((prev) => ({ ...prev, equippedSkin: item.id }));
-      void LiveApi.purchaseShopItem({
-        uid: user.id,
-        itemId: item.id,
-        itemType: 'skin',
-        itemName: item.name,
-        priceCoins: cost,
-        equipNow: true,
-      })
-        .then((res) => {
-          if (res.user) applyServerUserRecord(res.user);
-        })
-        .catch(() => {});
-      triggerNotification('3D Stage Skin Unlocked', `Purchased & equipped ${item.name}!`, 'reward');
-      return `Unlocked & equipped ${item.name}!`;
-    }
-
-    const cost = item.priceCoins || 0;
-    if (coinsBalance < cost) {
-      return `You need ${cost - coinsBalance} more Coins for ${item.name}.`;
-    }
-    const nextCoins = coinsBalance - cost;
-    const xpGain = item.xpBonus || 0;
-    const actGain = item.activenessBonus || 25;
-    const nextActiveness = Math.min(100, (user.activeness ?? 15) + actGain);
-    const projectedNextLevel = computePlayerLevel(user.xp + xpGain);
-    const leveledUpTo = projectedNextLevel > user.level ? projectedNextLevel : null;
-    setCoinsBalance(nextCoins);
-    setUser((prev) => {
-      const nextXp = prev.xp + xpGain;
-      const nextLevel = computePlayerLevel(nextXp);
-      return {
-        ...prev,
-        xp: nextXp,
-        level: nextLevel,
-        tier: computePlayerTier(nextLevel),
-        activeness: nextActiveness,
-      };
-    });
-    void LiveApi.purchaseShopItem({
-      uid: user.id,
-      itemId: item.id,
-      itemType: 'powerup',
-      itemName: item.name,
-      priceCoins: cost,
-      xpBonus: xpGain,
-      activenessBonus: actGain,
-    })
-      .then((res) => {
-        if (res.user) applyServerUserRecord(res.user);
-      })
-      .catch(() => {});
-    if (leveledUpTo) {
-      soundEngine.playLevelUp();
-      triggerNotification(
-        `Level Up! Reached LVL ${leveledUpTo}`,
-        `${item.name} boosted you to Level ${leveledUpTo}!`,
-        'campaign',
-        { silent: true }
-      );
-    } else {
-      soundEngine.playTaskComplete();
-      triggerNotification(
-        'Power-Up Activated',
-        `${item.name}: +${xpGain} XP & +${actGain} Activeness!`,
-        'reward',
-        { silent: true }
-      );
-    }
-    return `Activated ${item.name}: +${xpGain} XP & +${actGain} Activeness!`;
-  };
-
-  const handleSendGiftCloud = async (
-    gift: VirtualGift,
-    recipient: FriendRecord | null,
-    comboCount: number
-  ) => {
-    const res = await LiveApi.sendVirtualGift({
-      fromUid: user.id,
-      toUid: recipient?.id,
-      toName: recipient?.name || 'Stage Partner',
-      giftId: gift.id,
-      giftName: gift.name,
-      giftIcon: gift.icon,
-      costCoins: gift.costCoins,
-      charmBoost: gift.charmBoost,
-      comboCount,
-    });
-    if (res.user) {
-      applyServerUserRecord(res.user);
-    }
-    if (res.comboMessage) {
-      triggerNotification('Gift Combo Return!', res.comboMessage, 'reward');
-    }
-    return {
-      refundedCoins: res.refundedCoins,
-      comboMessage: res.comboMessage,
-    };
-  };
-
-  const handleCompleteDailyTask = (task: DailyGamingTask) => {
-    const currentDone = user.completedTaskIds || [];
-    if (currentDone.includes(task.id)) return;
-    const nextDone = [...currentDone, task.id];
-    const nextActiveness = Math.min(100, (user.activeness ?? 15) + task.activenessGain);
-    setUser((prev) => ({
-      ...prev,
-      completedTaskIds: nextDone,
-      activeness: nextActiveness,
-    }));
-    void LiveApi.syncProgression(user.id, {
-      activeness: nextActiveness,
-      completedTaskIds: nextDone,
-    }).catch(() => {});
-    awardGameProgress({
-      coins: task.coins,
-      xp: task.xp,
-      charms: task.charmPoints,
-      won: false,
-      matchPlayed: false,
-      gameMode: `Daily Task: ${task.title}`,
-      silentSound: true,
-    });
-  };
-
-  const handleClaimActivenessChest = (
-    threshold: number,
-    reward: { coins: number; xp: number; charms: number }
-  ) => {
-    const claimed = user.claimedActivenessChests || [];
-    if (claimed.includes(threshold)) return;
-    const nextClaimed = [...claimed, threshold];
-    setUser((prev) => ({ ...prev, claimedActivenessChests: nextClaimed }));
-    void LiveApi.syncProgression(user.id, {
-      claimedActivenessChests: nextClaimed,
-    }).catch(() => {});
-    awardGameProgress({
-      coins: reward.coins,
-      xp: reward.xp,
-      charms: reward.charms,
-      won: false,
-      matchPlayed: false,
-      gameMode: `${threshold}pt Activeness Chest`,
-      silentSound: true,
-    });
-  };
-
-  const handleVoiceRoomTick = (secondsDelta: number) => {
-    if (!Number.isFinite(secondsDelta) || secondsDelta <= 0) return;
-    let nextTotal = 0;
-    setUser((prev) => {
-      nextTotal = (prev.voiceRoomSeconds || 0) + secondsDelta;
-      return { ...prev, voiceRoomSeconds: nextTotal };
-    });
-    voiceSyncAccumRef.current += secondsDelta;
-    if (voiceSyncAccumRef.current >= 15 && nextTotal > 0) {
-      voiceSyncAccumRef.current = 0;
-      void LiveApi.syncProgression(user.id, {
-        voiceRoomSeconds: nextTotal,
-      }).catch(() => {});
-    }
-  };
-
   const handleClaimMission = (payload: MissionClaimPayload) => {
     const claimed = user.claimedMissionIds || [];
     if (claimed.includes(payload.missionId)) return;
@@ -1794,197 +906,209 @@ export default function App() {
       gameMode: `Mission: ${payload.trackTitle} (${payload.tierTitle})`,
       silentSound: true,
     });
-
-    if (payload.exclusiveRewardLabel) {
-      triggerNotification(
-        `Exclusive Unlock: ${payload.rank} Tier`,
-        `${payload.trackTitle}: Unlocked ${payload.exclusiveRewardLabel}!`,
-        'reward',
-        { silent: true }
-      );
-    }
   };
 
-  // Live Social, Friends, Moments, 24h Stories & WhatsApp Chat Handlers
-  const handleToggleFriend = (friendId: string) => {
-    const fr = friends.find((f) => f.id === friendId);
-    if (!fr) return;
-    if (fr.relationship === 'friend') {
-      handleDeleteFriend(friendId);
-    } else if (fr.relationship === 'incoming_request') {
-      handleAcceptFriend(friendId);
-    } else {
-      handleAddFriend(friendId);
-    }
-  };
-
-  const handleAcceptFriend = (id: string) => {
-    setFriends((prev) =>
-      prev.map((f) => (f.id === id ? { ...f, relationship: 'friend' } : f))
-    );
-    const fr = friends.find((f) => f.id === id);
-    void LiveApi.acceptFriendRequest(user.id, id)
-      .then(() => LiveApi.getPlayerDirectory(user.id).then((r) => setFriends(r.players)))
-      .catch(() => {});
-    if (fr) {
-      logUserActivity('social', 'Accepted Friend', fr.name);
-      triggerNotification('Friend Request Accepted', `You and ${fr.name} are now friends.`, 'social');
-    }
-  };
-
-  const handleAddFriend = (id: string) => {
-    setFriends((prev) =>
-      prev.map((f) => (f.id === id ? { ...f, relationship: 'outgoing_request' } : f))
-    );
-    const fr = friends.find((f) => f.id === id);
-    void LiveApi.sendFriendRequest(user.id, id)
-      .then(() => LiveApi.getPlayerDirectory(user.id).then((r) => setFriends(r.players)))
-      .catch(() => {});
-    if (fr) {
-      logUserActivity('social', 'Sent Friend Request', fr.name);
-      triggerNotification('Friend Request Sent', `Invite sent to ${fr.name}.`, 'social');
-    }
-  };
-
-  const handleDeleteFriend = (id: string) => {
-    const fr = friends.find((f) => f.id === id);
-    setFriends((prev) =>
-      prev.map((f) => (f.id === id ? { ...f, relationship: 'suggested' } : f))
-    );
-    void LiveApi.removeFriend(user.id, id)
-      .then(() => LiveApi.getPlayerDirectory(user.id).then((r) => setFriends(r.players)))
-      .catch(() => {});
-    if (fr) {
-      triggerNotification('Friend Removed', `${fr.name} removed from your friends list.`, 'security');
-    }
-  };
-
-  const handleCreateMoment = (
-    post: Omit<MomentPost, 'id' | 'createdAt' | 'likes' | 'likedByMe' | 'comments'>
+  const handlePlayerAuthenticated = (
+    serverUser: ServerUserRecord,
+    token: string,
+    clientPrefs?: ClientPreferencesState | null,
+    nextAdminToken?: string | null
   ) => {
-    void LiveApi.createMoment({
-      ...post,
-      authorShortId: user.shortUserId,
-    })
-      .then((res) => {
-        setMoments((prev) =>
-          prev.some((m) => m.id === res.moment.id) ? prev : [res.moment, ...prev]
-        );
-      })
-      .catch(() => {});
-    logUserActivity('social', 'Posted Moment', post.content.slice(0, 60));
-    triggerNotification('Moment Published', 'Your post is live on the social feed.', 'social');
-  };
-
-  const handleToggleLikeMoment = (postId: string) => {
-    setMoments((prev) =>
-      prev.map((m) =>
-        m.id === postId
-          ? {
-              ...m,
-              likedByMe: !m.likedByMe,
-              likes: m.likedByMe ? Math.max(0, m.likes - 1) : m.likes + 1,
-            }
-          : m
-      )
+    clearPendingRegistration();
+    setPendingRegDraft(null);
+    setRejectionDismissedForSession(false);
+    setResolvedSponsorCard(null);
+    if (clientPrefs) {
+      hydrateClientPrefs(clientPrefs);
+    }
+    applyServerUserRecord(serverUser, token);
+    setAdminToken(
+      serverUser.role === 'admin' && nextAdminToken ? nextAdminToken : null
     );
-    void LiveApi.toggleMomentLike(postId, user.id).catch(() => {});
-  };
-
-  const handleCommentMoment = (postId: string, text: string) => {
-    void LiveApi.addMomentComment(postId, {
-      authorName: user.name,
-      text,
-    })
-      .then((res) => {
-        setMoments((prev) =>
-          prev.map((m) =>
-            m.id === postId
-              ? { ...m, comments: [...m.comments, res.comment] }
-              : m
-          )
-        );
-      })
-      .catch(() => {});
-  };
-
-  const handleDeleteMoment = (postId: string) => {
-    setMoments((prev) => prev.filter((m) => m.id !== postId));
-    void LiveApi.deleteMoment(postId, user.id).catch(() => {});
-  };
-
-  const handleCreateStory = async (payload: {
-    caption: string;
-    bgGradient: string;
-    imageUrl?: string;
-  }) => {
-    const res = await LiveApi.createStory({
-      authorId: user.id,
-      authorName: user.name,
-      authorAvatar: user.avatarUrl,
-      caption: payload.caption,
-      bgGradient: payload.bgGradient,
-      imageUrl: payload.imageUrl,
-    });
-    setStories((prev) => (prev.some((s) => s.id === res.story.id) ? prev : [res.story, ...prev]));
-    logUserActivity('social', 'Published 24h Story', payload.caption.slice(0, 60));
-    triggerNotification('Story Live (24h)', 'Your story is now visible to players.', 'social');
-  };
-
-  const handleSetFriendTag = async (
-    friendId: string,
-    tag: FriendRelationshipTag | ''
-  ) => {
-    setFriends((prev) =>
-      prev.map((f) =>
-        f.id === friendId ? { ...f, relationshipTag: tag || undefined } : f
-      )
-    );
-    await LiveApi.setFriendRelationshipTag(user.id, friendId, tag);
+    realtimeHub.identify(serverUser.uid, token);
+    void refreshPlayerNotifications(serverUser.uid);
     triggerNotification(
-      'Relationship Tag Updated',
-      tag ? `Set relationship tag to ${tag}.` : 'Cleared relationship tag.',
-      'social'
+      `Welcome ${serverUser.name}`,
+      `Verified ID: ${serverUser.shortUserId} · Room: ${serverUser.fixedRoomId} · Gaming ID: ${serverUser.fixedGamingId}`,
+      'security'
     );
   };
 
-  const handleSendDirectMessage = async (
-    toUid: string,
-    text: string,
-    attachmentUrl?: string,
-    attachmentName?: string
-  ) => {
-    const res = await LiveApi.sendDirectMessage({
-      fromUid: user.id,
-      toUid,
-      senderName: user.name,
-      text,
-      attachmentUrl,
-      attachmentName,
+  const handleForcedPasswordUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setForcePwError(null);
+    if (!playerTokenRef.current) {
+      setForcePwError('Session expired. Please sign in again.');
+      return;
+    }
+    if (forceNewPw.length < 6) {
+      setForcePwError('New password must be at least 6 characters.');
+      return;
+    }
+    if (forceNewPw === forceCurPw) {
+      setForcePwError('Choose a new password different from your temporary password.');
+      return;
+    }
+    if (forceNewPw !== forceConfirmPw) {
+      setForcePwError('New password and confirmation do not match.');
+      return;
+    }
+    setForcePwBusy(true);
+    try {
+      const res = await LiveApi.changeMyPassword(playerTokenRef.current, {
+        currentPassword: forceCurPw,
+        newPassword: forceNewPw,
+      });
+      if (res.user) {
+        applyServerUserRecord(res.user, res.token);
+        if (res.user.role === 'admin' && res.adminToken) {
+          setAdminToken(res.adminToken);
+        }
+        if (res.token) {
+          realtimeHub.identify(res.user.uid, res.token);
+        }
+      }
+      setForceCurPw('');
+      setForceNewPw('');
+      setForceConfirmPw('');
+      soundEngine.playCashSound();
+      triggerNotification(
+        'Private Password Set!',
+        'Your temporary password has been replaced cleanly.',
+        'security'
+      );
+    } catch (err) {
+      setForcePwError(err instanceof Error ? err.message : 'Unable to update password.');
+    } finally {
+      setForcePwBusy(false);
+    }
+  };
+
+  const handleRetryPendingRegistration = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingRegDraft) return;
+    setPendingSyncBusy(true);
+    setPendingSyncError(null);
+    try {
+      const res = await LiveApi.registerAccount({
+        name: pendingRegDraft.name,
+        username: pendingRegDraft.username,
+        email: pendingRegDraft.email,
+        password: pendingRetryPassword,
+        city: pendingRegDraft.city,
+        bio: pendingRegDraft.bio,
+        freeFireUid: pendingRegDraft.freeFireUid,
+        pubgBgmiId: pendingRegDraft.pubgBgmiId,
+        wePlayId: pendingRegDraft.wePlayId,
+        referredByCode: pendingRegDraft.referredByCode,
+      });
+      clearPendingRegistration();
+      setPendingRegDraft(null);
+      setPendingRetryPassword('');
+      handlePlayerAuthenticated(res.user, res.token, res.clientPrefs, null);
+      soundEngine.playCashSound();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Cloud sync retry failed.';
+      setPendingSyncError(msg);
+      savePendingRegistration({
+        ...pendingRegDraft,
+        password: pendingRetryPassword || pendingRegDraft.password,
+        syncFailed: true,
+        lastError: msg,
+        attempts: (pendingRegDraft.attempts || 1) + 1,
+      });
+    } finally {
+      setPendingSyncBusy(false);
+    }
+  };
+
+  const handlePlayerLogout = async () => {
+    const activeToken = playerTokenRef.current;
+    playerTokenRef.current = null;
+    realtimeHub.clearIdentity();
+    clearPersistedPlayerSession();
+    setPlayerToken(null);
+    setAdminToken(null);
+    setRejectionDismissedForSession(false);
+    if (activeToken) {
+      void LiveApi.logoutAccount(activeToken).catch(() => {});
+    }
+    if (firebaseUser) {
+      void auth.signOut().catch(() => {});
+    }
+    const fresh = createFreshPlayerProfile();
+    setUser(fresh);
+    setCoinsBalance(1500);
+    setEquippedRingId('ring_emerald');
+    setOwnedFrameIds(['frame_none', 'frame_emerald']);
+    setFriends([]);
+    setIsMenuOpen(false);
+    setActiveTab('home');
+    setProfileMeta({
+      bio: 'Gaming Arena Strategist · Verified Player ID',
+      city: 'New Delhi, India',
+      coverGradient: 'from-slate-900 via-emerald-900 to-slate-900',
     });
-    setDirectMessages((prev) =>
-      prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]
+    setIsAuthModalOpen(false);
+    void LiveApi.restoreSession(null, true)
+      .then((res) => {
+        if (res.clientPrefs) hydrateClientPrefs(res.clientPrefs);
+      })
+      .catch(() => {});
+    triggerNotification(
+      'Logged Out Cleanly',
+      'Your account stays safely saved on the server. Sign in anytime with your ID, username, or email.',
+      'security'
     );
   };
 
-  const handleSendGlobalChat = async (
-    text: string,
-    attachmentUrl?: string,
-    attachmentName?: string
-  ) => {
-    const res = await LiveApi.sendGlobalChat({
-      userId: user.id,
-      shortUserId: user.shortUserId,
-      username: user.username,
-      senderName: user.name,
-      senderAvatar: user.avatarUrl,
-      text,
-      attachmentUrl,
-      attachmentName,
-    });
-    setGlobalChatMessages((prev) =>
-      prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]
+  const handleUpdateAvatar = (newAvatarUrl: string, avatarConfig?: VirtualAvatarConfig) => {
+    setUser((prev) => ({
+      ...prev,
+      avatarUrl: newAvatarUrl,
+      avatarConfig: avatarConfig || prev.avatarConfig,
+    }));
+    const profilePatch: Record<string, unknown> = { avatarUrl: newAvatarUrl };
+    if (avatarConfig) {
+      profilePatch.avatarConfig = avatarConfig as unknown as Record<string, unknown>;
+    }
+    if (playerToken) {
+      void LiveApi.updateMyProfile(playerToken, profilePatch).catch(() => {});
+    } else {
+      void LiveApi.updateUserProfile(user.id, profilePatch).catch(() => {});
+    }
+    if (firebaseUser && newAvatarUrl.length <= 500) {
+      FirestoreService.updateUserProfileFields(firebaseUser.uid, {
+        avatarUrl: newAvatarUrl,
+      }).catch(() => {});
+    }
+    logUserActivity('profile', 'Updated Avatar', 'Customized player avatar & studio frame');
+    triggerNotification(
+      'Profile Picture Updated',
+      'Your avatar is now live on your Verified ID & Leaderboards.',
+      'security'
     );
+  };
+
+  const handleUpdateAvatarFrame = (frameId: string) => {
+    setUser((prev) => ({ ...prev, avatarFrame: frameId }));
+    if (playerToken) {
+      void LiveApi.updateMyProfile(playerToken, { avatarFrame: frameId }).catch(() => {});
+    } else {
+      void LiveApi.updateUserProfile(user.id, { avatarFrame: frameId }).catch(() => {});
+    }
+    triggerNotification('Avatar Frame Equipped', 'Updated your profile avatar frame.', 'reward');
+  };
+
+  const handleBonusAwarded = (coins: number, xp: number) => {
+    awardGameProgress({
+      coins,
+      xp,
+      charms: 25,
+      won: false,
+      matchPlayed: false,
+      gameMode: 'Verification Bonus',
+    });
   };
 
   const handleResetData = () => {
@@ -1992,8 +1116,7 @@ export default function App() {
     const fresh = StorageService.getUser();
     setUser(fresh);
     setCoinsBalance(1500);
-    void refreshSocialLiveData(fresh.id);
-    triggerNotification('Profile Cache Cleared', 'Fresh local player session initialized.', 'security');
+    triggerNotification('Profile Cache Cleared', 'Local preview cache reset cleanly.', 'security');
   };
 
   const unreadNotifsCount = notifications.filter((n) => !n.read).length;
@@ -2001,8 +1124,8 @@ export default function App() {
   const mobileBottomTabs = [
     { id: 'home', label: 'Home', icon: Home },
     { id: 'arena', label: 'Games', icon: Gamepad2 },
-    { id: 'voice3d', label: 'Stage', icon: Sparkles },
-    { id: 'social', label: 'Social', icon: Users },
+    { id: 'themes', label: 'Themes', icon: Palette },
+    ...(isAdminAuthorized ? [{ id: 'admin', label: 'Admin', icon: ShieldCheck }] : []),
     { id: 'menu', label: 'Menu', icon: Menu },
   ];
 
@@ -2014,7 +1137,7 @@ export default function App() {
           : 'bg-slate-50 dark:bg-slate-950 page-atmosphere'
       }`}
     >
-      {/* Full-Viewport Live Animated Wallpaper Engine (Per-Screen Theme) */}
+      {/* Full-Viewport Live Animated Wallpaper Engine */}
       <LiveWallpaperLayer wallpaper={activeWallpaper} darkMode={darkMode} />
 
       {/* Live Admin Announcement Banner */}
@@ -2025,51 +1148,20 @@ export default function App() {
         </div>
       )}
 
-      {/* Tier 2 Google Maps Platform Quota Exceeded Sticky Top Warning Banner */}
-      {gmpQuotaExceeded && (
-        <div
-          role="alert"
-          className="relative z-40 shrink-0 w-full bg-amber-50 border-b border-amber-300 px-4 py-2 text-xs text-amber-950 flex items-center justify-between gap-4 shadow-xs"
-        >
-          <div className="flex items-center gap-2 max-w-7xl mx-auto">
-            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-            <span>
-              <strong>Google Maps Demo Quota Notice:</strong> Map or Places requests hit a rate or quota limit. For uninterrupted production usage, upgrade to your own Google Cloud API key:{' '}
-              <a
-                href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline font-bold text-amber-900 hover:text-amber-700"
-              >
-                Quota & Key Guide
-              </a>
-              .
-            </span>
-          </div>
-          <button
-            onClick={() => setGmpQuotaExceeded(false)}
-            className="p-1 text-amber-700 hover:text-amber-950 rounded-md shrink-0"
-            aria-label="Dismiss Maps Quota Notice"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
       {/* Top Floating Push Toast */}
       {toastAlert && (
         <div className="fixed top-16 sm:top-18 right-3 sm:right-4 z-50 max-w-xs sm:max-w-sm bg-slate-900 text-white rounded-xl p-3.5 shadow-2xl border border-slate-700 flex items-start gap-3 animate-in slide-in-from-top-4 duration-200">
           <Sparkles className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
           <div className="text-xs">
-            <span className="font-semibold block text-emerald-300">ioisplay Live Alert</span>
+            <span className="font-semibold block text-emerald-300">Live Gaming Alert</span>
             <span className="text-slate-200">{toastAlert}</span>
           </div>
         </div>
       )}
 
-      {/* Adaptive Top Navigation + Universal 3D Menu Drawer (Member Dashboard Hidden Until Login) */}
+      {/* Top Navigation & Menu Drawer (Admin strictly hidden unless RAINAKSH logged in) */}
       <Navbar
-        activeTab={isPlayerLoggedIn || (activeTab === 'admin' && isAdminAuthorized) ? activeTab : 'home'}
+        activeTab={isPlayerLoggedIn ? activeTab : 'home'}
         setActiveTab={(tab) => handleTabSwitch(tab)}
         language={language}
         setLanguage={setLanguage}
@@ -2093,26 +1185,18 @@ export default function App() {
             handleOpenAuth('login');
             return;
           }
-          setGiftRecipient(null);
           setGiftModalOpen(true);
         }}
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode((prev) => !prev)}
         onOpenWallpaperStudio={() => setWallpaperModalOpen(true)}
         hasLiveWallpaper={activeWallpaper.enabled}
-        onOpenHistoryVault={() => {
-          if (!isPlayerLoggedIn) {
-            handleOpenAuth('login');
-            return;
-          }
-          setHistoryVaultModal({ isOpen: true, uid: user.id, name: user.name });
-        }}
+        onOpenSliderPopup={() => setHomeSliderDismissed(false)}
         onNavigateArenaSubTab={(subTab) => handleTabSwitch('arena', subTab)}
         menuOpen={isPlayerLoggedIn ? isMenuOpen : false}
         onMenuOpenChange={(open) => {
           if (isPlayerLoggedIn) setIsMenuOpen(open);
         }}
-        onOpenUpiPayment={handleOpenUpiPayment}
       />
 
       {/* Page Transition Glow Sweep Bar */}
@@ -2124,7 +1208,7 @@ export default function App() {
         />
       )}
 
-      {/* Main Content Viewport (Zero Profile Dashboard Rendered Until User Logs In) */}
+      {/* Main Content Viewport */}
       <main
         className={`relative z-10 flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-5 flex flex-col ${
           isPlayerLoggedIn ? 'pb-20 lg:pb-8' : 'pb-6'
@@ -2134,290 +1218,133 @@ export default function App() {
           <div className="mb-3 shrink-0 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 flex items-center gap-2">
             <WifiOff className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
             <span>
-              Offline Cache Mode active — your ioisplay Digital ID Card, Avatar, and local progress stay ready until connection returns.
+              Offline Cache Mode active — your Verified Player ID and local settings remain ready until connection returns.
             </span>
           </div>
         )}
+
         <div key={activeTab} className="page-stage-enter flex-1 flex flex-col gap-4 min-w-0">
-        {siteConfig?.maintenanceMode && !isAdminAuthorized ? (
-          <div className="iois-card border-amber-200 dark:border-amber-800 p-8 sm:p-12 text-center space-y-3 max-w-xl mx-auto my-auto">
-            <AlertTriangle className="w-10 h-10 text-amber-500 mx-auto" />
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white">Scheduled Arena Upgrade</h2>
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-              ioisplay Arena is undergoing a brief live upgrade. Your Level, XP, Coins, Rings, and Charms remain 100% safe.
-            </p>
-          </div>
-        ) : (
-          <>
-            {(!isPlayerLoggedIn ? !(activeTab === 'admin' && isAdminAuthorized) : activeTab === 'home') && (
-              <HomeDashboard
-                user={user}
-                coinsBalance={coinsBalance}
-                profileMeta={profileMeta}
-                isPlayerLoggedIn={isPlayerLoggedIn}
-                isAdminAuthorized={isAdminAuthorized}
-                equippedRingName={equippedRing?.name || null}
-                siteConfig={siteConfig}
-                language={language}
-                playerToken={playerToken}
-                friends={friends}
-                sponsorCard={resolvedSponsorCard}
-                onSelectSponsor={(card) => {
-                  setResolvedSponsorCard(card);
-                  if (card) {
-                    setUser((prev) => ({ ...prev, referredBy: card.shortUserId }));
-                  }
-                }}
-                onClearSponsor={() => {
-                  setResolvedSponsorCard(null);
-                  setUser((prev) => ({ ...prev, referredBy: undefined }));
-                }}
-                onApplyServerUser={applyServerUserRecord}
-                onUpdateLocalProfileMeta={(meta) => setProfileMeta(meta)}
-                onNotify={triggerNotification}
-                wallpapers={wallpaperState.wallpapers}
-                activeWallpaper={activeWallpaper}
-                onQuickSelectWallpaper={(wpId) =>
-                  handleSelectWallpaperForScreen(activeScreenId, wpId)
-                }
-                onNavigateTab={handleTabSwitch}
-                onOpenAuth={handleOpenAuth}
-                onLogoutPlayer={handlePlayerLogout}
-                onOpenProfileEditor={() => {
-                  if (!isPlayerLoggedIn) {
-                    handleOpenAuth('login');
-                    return;
-                  }
-                  setGiftRecipient(null);
-                  setGiftModalOpen(true);
-                }}
-                onPlayerAuthenticated={handlePlayerAuthenticated}
-                onOpenWallpaperStudio={() => setWallpaperModalOpen(true)}
-                onOpenHistoryVault={() => {
-                  if (!isPlayerLoggedIn) {
-                    handleOpenAuth('login');
-                    return;
-                  }
-                  setHistoryVaultModal({ isOpen: true, uid: user.id, name: user.name });
-                }}
-                onOpenMenu={() => {
-                  if (isPlayerLoggedIn) setIsMenuOpen(true);
-                }}
-                onOpenUpiPayment={handleOpenUpiPayment}
-                unreadNotifsCount={unreadNotifsCount}
-                onOpenNotifications={() => {
-                  if (!isPlayerLoggedIn) {
-                    handleOpenAuth('login');
-                    return;
-                  }
-                  setIsNotificationOpen(true);
-                }}
-              />
-            )}
-
-            {(isPlayerLoggedIn ? activeTab !== 'home' : activeTab === 'admin' && isAdminAuthorized) && (
-              <div className="flex-1 min-w-0 flex flex-col">
-                <Suspense fallback={<ModuleLoadingSkeleton />}>
-              {activeTab === 'arena' && siteConfig.arenaGamingEnabled && (
-                <GamingArena
+          {siteConfig?.maintenanceMode && !isAdminAuthorized ? (
+            <div className="iois-card border-amber-200 dark:border-amber-800 p-8 sm:p-12 text-center space-y-3 max-w-xl mx-auto my-auto">
+              <AlertTriangle className="w-10 h-10 text-amber-500 mx-auto" />
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                Scheduled Arena Upgrade
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                Gaming Arena is undergoing a quick maintenance update. All player IDs, XP, and records remain 100% safe.
+              </p>
+            </div>
+          ) : (
+            <>
+              {(!isPlayerLoggedIn || activeTab === 'home') && (
+                <HomeDashboard
                   user={user}
-                  musicBpm={musicBpm}
-                  voice3dEnabled={siteConfig.voice3dEnabled}
-                  requestedTab={requestedArenaTab}
-                  onAwardProgress={awardGameProgress}
-                  onClaimMission={handleClaimMission}
-                  onNavigateToVoice3D={() => handleTabSwitch('voice3d')}
-                />
-              )}
-
-              {activeTab === 'voice3d' &&
-                (siteConfig.voice3dEnabled || siteConfig.arenaGamingEnabled) && (
-                  <VoiceRoom3D
-                    user={user}
-                    coinsBalance={coinsBalance}
-                    equippedRingName={equippedRing?.name || null}
-                    equippedRingHex={equippedRingHex}
-                    friends={friends}
-                    isMusicPlaying={isMusicPlaying}
-                    musicBpm={musicBpm}
-                    voice3dEnabled={siteConfig.voice3dEnabled}
-                    arenaGamingEnabled={siteConfig.arenaGamingEnabled}
-                    lastGiftBurst={lastStageGiftBurst}
-                    onOpenGiftModal={(recipient) => {
-                      setGiftRecipient(recipient || null);
-                      setGiftModalOpen(true);
-                    }}
-                    onAwardProgress={awardGameProgress}
-                    onOpenMultiplayerArena={() => handleTabSwitch('arena')}
-                    onLogModuleUse={logUserActivity}
-                    onVoiceTimeTick={handleVoiceRoomTick}
-                  />
-                )}
-
-              {activeTab === 'social' && siteConfig.socialEnabled && (
-                <SocialProfileHub
-                  user={user}
-                  bio={profileMeta.bio}
-                  city={profileMeta.city}
-                  coverGradient={profileMeta.coverGradient}
+                  coinsBalance={coinsBalance}
+                  profileMeta={profileMeta}
+                  isPlayerLoggedIn={isPlayerLoggedIn}
+                  isAdminAuthorized={isAdminAuthorized}
                   equippedRingName={equippedRing?.name || null}
-                  onUpdateProfileDetails={(updates) => {
-                    setUser((prev) => ({
-                      ...prev,
-                      name: updates.name,
-                      freeFireUid: updates.freeFireUid ?? prev.freeFireUid,
-                      pubgBgmiId: updates.pubgBgmiId ?? prev.pubgBgmiId,
-                      wePlayId: updates.wePlayId ?? prev.wePlayId,
-                    }));
-                    setProfileMeta({
-                      bio: updates.bio,
-                      city: updates.city,
-                      coverGradient: updates.coverGradient,
-                    });
-                    const patchPayload = {
-                      name: updates.name,
-                      bio: updates.bio,
-                      city: updates.city,
-                      coverGradient: updates.coverGradient,
-                      freeFireUid: updates.freeFireUid,
-                      pubgBgmiId: updates.pubgBgmiId,
-                      wePlayId: updates.wePlayId,
-                    };
-                    if (playerToken) {
-                      void LiveApi.updateMyProfile(playerToken, patchPayload).catch(() => {});
-                    } else {
-                      void LiveApi.updateUserProfile(user.id, patchPayload).catch(() => {});
-                    }
-                    if (firebaseUser) {
-                      FirestoreService.updateUserProfileFields(firebaseUser.uid, {
-                        displayName: updates.name,
-                      }).catch(() => {});
-                    }
-                    logUserActivity('social', 'Updated Profile', updates.name);
-                    triggerNotification(
-                      'Profile Updated',
-                      'Your profile details and cover theme were saved.',
-                      'security'
-                    );
-                  }}
-                  onUpdateAvatar={handleUpdateAvatar}
+                  siteConfig={siteConfig}
+                  language={language}
+                  playerToken={playerToken}
                   friends={friends}
-                  onAcceptFriend={handleAcceptFriend}
-                  onAddFriend={handleAddFriend}
-                  onDeleteFriend={handleDeleteFriend}
-                  onSetFriendTag={handleSetFriendTag}
-                  moments={moments}
-                  onCreateMoment={handleCreateMoment}
-                  onToggleLikeMoment={handleToggleLikeMoment}
-                  onCommentMoment={handleCommentMoment}
-                  onDeleteMoment={handleDeleteMoment}
-                  stories={stories}
-                  onCreateStory={handleCreateStory}
-                  directMessages={directMessages}
-                  onSendDirectMessage={handleSendDirectMessage}
-                  globalChatMessages={globalChatMessages}
-                  onSendGlobalChat={handleSendGlobalChat}
-                  guilds={guilds}
-                  onRefreshGuilds={refreshGuilds}
-                  onOpenGiftForFriend={(friend) => {
-                    setGiftRecipient(friend);
+                  sponsorCard={resolvedSponsorCard}
+                  onSelectSponsor={(card) => {
+                    setResolvedSponsorCard(card);
+                    if (card) {
+                      setUser((prev) => ({ ...prev, referredBy: card.shortUserId }));
+                    }
+                  }}
+                  onClearSponsor={() => {
+                    setResolvedSponsorCard(null);
+                    setUser((prev) => ({ ...prev, referredBy: undefined }));
+                  }}
+                  onApplyServerUser={applyServerUserRecord}
+                  onUpdateLocalProfileMeta={(meta) => setProfileMeta(meta)}
+                  onNotify={triggerNotification}
+                  wallpapers={wallpaperState.wallpapers}
+                  activeWallpaper={activeWallpaper}
+                  onQuickSelectWallpaper={(wpId) =>
+                    handleSelectWallpaperForScreen(activeScreenId, wpId)
+                  }
+                  onNavigateTab={handleTabSwitch}
+                  onOpenAuth={handleOpenAuth}
+                  onLogoutPlayer={handlePlayerLogout}
+                  onOpenProfileEditor={() => {
+                    if (!isPlayerLoggedIn) {
+                      handleOpenAuth('login');
+                      return;
+                    }
                     setGiftModalOpen(true);
                   }}
-                />
-              )}
-
-              {activeTab === 'shop' && siteConfig.shopEnabled && (
-                <div className="space-y-6 sm:space-y-8">
-                  <ShopView
-                    coinsBalance={coinsBalance}
-                    charmPoints={user.charmPoints}
-                    membershipTier={user.membershipTier}
-                    approvalStatus={user.approvalStatus}
-                    ownedRingIds={ownedRingIds}
-                    equippedRingId={equippedRingId}
-                    ownedFrameIds={ownedFrameIds}
-                    equippedFrameId={user.avatarFrame || 'frame_none'}
-                    ownedSkinIds={ownedSkinIds}
-                    equippedSkinId={user.equippedSkin || null}
-                    onBuyCharmPack={handleBuyCharmPack}
-                    onBuyOrEquipRing={handleBuyOrEquipRing}
-                    onBuyOrEquipFrame={handleBuyOrEquipFrame}
-                    onBuyCoinsPack={handleBuyCoinsPack}
-                    onBuyOrEquipSkinOrPowerup={handleBuyOrEquipSkinOrPowerup}
-                    onOpenUpiPayment={handleOpenUpiPayment}
-                  />
-                  <MusicPlaylistPlayer
-                    tracks={playlistTracks}
-                    setTracks={setPlaylistTracks}
-                    onPlaybackSync={(playing, bpm) => {
-                      setIsMusicPlaying(playing);
-                      setMusicBpm(bpm);
-                    }}
-                  />
-                </div>
-              )}
-
-              {activeTab === 'maps' && siteConfig.mapsEnabled && <MapsExplorerView />}
-
-              {activeTab === 'workspace' && siteConfig.workspaceEnabled && (
-                <WorkspaceHub adminToken={adminToken} />
-              )}
-
-              {activeTab === 'squad' && siteConfig.squadEnabled && (
-                <ReferralHub
-                  user={user}
-                  squad={squad}
-                  language={language}
-                  isFirebaseSignedIn={Boolean(firebaseUser)}
-                  onUsernameUpdated={(uname) => {
-                    setUser((prev) => ({ ...prev, username: uname }));
-                    logUserActivity('squad', 'Updated Handle', `@${uname}`);
+                  onPlayerAuthenticated={handlePlayerAuthenticated}
+                  onOpenWallpaperStudio={() => setWallpaperModalOpen(true)}
+                  onOpenSliderPopup={() => setHomeSliderDismissed(false)}
+                  onOpenMenu={() => {
+                    if (isPlayerLoggedIn) setIsMenuOpen(true);
+                  }}
+                  unreadNotifsCount={unreadNotifsCount}
+                  onOpenNotifications={() => {
+                    if (!isPlayerLoggedIn) {
+                      handleOpenAuth('login');
+                      return;
+                    }
+                    setIsNotificationOpen(true);
+                  }}
+                  onReplayIntro={() => {
+                    triggerCoinFlipBurst('intro');
+                    setShowCoinIntro(true);
                   }}
                 />
               )}
 
-              {activeTab === 'daily' && siteConfig.dailyWheelEnabled && (
-                <DailyRewards
-                  user={user}
-                  language={language}
-                  onClaimReward={handleClaimDailyReward}
-                  onCompleteTask={handleCompleteDailyTask}
-                  onClaimActivenessChest={handleClaimActivenessChest}
-                />
-              )}
+              {isPlayerLoggedIn && activeTab !== 'home' && (
+                <div className="flex-1 min-w-0 flex flex-col">
+                  <Suspense fallback={<ModuleLoadingSkeleton />}>
+                    {activeTab === 'arena' && siteConfig.arenaGamingEnabled && (
+                      <GamingArena
+                        user={user}
+                        requestedTab={requestedArenaTab}
+                        onAwardProgress={awardGameProgress}
+                        onClaimMission={handleClaimMission}
+                      />
+                    )}
 
-              {activeTab === 'admin' && (
-                <AdminPanel
-                  language={language}
-                  onResetData={handleResetData}
-                  isAdminAuthorized={isAdminAuthorized}
-                  adminToken={adminToken}
-                  siteConfig={siteConfig}
-                  onSiteConfigUpdated={setSiteConfig}
-                  onOpenAdminLogin={() => setIsAuthModalOpen(true)}
-                  onInspectUserVault={(uid, name) =>
-                    setHistoryVaultModal({ isOpen: true, uid, name })
-                  }
-                />
+                    {activeTab === 'admin' && isAdminAuthorized && (
+                      <AdminPanel
+                        language={language}
+                        onResetData={handleResetData}
+                        isAdminAuthorized={isAdminAuthorized}
+                        adminToken={adminToken}
+                        siteConfig={siteConfig}
+                        onSiteConfigUpdated={setSiteConfig}
+                      />
+                    )}
+                  </Suspense>
+                </div>
               )}
-            </Suspense>
-              </div>
-            )}
-          </>
-        )}
+            </>
+          )}
         </div>
       </main>
 
-      {/* Mobile Fixed Bottom Thumb-Zone Navigation Bar (Shown ONLY After User Logs In) */}
+      {/* Mobile Bottom Navigation (Admin Tab Strictly Only for Logged-in RAINAKSH) */}
       {isPlayerLoggedIn && (
         <nav
           aria-label="Mobile Navigation"
-          className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-16 pb-[env(safe-area-inset-bottom)] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-1.5 grid grid-cols-5 items-center shadow-lg"
+          className={`lg:hidden fixed bottom-0 inset-x-0 z-30 h-16 pb-[env(safe-area-inset-bottom)] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-1.5 grid ${
+            isAdminAuthorized ? 'grid-cols-5' : 'grid-cols-4'
+          } items-center shadow-lg`}
         >
           {mobileBottomTabs.map((item) => {
             const Icon = item.icon;
             const isMenuBtn = item.id === 'menu';
-            const isActive = isMenuBtn ? isMenuOpen : activeTab === item.id && !isMenuOpen;
+            const isThemeBtn = item.id === 'themes';
+            const isActive = isMenuBtn
+              ? isMenuOpen
+              : isThemeBtn
+              ? wallpaperModalOpen
+              : activeTab === item.id && !isMenuOpen;
             return (
               <button
                 key={item.id}
@@ -2425,6 +1352,8 @@ export default function App() {
                 onClick={() => {
                   if (isMenuBtn) {
                     setIsMenuOpen((prev) => !prev);
+                  } else if (isThemeBtn) {
+                    setWallpaperModalOpen(true);
                   } else {
                     handleTabSwitch(item.id);
                   }
@@ -2446,7 +1375,7 @@ export default function App() {
         </nav>
       )}
 
-      {/* Interactive Modals */}
+      {/* Notifications Drawer */}
       <NotificationCenter
         isOpen={isNotificationOpen}
         onClose={() => setIsNotificationOpen(false)}
@@ -2495,38 +1424,18 @@ export default function App() {
             privateCredentials={privateCredentials}
             language={language}
             onBonusAwarded={handleBonusAwarded}
-            isAdminAuthorized={isAdminAuthorized}
-            requiresAdminBootstrap={requiresAdminBootstrap}
             playerToken={playerToken}
             isPlayerLoggedIn={isPlayerLoggedIn}
-            onPlayerAuthenticated={handlePlayerAuthenticated}
-            onPasswordChanged={(srvUser, rotatedToken) =>
-              applyServerUserRecord(srvUser, rotatedToken)
+            onPlayerAuthenticated={(srvUser, tok, nextAdminToken) =>
+              handlePlayerAuthenticated(srvUser, tok, undefined, nextAdminToken)
             }
+            onPasswordChanged={(srvUser, rotatedToken, rotatedAdminToken) => {
+              applyServerUserRecord(srvUser, rotatedToken);
+              if (srvUser.role === 'admin' && rotatedAdminToken) {
+                setAdminToken(rotatedAdminToken);
+              }
+            }}
             onPlayerLogout={handlePlayerLogout}
-            onAdminTokenIssued={(tok) => {
-              setAdminToken(tok);
-              setRequiresAdminBootstrap(false);
-            }}
-            onAdminLock={() => {
-              setAdminToken(null);
-              if (activeTab === 'admin') setActiveTab('arena');
-            }}
-            onOpenAdminPanel={() => setActiveTab('admin')}
-            onOpenUpiPayment={handleOpenUpiPayment}
-          />
-        )}
-
-        {paymentModalOpen && (
-          <UpiQrPaymentModal
-            isOpen={paymentModalOpen}
-            onClose={() => setPaymentModalOpen(false)}
-            initialPlanId={paymentInitialPlanId}
-            user={user}
-            isPlayerLoggedIn={isPlayerLoggedIn}
-            onOpenAuth={(tab) => handleOpenAuth(tab)}
-            onUserRecordUpdated={(srvUser) => applyServerUserRecord(srvUser)}
-            onNotify={triggerNotification}
           />
         )}
 
@@ -2542,25 +1451,9 @@ export default function App() {
             onUpdateCoins={(delta) =>
               setCoinsBalance((prev) => Math.max(0, prev + delta))
             }
-            onAwardCharms={(charms, giftName) => {
-              setUser((prev) => ({
-                ...prev,
-                charmPoints: prev.charmPoints + charms,
-              }));
-              logUserActivity('voice3d_gifts', 'Sent Virtual Gift', `${giftName} (+${charms} Charms)`);
-            }}
-            recipient={giftRecipient}
-            onToggleFriend={handleToggleFriend}
+            recipient={null}
+            onToggleFriend={() => {}}
             onTriggerNotification={triggerNotification}
-            onSendGiftCloud={handleSendGiftCloud}
-            onGiftEffect={(giftName, icon) => {
-              setLastStageGiftBurst({
-                id: `local_gift_${Date.now()}`,
-                icon,
-                name: giftName,
-                senderName: user.name,
-              });
-            }}
           />
         )}
 
@@ -2582,21 +1475,38 @@ export default function App() {
           />
         )}
 
-        {historyVaultModal.isOpen && (
-          <UserHistoryVaultModal
-            isOpen={historyVaultModal.isOpen}
-            onClose={() => setHistoryVaultModal((prev) => ({ ...prev, isOpen: false }))}
-            targetUid={historyVaultModal.uid || user.id}
-            targetName={historyVaultModal.name || user.name}
-            adminToken={adminToken}
+        {(siteConfig.homeSliderPhotos?.length || 0) > 0 && (
+          <HomePromoSliderModal
+            photos={siteConfig.homeSliderPhotos || []}
+            isOpen={
+              activeTab === 'home' &&
+              !showCoinIntro &&
+              !isAuthModalOpen &&
+              !homeSliderDismissed
+            }
+            onClose={() => setHomeSliderDismissed(true)}
           />
         )}
       </Suspense>
 
+      {/* 3-Stage Auto-Spinning Coin-Flip Intro Screen */}
+      <CoinFlipIntroStage
+        isOpen={sessionChecked && showCoinIntro && !isPlayerLoggedIn && activeTab !== 'admin'}
+        sponsorCard={resolvedSponsorCard}
+        onClose={() => setShowCoinIntro(false)}
+        onSelectRegister={() => handleOpenAuth('register')}
+        onSelectLogin={() => handleOpenAuth('login')}
+        onSelectSponsor={() => {
+          setShowCoinIntro(false);
+        }}
+      />
+
+      <CoinFlipLogoBurstOverlay />
+
       {/* Incomplete Registration Cloud Sync Recovery Modal */}
       {pendingRegDraft && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
-          <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overflow-x-hidden border border-amber-300 dark:border-amber-700 shadow-2xl p-6 space-y-4">
+          <div className="coin-flip-popup-card bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overflow-x-hidden border border-amber-300 dark:border-amber-700 shadow-2xl p-6 space-y-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
                 <AlertTriangle className="w-5 h-5" />
@@ -2606,7 +1516,7 @@ export default function App() {
                   Incomplete Registration Sync Detected
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-                  Your registration draft for <strong>@{pendingRegDraft.username}</strong> ({pendingRegDraft.email}) was held in cloud recovery because final account creation did not complete. Retry syncing to activate your account permanently.
+                  Your registration draft for <strong>@{pendingRegDraft.username}</strong> ({pendingRegDraft.email}) was held in cloud recovery. Retry syncing to activate your account permanently.
                 </p>
               </div>
             </div>
@@ -2656,10 +1566,10 @@ export default function App() {
         </div>
       )}
 
-      {/* Persistent Admin Rejection Reason Popup (shown every login while rejected) */}
+      {/* Persistent Admin Rejection Reason Popup */}
       {isPlayerLoggedIn && user.approvalStatus === 'rejected' && !rejectionDismissedForSession && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
-          <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overflow-x-hidden border border-rose-300 dark:border-rose-700 shadow-2xl p-6 space-y-4">
+          <div className="coin-flip-popup-card bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overflow-x-hidden border border-rose-300 dark:border-rose-700 shadow-2xl p-6 space-y-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 flex items-center justify-center shrink-0">
                 <AlertTriangle className="w-5 h-5" />
@@ -2677,13 +1587,10 @@ export default function App() {
             <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs space-y-1">
               <div className="font-bold text-rose-800 dark:text-rose-300">Rejection Reason:</div>
               <p className="text-rose-900 dark:text-rose-200 leading-relaxed">
-                {user.rejectionReason || 'Your registration details need review. Please update your profile or contact the admin.'}
+                {user.rejectionReason ||
+                  'Your registration details need review. Please update your profile.'}
               </p>
             </div>
-
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Your account data and cloud history remain safely preserved. This notice appears each time you log in until an admin approves your profile.
-            </p>
 
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -2726,7 +1633,7 @@ export default function App() {
           aria-labelledby="force-password-title"
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/88 backdrop-blur-md"
         >
-          <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overflow-x-hidden border-2 border-emerald-500 shadow-2xl p-6 space-y-4">
+          <div className="coin-flip-popup-card bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overflow-x-hidden border-2 border-emerald-500 shadow-2xl p-6 space-y-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
                 <AlertTriangle className="w-5 h-5" />
@@ -2739,7 +1646,7 @@ export default function App() {
                   First-Login Security: Set Your Own Password
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-                  Your account <strong>{user.shortUserId}</strong> was enrolled by a Sponsor. Create a private password now so nobody else—not even your Sponsor—can access your ID.
+                  Your account <strong>{user.shortUserId}</strong> requires setting a private password now.
                 </p>
               </div>
             </div>
@@ -2753,14 +1660,14 @@ export default function App() {
             <form onSubmit={handleForcedPasswordUpdate} className="space-y-3 text-xs">
               <div>
                 <label className="block font-semibold text-slate-700 dark:text-slate-200 mb-1">
-                  Temporary Sponsor Password:
+                  Temporary Password:
                 </label>
                 <input
                   type="password"
                   required
                   value={forceCurPw}
                   onChange={(e) => setForceCurPw(e.target.value)}
-                  placeholder="Enter password shared by sponsor"
+                  placeholder="Enter current temporary password"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
                 />
               </div>
@@ -2806,4 +1713,3 @@ export default function App() {
     </div>
   );
 }
-

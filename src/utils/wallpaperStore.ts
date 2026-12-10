@@ -7,14 +7,7 @@ export const PLATFORM_SCREENS: Array<{
 }> = [
   { id: 'home', label: 'Home Portal', defaultWallpaperId: 'wp_emerald_peaks' },
   { id: 'arena', label: 'Game Arena', defaultWallpaperId: 'wp_midnight_moon' },
-  { id: 'voice3d', label: '3D Voice Stage', defaultWallpaperId: 'wp_emerald_aurora' },
-  { id: 'social', label: 'Social & Chat', defaultWallpaperId: 'wp_ocean_twilight' },
-  { id: 'shop', label: 'Shop & Music', defaultWallpaperId: 'wp_golden_dunes' },
-  { id: 'squad', label: 'Squad & Sponsor', defaultWallpaperId: 'wp_pine_mist' },
-  { id: 'daily', label: 'Daily Spin', defaultWallpaperId: 'wp_meadow_aurora' },
-  { id: 'maps', label: 'Maps Explorer', defaultWallpaperId: 'wp_winter_frost' },
-  { id: 'workspace', label: 'Workspace Hub', defaultWallpaperId: 'wp_cosmic_crown' },
-  { id: 'admin', label: 'Staff Console', defaultWallpaperId: 'wp_midnight_moon' },
+  { id: 'admin', label: 'Admin Panel', defaultWallpaperId: 'wp_midnight_moon' },
 ];
 
 export const DEFAULT_PAGE_WALLPAPERS: Record<PlatformScreenId, string> = {

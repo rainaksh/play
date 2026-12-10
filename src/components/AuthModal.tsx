@@ -45,8 +45,7 @@ export type AuthModalTab =
   | 'register'
   | 'profile'
   | 'credentials'
-  | 'verify_email'
-  | 'admin_access';
+  | 'verify_email';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -58,17 +57,19 @@ interface AuthModalProps {
   privateCredentials: PrivateCredentialsRecord | null;
   language: SupportedLanguage;
   onBonusAwarded: (coins: number, xp: number) => void;
-  isAdminAuthorized: boolean;
-  requiresAdminBootstrap: boolean;
   playerToken: string | null;
   isPlayerLoggedIn: boolean;
-  onPlayerAuthenticated: (user: ServerUserRecord, token: string) => void;
-  onPasswordChanged?: (user: ServerUserRecord, token?: string) => void;
+  onPlayerAuthenticated: (
+    user: ServerUserRecord,
+    token: string,
+    adminToken?: string | null
+  ) => void;
+  onPasswordChanged?: (
+    user: ServerUserRecord,
+    token?: string,
+    adminToken?: string | null
+  ) => void;
   onPlayerLogout: () => Promise<void>;
-  onAdminTokenIssued: (token: string) => void;
-  onAdminLock: () => void;
-  onOpenAdminPanel: () => void;
-  onOpenUpiPayment?: (planId?: string) => void;
 }
 
 type ModalTab = AuthModalTab;
@@ -83,17 +84,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   privateCredentials,
   language,
   onBonusAwarded,
-  isAdminAuthorized,
-  requiresAdminBootstrap,
   playerToken,
   isPlayerLoggedIn,
   onPlayerAuthenticated,
   onPasswordChanged,
   onPlayerLogout,
-  onAdminTokenIssued,
-  onAdminLock,
-  onOpenAdminPanel,
-  onOpenUpiPayment,
 }) => {
   const t = translations[language];
   const [tab, setTab] = useState<ModalTab>(
@@ -123,7 +118,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [regFreeFire, setRegFreeFire] = useState('');
   const [regBgmi, setRegBgmi] = useState('');
   const [regWePlay, setRegWePlay] = useState('');
-  const [joinWithPriorityPass, setJoinWithPriorityPass] = useState(false);
 
   // Profile & Password edit state
   const [usernameInput, setUsernameInput] = useState(user.username || '');
@@ -139,12 +133,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [phoneInput, setPhoneInput] = useState('+91 98765 43210');
   const [savingCreds, setSavingCreds] = useState(false);
   const [credsSavedMsg, setCredsSavedMsg] = useState<string | null>(null);
-
-  // Hidden Admin login / first-run setup state
-  const [adminPassword, setAdminPassword] = useState('');
-  const [adminConfirmPassword, setAdminConfirmPassword] = useState('');
-  const [adminSubmitting, setAdminSubmitting] = useState(false);
-  const [adminFeedback, setAdminFeedback] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -163,10 +151,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       } else {
         setTab('profile');
       }
-    } else if (
-      initialTab &&
-      (initialTab === 'login' || initialTab === 'register' || initialTab === 'admin_access')
-    ) {
+    } else if (initialTab && (initialTab === 'login' || initialTab === 'register')) {
       setTab(initialTab);
     } else {
       setTab('login');
@@ -242,7 +227,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       });
       if (res.ok) {
         setLoginPassword('');
-        onPlayerAuthenticated(res.user, res.token);
+        onPlayerAuthenticated(res.user, res.token, res.adminToken);
         soundEngine.playChime();
         setTab('profile');
         onClose();
@@ -268,7 +253,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       freeFireUid: regFreeFire.trim() || undefined,
       pubgBgmiId: regBgmi.trim() || undefined,
       wePlayId: regWePlay.trim() || undefined,
-      referredByCode: user.referredBy || undefined,
     };
     savePendingRegistration({
       name: payload.name,
@@ -278,7 +262,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       freeFireUid: payload.freeFireUid,
       pubgBgmiId: payload.pubgBgmiId,
       wePlayId: payload.wePlayId,
-      referredByCode: payload.referredByCode,
       password: payload.password,
       syncFailed: false,
       savedAt: new Date().toISOString(),
@@ -288,7 +271,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const res = await LiveApi.registerAccount(payload);
       clearPendingRegistration();
       setRegPassword('');
-      onPlayerAuthenticated(res.user, res.token);
+      onPlayerAuthenticated(res.user, res.token, null);
       soundEngine.playCashSound();
       try {
         confetti({ particleCount: 55, spread: 65, origin: { y: 0.65 } });
@@ -297,9 +280,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }
       setTab('profile');
       onClose();
-      if (joinWithPriorityPass && onOpenUpiPayment) {
-        onOpenUpiPayment('platform_join_verified');
-      }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Registration failed.';
       savePendingRegistration({
@@ -310,7 +290,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         freeFireUid: payload.freeFireUid,
         pubgBgmiId: payload.pubgBgmiId,
         wePlayId: payload.wePlayId,
-        referredByCode: payload.referredByCode,
         password: payload.password,
         syncFailed: true,
         lastError: message,
@@ -396,7 +375,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         newPassword: newAccountPassword,
       });
       if (res.user && onPasswordChanged) {
-        onPasswordChanged(res.user, res.token);
+        onPasswordChanged(res.user, res.token, res.adminToken);
       }
       setCurrentPassword('');
       setNewAccountPassword('');
@@ -450,53 +429,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  const handleAdminSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError(null);
-    setAdminFeedback(null);
-
-    if (requiresAdminBootstrap) {
-      if (adminPassword.trim().length < 8) {
-        setAuthError('Admin passcode must be at least 8 characters.');
-        return;
-      }
-      if (adminPassword !== adminConfirmPassword) {
-        setAuthError('Passcodes do not match.');
-        return;
-      }
-      setAdminSubmitting(true);
-      try {
-        const res = await LiveApi.bootstrapAdmin(adminPassword.trim());
-        onAdminTokenIssued(res.token);
-        setAdminPassword('');
-        setAdminConfirmPassword('');
-        setAdminFeedback('Admin Control Passcode initialized and unlocked!');
-        soundEngine.playChime();
-        onOpenAdminPanel();
-        onClose();
-      } catch (err) {
-        setAuthError(err instanceof Error ? err.message : 'Setup failed.');
-      } finally {
-        setAdminSubmitting(false);
-      }
-    } else {
-      setAdminSubmitting(true);
-      try {
-        const res = await LiveApi.loginAdmin(adminPassword);
-        onAdminTokenIssued(res.token);
-        setAdminPassword('');
-        setAdminFeedback('Admin Control Panel unlocked!');
-        soundEngine.playChime();
-        onOpenAdminPanel();
-        onClose();
-      } catch (err) {
-        setAuthError(err instanceof Error ? err.message : 'Authentication failed.');
-      } finally {
-        setAdminSubmitting(false);
-      }
-    }
-  };
-
   const handleOtpChange = (index: number, val: string) => {
     if (val.length > 1) val = val.slice(-1);
     const updated = [...otp];
@@ -511,7 +443,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-150">
-      <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl max-w-lg w-full border border-slate-200/80 dark:border-slate-700/80 shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
+      <div className="coin-flip-popup-card bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-2xl max-w-lg w-full border border-slate-200/80 dark:border-slate-700/80 shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/80 dark:bg-slate-950/60 gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -542,19 +474,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {/* Modal Tabs */}
         <div className="flex overflow-x-auto scrollbar-none border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 text-[11px] font-semibold shrink-0">
           {(
-            [
-              ...(!isPlayerLoggedIn
-                ? [
-                    { id: 'login' as const, label: 'Login' },
-                    { id: 'register' as const, label: 'Register' },
-                  ]
-                : [
-                    { id: 'profile' as const, label: 'Profile & IDs' },
-                    { id: 'credentials' as const, label: 'Vault' },
-                    { id: 'verify_email' as const, label: 'OTP' },
-                  ]),
-              { id: 'admin_access' as const, label: 'Staff' },
-            ] as { id: ModalTab; label: string }[]
+            !isPlayerLoggedIn
+              ? [
+                  { id: 'login' as const, label: 'Login' },
+                  { id: 'register' as const, label: 'Register' },
+                ]
+              : [
+                  { id: 'profile' as const, label: 'Profile & IDs' },
+                  { id: 'credentials' as const, label: 'Vault' },
+                  { id: 'verify_email' as const, label: 'OTP' },
+                ]
           ).map((item) => (
             <button
               key={item.id}
@@ -570,7 +499,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >
-              {item.id === 'admin_access' && <Lock className="w-3 h-3" />}
               <span>{item.label}</span>
               {item.id === 'verify_email' && isPlayerLoggedIn && !user.isEmailVerified && (
                 <span className="w-2 h-2 rounded-full bg-amber-500" />
@@ -781,46 +709,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3 space-y-2">
-                <div className="text-[11px] font-bold text-slate-800 dark:text-slate-200 flex flex-wrap items-center justify-between gap-2">
-                  <span>Platform Join Option</span>
-                  <span className="font-mono text-[10px] text-emerald-700 dark:text-emerald-400">UPI: 8877490845@spicepay</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => setJoinWithPriorityPass(false)}
-                    className={`p-2.5 rounded-lg border text-left transition-all ${
-                      !joinWithPriorityPass
-                        ? 'border-emerald-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                        : 'border-slate-200 dark:border-slate-700 bg-slate-100/60 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    <div className="font-bold">Standard Free Join · ₹0</div>
-                    <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      Free account creation with standard review queue
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setJoinWithPriorityPass(true)}
-                    className={`p-2.5 rounded-lg border text-left transition-all ${
-                      joinWithPriorityPass
-                        ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/50 text-slate-900 dark:text-white shadow-xs'
-                        : 'border-slate-200 dark:border-slate-700 bg-slate-100/60 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    <div className="font-bold text-amber-800 dark:text-amber-300 flex items-center justify-between">
-                      <span>Priority Join QR</span>
-                      <span className="font-mono tabular-nums">₹99</span>
-                    </div>
-                    <div className="text-[10px] text-slate-600 dark:text-slate-300 mt-0.5">
-                      Verified status + 600 Coins + Emerald Frame via UPI QR
-                    </div>
-                  </button>
-                </div>
-              </div>
-
               <button
                 type="submit"
                 disabled={authLoading}
@@ -830,8 +718,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <span>
                   {authLoading
                     ? 'Creating Account...'
-                    : joinWithPriorityPass
-                    ? 'Register & Open ₹99 Priority QR'
                     : 'Create Account & Generate Fixed IDs'}
                 </span>
               </button>
@@ -844,8 +730,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               {/* Session Header */}
               <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                    {isPlayerLoggedIn ? `Logged In: ${user.name}` : 'Guest Preview Session'}
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                    <span className="truncate">{isPlayerLoggedIn ? user.name : 'Guest Preview'}</span>
+                    {(user.approvalStatus === 'approved' || user.kycStatus === 'verified') && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700">
+                        <ShieldCheck className="w-3 h-3" />
+                        Verified ID
+                      </span>
+                    )}
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{user.email}</div>
                 </div>
@@ -869,74 +761,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 )}
               </div>
 
-              {/* Membership & Official UPI QR Pass Card */}
-              {onOpenUpiPayment && (
-                <div className="p-3.5 rounded-xl bg-slate-900 text-white border border-slate-800 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2">
-                      <QrCode className="w-4 h-4 text-emerald-400" />
-                      <span className="font-bold">IOIS PLAY Membership &amp; UPI</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 font-mono text-[10px]">
-                      <span className="px-2 py-0.5 rounded bg-slate-800 text-amber-300 border border-amber-500/40 font-bold">
-                        {user.membershipTier || 'FREE'}
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-slate-800 text-emerald-300 border border-emerald-500/40 font-bold uppercase">
-                        {user.approvalStatus || 'pending'}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-bold">
-                    {user.approvalStatus !== 'approved' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onClose();
-                          onOpenUpiPayment('platform_join_verified');
-                        }}
-                        className="py-2 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white inline-flex items-center justify-center gap-1"
-                      >
-                        <ShieldCheck className="w-3.5 h-3.5" />
-                        <span>{isPlayerLoggedIn ? 'Verified ₹99' : 'Join ₹99'}</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onOpenUpiPayment('membership_vip');
-                      }}
-                      className="py-2 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 inline-flex items-center justify-center gap-1"
-                    >
-                      <Crown className="w-3.5 h-3.5" />
-                      <span>VIP ₹199</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onOpenUpiPayment('membership_premium');
-                      }}
-                      className="py-2 px-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 inline-flex items-center justify-center gap-1"
-                    >
-                      <Gem className="w-3.5 h-3.5" />
-                      <span>Premium ₹499</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onOpenUpiPayment('coins_arena_5000');
-                      }}
-                      className="py-2 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 inline-flex items-center justify-center gap-1"
-                    >
-                      <Coins className="w-3.5 h-3.5" />
-                      <span>Coins QR</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
               {/* Immutable Fixed IDs Trio */}
               <div className="p-4 rounded-xl bg-slate-900 text-white space-y-3">
                 <div className="grid grid-cols-3 gap-2 text-center">
@@ -952,7 +776,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <div className="p-2 rounded-lg bg-slate-800 border border-slate-700 min-w-0">
                     <div className="text-[10px] text-slate-400 flex items-center justify-center gap-1">
                       <Radio className="w-3 h-3 text-sky-400" />
-                      <span>Fixed Room</span>
+                      <span>Room ID</span>
                     </div>
                     <div className="font-mono font-extrabold text-xs text-sky-300 mt-0.5 truncate">
                       {user.fixedRoomId}
@@ -1172,7 +996,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </div>
                   <h4 className="text-base font-bold text-slate-900 dark:text-white">Email Address Verified</h4>
                   <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs mx-auto">
-                    Your email ({user.email}) is verified. All online multiplayer rooms, 3D party lounges, and squad invites are unlocked.
+                    Your email ({user.email}) is verified. All online multiplayer gaming rooms and profile features are unlocked.
                   </p>
                 </div>
               ) : (
@@ -1213,108 +1037,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     className="w-full iois-btn text-white bg-emerald-600 hover:bg-emerald-700"
                   >
                     {isVerifying ? 'Confirming OTP...' : 'Verify Email & Claim Bonus'}
-                  </button>
-                </form>
-              )}
-            </div>
-          )}
-
-          {/* TAB 6: STAFF / ADMIN PASSCODE ACCESS */}
-          {tab === 'admin_access' && (
-            <div className="space-y-4">
-              {isAdminAuthorized ? (
-                <div className="p-5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 space-y-3 text-center">
-                  <ShieldCheck className="w-8 h-8 text-emerald-600 dark:text-emerald-400 mx-auto" />
-                  <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                    Admin Control Session Unlocked
-                  </h4>
-                  <p className="text-xs text-slate-600 dark:text-slate-300">
-                    Your in-memory Admin authorization is active. Normal users cannot view or access this panel.
-                  </p>
-                  <div className="flex gap-2 pt-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onOpenAdminPanel();
-                        onClose();
-                      }}
-                      className="flex-1 iois-btn text-white bg-emerald-600 hover:bg-emerald-700"
-                    >
-                      Open Control Panel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onAdminLock}
-                      className="iois-btn text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100"
-                    >
-                      Lock
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <form onSubmit={handleAdminSubmit} className="space-y-4">
-                  <div className="p-4 rounded-xl bg-slate-900 text-white space-y-1.5">
-                    <div className="flex items-center gap-2 text-xs font-bold text-emerald-400">
-                      <Lock className="w-4 h-4" />
-                      <span>
-                        {requiresAdminBootstrap
-                          ? 'First-Run Admin Passcode Setup'
-                          : 'Restricted Staff & Admin Authentication'}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-400 leading-relaxed">
-                      {requiresAdminBootstrap
-                        ? 'No Admin passcode is configured yet. Create a strong master passcode (scrypt-hashed on the server) to lock and control the entire website.'
-                        : 'Enter your server-verified Admin passcode to manage all registered players, passwords, profiles, and platform controls.'}
-                    </p>
-                  </div>
-
-                  {adminFeedback && (
-                    <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-semibold">
-                      {adminFeedback}
-                    </div>
-                  )}
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      {requiresAdminBootstrap ? 'Create Master Admin Passcode:' : 'Admin Passcode:'}
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      value={adminPassword}
-                      onChange={(e) => setAdminPassword(e.target.value)}
-                      placeholder="Enter passcode (min 8 chars)"
-                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
-                    />
-                  </div>
-
-                  {requiresAdminBootstrap && (
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                        Confirm Master Admin Passcode:
-                      </label>
-                      <input
-                        type="password"
-                        required
-                        value={adminConfirmPassword}
-                        onChange={(e) => setAdminConfirmPassword(e.target.value)}
-                        placeholder="Re-enter passcode"
-                        className="w-full px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
-                      />
-                    </div>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={adminSubmitting}
-                    className="w-full iois-btn text-white bg-slate-900 dark:bg-emerald-600 hover:bg-emerald-600"
-                  >
-                    {adminSubmitting
-                      ? 'Verifying...'
-                      : requiresAdminBootstrap
-                      ? 'Initialize & Unlock Admin Panel'
-                      : 'Unlock Admin Control Panel'}
                   </button>
                 </form>
               )}

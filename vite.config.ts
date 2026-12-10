@@ -5,13 +5,38 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    base: './',
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
       },
+      dedupe: [
+        'react',
+        'react-dom',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+      ],
+    },
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'lucide-react',
+        'canvas-confetti',
+        'qrcode',
+        'firebase/app',
+        'firebase/auth',
+        'firebase/firestore',
+        'three',
+        '@vis.gl/react-google-maps',
+      ],
     },
     build: {
+      target: 'es2022',
       chunkSizeWarningLimit: 750,
       rolldownOptions: {
         output: {
@@ -20,6 +45,7 @@ export default defineConfig(() => {
             if (id.includes('firebase')) return 'vendor-firebase';
             if (id.includes('three')) return 'vendor-three';
             if (id.includes('recharts') || id.includes('d3-')) return 'vendor-charts';
+            if (id.includes('motion')) return 'vendor-motion';
             if (id.includes('@vis.gl') || id.includes('lucide-react')) return 'vendor-ui';
             return undefined;
           },

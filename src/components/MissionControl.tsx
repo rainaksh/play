@@ -15,28 +15,295 @@ import {
   Zap,
 } from 'lucide-react';
 import { UserProfile } from '../types';
-import {
-  getMetricValueForUser,
-  MISSION_TRACKS,
-  type MissionCategory,
-  type MissionClaimPayload,
-  type MissionMetricKey,
-  type MissionTierRank,
-  type MissionTierSpec,
-  type MissionTrackSpec,
-} from '../data/catalog';
 import { soundEngine } from '../utils/sound';
 
-export {
-  getMetricValueForUser,
-  MISSION_TRACKS,
-  type MissionCategory,
-  type MissionClaimPayload,
-  type MissionMetricKey,
-  type MissionTierRank,
-  type MissionTierSpec,
-  type MissionTrackSpec,
-};
+export type MissionCategory = 'arena' | 'voice' | 'prestige';
+export type MissionMetricKey =
+  | 'gamesWon'
+  | 'gamesPlayed'
+  | 'bestWinStreak'
+  | 'xp'
+  | 'charmPoints'
+  | 'activeness';
+export type MissionTierRank = 'Bronze' | 'Silver' | 'Gold';
+
+export interface MissionTierSpec {
+  id: string;
+  tierIndex: 1 | 2 | 3;
+  rank: MissionTierRank;
+  objective: string;
+  description: string;
+  target: number;
+  unitLabel: string;
+  metric?: MissionMetricKey;
+  coins: number;
+  xp: number;
+  charms: number;
+  exclusiveTitle?: string;
+  exclusiveFrameId?: string;
+  exclusiveRewardLabel?: string;
+}
+
+export interface MissionTrackSpec {
+  id: string;
+  category: MissionCategory;
+  title: string;
+  subtitle: string;
+  defaultMetric: MissionMetricKey;
+  actionType: 'arena';
+  actionTab?: 'tournaments' | 'connect4' | 'ludo' | 'tictactoe' | 'trivia' | 'reflex';
+  actionLabel: string;
+  tiers: MissionTierSpec[];
+}
+
+export interface MissionClaimPayload {
+  missionId: string;
+  trackId: string;
+  trackTitle: string;
+  tierTitle: string;
+  rank: MissionTierRank;
+  coins: number;
+  xp: number;
+  charms: number;
+  exclusiveTitle?: string;
+  exclusiveFrameId?: string;
+  exclusiveRewardLabel?: string;
+}
+
+export function getMetricValueForUser(
+  user: UserProfile,
+  metric: MissionMetricKey
+): number {
+  switch (metric) {
+    case 'gamesWon':
+      return user.gamesWon || 0;
+    case 'gamesPlayed':
+      return user.gamesPlayed || 0;
+    case 'bestWinStreak':
+      return Math.max(user.bestWinStreak || 0, user.winStreak || 0);
+    case 'xp':
+      return user.xp || 0;
+    case 'charmPoints':
+      return user.charmPoints || 0;
+    case 'activeness':
+      return user.activeness || 0;
+    default:
+      return 0;
+  }
+}
+
+export const MISSION_TRACKS: MissionTrackSpec[] = [
+  {
+    id: 'arena_champion',
+    category: 'arena',
+    title: 'Arena Champion',
+    subtitle: 'Win multiplayer Connect-4, Ludo, Tic-Tac-Toe & Trivia matches',
+    defaultMetric: 'gamesWon',
+    actionType: 'arena',
+    actionTab: 'connect4',
+    actionLabel: 'Play Connect-4 Arena',
+    tiers: [
+      {
+        id: 'arena_champion_t1',
+        tierIndex: 1,
+        rank: 'Bronze',
+        objective: 'Win 3 Arena Matches',
+        description: 'Claim 3 victories in any Arena multiplayer game mode.',
+        target: 3,
+        unitLabel: 'wins',
+        coins: 250,
+        xp: 180,
+        charms: 35,
+      },
+      {
+        id: 'arena_champion_t2',
+        tierIndex: 2,
+        rank: 'Silver',
+        objective: 'Win 10 Arena Matches',
+        description: 'Reach double-digit wins across Arena boards.',
+        target: 10,
+        unitLabel: 'wins',
+        coins: 650,
+        xp: 450,
+        charms: 90,
+        exclusiveTitle: 'Arena Strategist',
+        exclusiveRewardLabel: 'Title: Arena Strategist',
+      },
+      {
+        id: 'arena_champion_t3',
+        tierIndex: 3,
+        rank: 'Gold',
+        objective: 'Win 25 Arena Matches',
+        description: 'Establish elite dominance across the leaderboard.',
+        target: 25,
+        unitLabel: 'wins',
+        coins: 1500,
+        xp: 1100,
+        charms: 220,
+        exclusiveTitle: 'Grand Arena Tactician',
+        exclusiveFrameId: 'frame_solar',
+        exclusiveRewardLabel: 'Solar Gold Frame + Grand Tactician Title',
+      },
+    ],
+  },
+  {
+    id: 'streak_mastery',
+    category: 'arena',
+    title: 'Unstoppable Streak',
+    subtitle: 'Chain consecutive Arena wins without a loss',
+    defaultMetric: 'bestWinStreak',
+    actionType: 'arena',
+    actionTab: 'ludo',
+    actionLabel: 'Enter Ludo Rush',
+    tiers: [
+      {
+        id: 'streak_mastery_t1',
+        tierIndex: 1,
+        rank: 'Bronze',
+        objective: '2-Match Win Streak',
+        description: 'Win 2 matches back-to-back in the Gaming Arena.',
+        target: 2,
+        unitLabel: 'streak',
+        coins: 200,
+        xp: 150,
+        charms: 30,
+      },
+      {
+        id: 'streak_mastery_t2',
+        tierIndex: 2,
+        rank: 'Silver',
+        objective: '4-Match Win Streak',
+        description: 'Maintain momentum through 4 straight Arena victories.',
+        target: 4,
+        unitLabel: 'streak',
+        coins: 600,
+        xp: 420,
+        charms: 85,
+        exclusiveTitle: 'Streak Hunter',
+        exclusiveRewardLabel: 'Title: Streak Hunter',
+      },
+      {
+        id: 'streak_mastery_t3',
+        tierIndex: 3,
+        rank: 'Gold',
+        objective: '7-Match Win Streak',
+        description: 'Achieve a legendary 7-game unbeaten run.',
+        target: 7,
+        unitLabel: 'streak',
+        coins: 1400,
+        xp: 1000,
+        charms: 200,
+        exclusiveTitle: 'Unbroken Champion',
+        exclusiveRewardLabel: 'Title: Unbroken Champion',
+      },
+    ],
+  },
+  {
+    id: 'reflex_contender',
+    category: 'arena',
+    title: 'Arena Contender',
+    subtitle: 'Complete live scrims, Reflex Duels & Trivia rounds',
+    defaultMetric: 'gamesPlayed',
+    actionType: 'arena',
+    actionTab: 'reflex',
+    actionLabel: 'Launch Reflex Duel',
+    tiers: [
+      {
+        id: 'reflex_contender_t1',
+        tierIndex: 1,
+        rank: 'Bronze',
+        objective: 'Play 5 Matches',
+        description: 'Complete 5 Arena matches or custom tournaments.',
+        target: 5,
+        unitLabel: 'matches',
+        coins: 180,
+        xp: 140,
+        charms: 25,
+      },
+      {
+        id: 'reflex_contender_t2',
+        tierIndex: 2,
+        rank: 'Silver',
+        objective: 'Play 20 Matches',
+        description: 'Stay active across Tic-Tac-Toe, Reflex, and Scrims.',
+        target: 20,
+        unitLabel: 'matches',
+        coins: 550,
+        xp: 400,
+        charms: 75,
+        exclusiveTitle: 'Combat Contender',
+        exclusiveRewardLabel: 'Title: Combat Contender',
+      },
+      {
+        id: 'reflex_contender_t3',
+        tierIndex: 3,
+        rank: 'Gold',
+        objective: 'Play 50 Matches',
+        description: 'Earn veteran status with 50 completed battles.',
+        target: 50,
+        unitLabel: 'matches',
+        coins: 1200,
+        xp: 900,
+        charms: 180,
+        exclusiveTitle: 'Arena Veteran',
+        exclusiveRewardLabel: 'Title: Arena Veteran',
+      },
+    ],
+  },
+  {
+    id: 'xp_ascension',
+    category: 'prestige',
+    title: 'XP & Prestige Ascension',
+    subtitle: 'Climb seasonal experience ranks through gameplay',
+    defaultMetric: 'xp',
+    actionType: 'arena',
+    actionTab: 'trivia',
+    actionLabel: 'Play Live Trivia',
+    tiers: [
+      {
+        id: 'xp_ascension_t1',
+        tierIndex: 1,
+        rank: 'Bronze',
+        objective: 'Reach 500 Total XP',
+        description: 'Accumulate 500 XP across any Arena game.',
+        target: 500,
+        unitLabel: 'XP',
+        coins: 220,
+        xp: 160,
+        charms: 35,
+      },
+      {
+        id: 'xp_ascension_t2',
+        tierIndex: 2,
+        rank: 'Silver',
+        objective: 'Reach 2,000 Total XP',
+        description: 'Push past 2,000 XP to unlock Silver Prestige status.',
+        target: 2000,
+        unitLabel: 'XP',
+        coins: 650,
+        xp: 450,
+        charms: 95,
+        exclusiveTitle: 'Prestige Challenger',
+        exclusiveRewardLabel: 'Title: Prestige Challenger',
+      },
+      {
+        id: 'xp_ascension_t3',
+        tierIndex: 3,
+        rank: 'Gold',
+        objective: 'Reach 5,000 Total XP',
+        description: 'Enter the upper echelon of Arena Champions.',
+        target: 5000,
+        unitLabel: 'XP',
+        coins: 1600,
+        xp: 1200,
+        charms: 250,
+        exclusiveTitle: 'Apex Sovereign',
+        exclusiveFrameId: 'frame_crown',
+        exclusiveRewardLabel: 'Crown Frame + Apex Sovereign Title',
+      },
+    ],
+  },
+];
 
 export function countClaimableMissions(user: UserProfile): number {
   const claimedSet = new Set(user.claimedMissionIds || []);
@@ -78,16 +345,15 @@ interface MissionControlProps {
   onNavigateToArenaTab: (
     tab: 'tournaments' | 'connect4' | 'ludo' | 'tictactoe' | 'trivia' | 'reflex'
   ) => void;
-  onNavigateToVoice3D: () => void;
+  onNavigateToVoice3D?: () => void;
 }
 
-type MissionFilter = 'all' | 'arena' | 'voice' | 'claimable';
+type MissionFilter = 'all' | 'arena' | 'claimable';
 
 export const MissionControl: React.FC<MissionControlProps> = ({
   user,
   onClaimMission,
   onNavigateToArenaTab,
-  onNavigateToVoice3D,
 }) => {
   const [filter, setFilter] = useState<MissionFilter>('all');
   const [selectedTierByTrack, setSelectedTierByTrack] = useState<Record<string, string>>({});
@@ -158,12 +424,10 @@ export const MissionControl: React.FC<MissionControlProps> = ({
   }, [claimedSet, user]);
 
   const bestStreak = Math.max(user.bestWinStreak || 0, user.winStreak || 0);
-  const voiceSeconds = user.voiceRoomSeconds || 0;
 
   const filteredTracks = useMemo(() => {
     return MISSION_TRACKS.filter((track) => {
       if (filter === 'arena') return track.category === 'arena' || track.category === 'prestige';
-      if (filter === 'voice') return track.category === 'voice';
       if (filter === 'claimable') {
         return track.tiers.some((tier) => {
           if (claimedSet.has(tier.id)) return false;
@@ -310,8 +574,7 @@ export const MissionControl: React.FC<MissionControlProps> = ({
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
               {summary.claimedCount} of {summary.totalTiers} tiers claimed ·{' '}
-              {summary.claimableCount} ready to claim · Best streak {bestStreak} · 3D voice{' '}
-              {formatDurationClock(voiceSeconds)}
+              {summary.claimableCount} ready to claim · Best streak {bestStreak}
             </p>
           </div>
         </div>
@@ -338,7 +601,6 @@ export const MissionControl: React.FC<MissionControlProps> = ({
           {[
             { id: 'all', label: 'All Tracks' },
             { id: 'arena', label: 'Arena Combat' },
-            { id: 'voice', label: '3D Voice Stage' },
             {
               id: 'claimable',
               label:
@@ -378,7 +640,7 @@ export const MissionControl: React.FC<MissionControlProps> = ({
         <div className="py-10 text-center space-y-2 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
           <Trophy className="w-7 h-7 text-slate-400 mx-auto" />
           <p className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-            No claimable mission rewards waiting right now. Jump into an Arena match or 3D Voice Room to advance your tiers!
+            No claimable mission rewards waiting right now. Jump into an Arena match to advance your tiers!
           </p>
         </div>
       ) : (
@@ -600,11 +862,7 @@ export const MissionControl: React.FC<MissionControlProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        if (track.actionType === 'voice3d') {
-                          onNavigateToVoice3D();
-                        } else if (track.actionTab) {
-                          onNavigateToArenaTab(track.actionTab);
-                        }
+                        onNavigateToArenaTab(track.actionTab || 'tournaments');
                       }}
                       className="w-full py-2 px-3 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 active:scale-[0.98] text-white text-xs font-bold transition-all duration-150 flex items-center justify-center gap-1.5 whitespace-nowrap touch-btn"
                     >

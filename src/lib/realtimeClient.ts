@@ -3,12 +3,14 @@ import type {
   ArenaLeaderboardEntry,
   ArenaTriviaQuestion,
   ClientPreferencesState,
+  ContactInquiryMessage,
   CustomTournament,
   DirectChatMessage,
   FriendRecord,
   FriendRelationshipTag,
   GlobalChatMessage,
   GuildFamilyRecord,
+  HomeSliderPhoto,
   LiveRoomSeat,
   MomentPost,
   MultiplayerGameRoomState,
@@ -49,6 +51,60 @@ export interface RoomSnapshot {
 
 export type WsMessageHandler = (msg: { type: string; payload: unknown }) => void;
 
+const DEFAULT_GITHUB_LIVE_BACKEND_URL =
+  'https://ais-pre-jgsstesqltnihpbzijen45-933559967706.asia-southeast1.run.app';
+
+export function getApiBaseUrl(): string {
+  const envBase = (import.meta.env?.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+  if (typeof window !== 'undefined') {
+    try {
+      const apiOverride = new URLSearchParams(window.location.search).get('api')?.trim();
+      if (apiOverride) {
+        const parsed = new URL(apiOverride);
+        if (
+          parsed.protocol === 'https:' ||
+          (parsed.protocol === 'http:' &&
+            (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'))
+        ) {
+          return parsed.origin;
+        }
+      }
+    } catch {
+      // Ignore malformed api query parameter
+    }
+    if (envBase) {
+      return envBase;
+    }
+    if (window.location.hostname.endsWith('.github.io')) {
+      return DEFAULT_GITHUB_LIVE_BACKEND_URL;
+    }
+    return '';
+  }
+  return envBase;
+}
+
+export function isCrossOriginApi(): boolean {
+  const base = getApiBaseUrl();
+  if (!base || typeof window === 'undefined') return false;
+  return base.toLowerCase() !== window.location.origin.toLowerCase();
+}
+
+export function resolveApiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  const base = getApiBaseUrl();
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  return base ? `${base}${normalizedPath}` : normalizedPath;
+}
+
+export function resolveWsUrl(): string {
+  const base = getApiBaseUrl();
+  if (base) {
+    return `${base.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:')}/ws`;
+  }
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${window.location.host}/ws`;
+}
+
 class RealtimeHubClient {
   private ws: WebSocket | null = null;
   private listeners = new Set<WsMessageHandler>();
@@ -67,8 +123,7 @@ class RealtimeHubClient {
       return;
     }
 
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = `${protocol}//${window.location.host}/ws`;
+    const url = resolveWsUrl();
     try {
       const socket = new WebSocket(url);
       this.ws = socket;
@@ -165,8 +220,8 @@ class RealtimeHubClient {
 export const realtimeHub = new RealtimeHubClient();
 
 async function jsonRequest<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    credentials: 'same-origin',
+  const res = await fetch(resolveApiUrl(url), {
+    credentials: isCrossOriginApi() ? 'include' : 'same-origin',
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -244,6 +299,7 @@ export const LiveApi = {
     pubgBgmiId?: string;
     wePlayId?: string;
     referredByCode?: string;
+    payoutUpiId?: string;
   }): Promise<{
     user: ServerUserRecord;
     token: string;
@@ -267,6 +323,7 @@ export const LiveApi = {
         user: ServerUserRecord;
         token: string;
         expiresAt: number;
+        adminToken?: string | null;
         clientPrefs?: ClientPreferencesState;
       }
     | {
@@ -282,9 +339,9 @@ export const LiveApi = {
         };
       }
   > {
-    const res = await fetch('/api/auth/login', {
+    const res = await fetch(resolveApiUrl('/api/auth/login'), {
       method: 'POST',
-      credentials: 'same-origin',
+      credentials: isCrossOriginApi() ? 'include' : 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
@@ -305,6 +362,7 @@ export const LiveApi = {
       user: data.user as ServerUserRecord,
       token: String(data.token),
       expiresAt: Number(data.expiresAt),
+      adminToken: typeof data.adminToken === 'string' ? data.adminToken : null,
       clientPrefs: data.clientPrefs as ClientPreferencesState | undefined,
     };
   },
@@ -318,6 +376,7 @@ export const LiveApi = {
     user?: ServerUserRecord;
     token?: string;
     expiresAt?: number;
+    adminToken?: string | null;
     pendingRegistration?: PendingRegistrationState | null;
     clientPrefs?: ClientPreferencesState;
   }> {
@@ -384,6 +443,7 @@ export const LiveApi = {
       freeFireUid: string;
       pubgBgmiId: string;
       wePlayId: string;
+      payoutUpiId: string;
     }>
   ): Promise<{ user: ServerUserRecord }> {
     return jsonRequest('/api/auth/me/profile', {
@@ -396,7 +456,13 @@ export const LiveApi = {
   changeMyPassword(
     playerToken: string | null,
     payload: { currentPassword?: string; newPassword: string }
-  ): Promise<{ ok: boolean; user: ServerUserRecord; token?: string; expiresAt?: number }> {
+  ): Promise<{
+    ok: boolean;
+    user: ServerUserRecord;
+    token?: string;
+    expiresAt?: number;
+    adminToken?: string | null;
+  }> {
     return jsonRequest('/api/auth/me/password', {
       method: 'POST',
       headers: playerToken ? { Authorization: `Bearer ${playerToken}` } : undefined,
@@ -473,6 +539,7 @@ export const LiveApi = {
       freeFireUid: string;
       pubgBgmiId: string;
       wePlayId: string;
+      payoutUpiId: string;
     }>
   ): Promise<{ user: ServerUserRecord }> {
     return jsonRequest(`/api/users/${encodeURIComponent(uid)}/profile`, {
@@ -1042,6 +1109,8 @@ export const LiveApi = {
       username: string;
       email: string;
       password: string;
+      wePlayId?: string;
+      payoutUpiId?: string;
       tier?: 'Bronze' | 'Silver' | 'Gold' | 'Platinum';
       kycStatus?: 'unverified' | 'pending' | 'verified';
       role?: 'user' | 'admin';
@@ -1052,7 +1121,6 @@ export const LiveApi = {
       bio?: string;
       freeFireUid?: string;
       pubgBgmiId?: string;
-      wePlayId?: string;
     }
   ): Promise<{ user: ServerUserRecord }> {
     return jsonRequest('/api/admin/users', {
@@ -1075,6 +1143,7 @@ export const LiveApi = {
       freeFireUid: string;
       pubgBgmiId: string;
       wePlayId: string;
+      payoutUpiId: string;
       tier: 'Bronze' | 'Silver' | 'Gold' | 'Platinum';
       kycStatus: 'unverified' | 'pending' | 'verified';
       coinsBalance: number;
@@ -1248,6 +1317,64 @@ export const LiveApi = {
       method: 'POST',
       headers: { Authorization: `Bearer ${adminToken}` },
       body: JSON.stringify(payload),
+    });
+  },
+
+  getHomeSliderPhotos(): Promise<{ photos: HomeSliderPhoto[] }> {
+    return jsonRequest('/api/home-slider');
+  },
+
+  addHomeSliderPhoto(
+    adminToken: string,
+    payload: {
+      imageUrl: string;
+      title?: string;
+      linkUrl?: string;
+      naturalWidth?: number;
+      naturalHeight?: number;
+    }
+  ): Promise<{ ok: boolean; photo: HomeSliderPhoto; photos: HomeSliderPhoto[] }> {
+    return jsonRequest('/api/admin/home-slider', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteHomeSliderPhoto(
+    adminToken: string,
+    photoId: string
+  ): Promise<{ ok: boolean; photos: HomeSliderPhoto[] }> {
+    return jsonRequest(`/api/admin/home-slider/${encodeURIComponent(photoId)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+  },
+
+  submitContactMessage(payload: {
+    name: string;
+    email: string;
+    telegramOrPhone?: string;
+    subject: string;
+    message: string;
+  }): Promise<{
+    ok: boolean;
+    entry: ContactInquiryMessage;
+    telegramSent: boolean;
+    telegramConfigured: boolean;
+  }> {
+    return jsonRequest('/api/contact', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getAdminContactMessages(adminToken: string): Promise<{
+    messages: ContactInquiryMessage[];
+    telegramConfigured: boolean;
+  }> {
+    return jsonRequest('/api/admin/contact-messages', {
+      headers: { Authorization: `Bearer ${adminToken}` },
     });
   },
 };

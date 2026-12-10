@@ -94,4 +94,20 @@ export const DIRTY_DOZEN_TEST_CASES = [
     auth: { uid: 'attacker_uid', email_verified: true },
     expected: 'PERMISSION_DENIED',
   },
+  {
+    id: 13,
+    name: 'Non-admin self-upgrade of membershipTier to PREMIUM',
+    operation: 'update /users/attacker_uid',
+    auth: { uid: 'attacker_uid', email_verified: true },
+    payload: { membershipTier: 'PREMIUM' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 14,
+    name: 'Unauthorized write to public portal_config or slider_photos',
+    operation: 'create /portal_config/public',
+    auth: { uid: 'attacker_uid', email_verified: true },
+    payload: { superAdminName: 'Attacker' },
+    expected: 'PERMISSION_DENIED',
+  },
 ];

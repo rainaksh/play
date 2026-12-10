@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
+  BookOpen,
   Coins,
   Crown,
   Flame,
@@ -61,11 +62,10 @@ interface NavbarProps {
   onToggleDarkMode: () => void;
   onOpenWallpaperStudio?: () => void;
   hasLiveWallpaper?: boolean;
-  onOpenHistoryVault?: () => void;
+  onOpenSliderPopup?: () => void;
   onNavigateArenaSubTab?: (subTab: ArenaGameTab) => void;
   menuOpen?: boolean;
   onMenuOpenChange?: (open: boolean) => void;
-  onOpenUpiPayment?: (planId?: string) => void;
 }
 
 interface MenuTileItem {
@@ -97,11 +97,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   onToggleDarkMode,
   onOpenWallpaperStudio,
   hasLiveWallpaper = false,
-  onOpenHistoryVault,
+  onOpenSliderPopup,
   onNavigateArenaSubTab,
   menuOpen: controlledMenuOpen,
   onMenuOpenChange,
-  onOpenUpiPayment,
 }) => {
   const t = translations[language];
   const [internalMenuOpen, setInternalMenuOpen] = useState(false);
@@ -225,16 +224,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   const primaryHeaderLinks = [
     { id: 'home', label: shortNav.home, icon: Home },
     ...(siteConfig.arenaGamingEnabled ? [{ id: 'arena', label: shortNav.arena, icon: Gamepad2 }] : []),
-    ...(siteConfig.voice3dEnabled || siteConfig.arenaGamingEnabled
-      ? [{ id: 'voice3d', label: shortNav.voice3d, icon: Mic }]
+    ...(isPlayerLoggedIn && isAdminAuthorized
+      ? [{ id: 'admin', label: shortNav.admin, icon: ShieldCheck }]
       : []),
-    ...(siteConfig.socialEnabled ? [{ id: 'social', label: shortNav.social, icon: Users }] : []),
-    ...(siteConfig.shopEnabled ? [{ id: 'shop', label: shortNav.shop, icon: ShoppingBag }] : []),
-    ...(siteConfig.dailyWheelEnabled ? [{ id: 'daily', label: shortNav.daily, icon: Flame }] : []),
-    ...(siteConfig.squadEnabled ? [{ id: 'squad', label: shortNav.squad, icon: UserPlus }] : []),
-    ...(siteConfig.mapsEnabled ? [{ id: 'maps', label: shortNav.maps, icon: MapPin }] : []),
-    ...(siteConfig.workspaceEnabled ? [{ id: 'workspace', label: shortNav.workspace, icon: Globe }] : []),
-    ...(isAdminAuthorized ? [{ id: 'admin', label: shortNav.admin, icon: ShieldCheck }] : []),
   ];
 
   const closeAndRun = (fn: () => void) => {
@@ -247,7 +239,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     {
       id: 'home',
       label: t.navHome,
-      subtitle: 'ID Card & Progress',
+      subtitle: 'ID Card & 7-Photo Slider',
       icon: Home,
       btnClass: 'btn-3d btn-3d-slate bg-slate-900 hover:bg-slate-800 text-white',
       active: activeTab === 'home',
@@ -281,127 +273,23 @@ export const Navbar: React.FC<NavbarProps> = ({
           },
         ]
       : []),
-    ...(siteConfig.voice3dEnabled
+    ...(onOpenSliderPopup
       ? [
           {
-            id: 'voice3d',
-            label: t.navVoice3d,
-            subtitle: `Room ${user.fixedRoomId} · 3D Stage`,
-            icon: Mic,
+            id: 'home_slider',
+            label: '7-Photo Slider',
+            subtitle: 'Featured Highlights',
+            icon: ImageIcon,
             btnClass: 'btn-3d btn-3d-sky bg-sky-600 hover:bg-sky-500 text-white',
-            active: activeTab === 'voice3d',
-            onClick: () => closeAndRun(() => setActiveTab('voice3d')),
-          },
-        ]
-      : []),
-    ...(siteConfig.dailyWheelEnabled
-      ? [
-          {
-            id: 'daily',
-            label: t.navDaily,
-            subtitle: `Day ${user.streakDays} · Tasks & Wheel`,
-            icon: Flame,
-            btnClass: 'btn-3d btn-3d-rose bg-rose-600 hover:bg-rose-500 text-white',
-            active: activeTab === 'daily',
-            onClick: () => closeAndRun(() => setActiveTab('daily')),
+            onClick: () => closeAndRun(onOpenSliderPopup),
           },
         ]
       : []),
   ];
 
-  const socialAndToolsTiles: MenuTileItem[] = [
-    ...(siteConfig.socialEnabled
-      ? [
-          {
-            id: 'social',
-            label: t.navSocial,
-            subtitle: 'Friends, Chat & Guilds',
-            icon: Users,
-            btnClass: 'btn-3d btn-3d-indigo bg-indigo-600 hover:bg-indigo-500 text-white',
-            active: activeTab === 'social',
-            onClick: () => closeAndRun(() => setActiveTab('social')),
-          },
-        ]
-      : []),
-    ...(siteConfig.shopEnabled
-      ? [
-          {
-            id: 'shop',
-            label: 'Shop & Playlist',
-            subtitle: 'Rings, Coins & Music',
-            icon: ShoppingBag,
-            btnClass: 'btn-3d btn-3d-amber bg-amber-500 hover:bg-amber-400 text-slate-950',
-            active: activeTab === 'shop',
-            onClick: () => closeAndRun(() => setActiveTab('shop')),
-          },
-        ]
-      : []),
-    ...(siteConfig.squadEnabled
-      ? [
-          {
-            id: 'squad',
-            label: t.navSquad,
-            subtitle: 'Invites & @Handle',
-            icon: UserPlus,
-            btnClass: 'btn-3d btn-3d-teal bg-teal-600 hover:bg-teal-500 text-white',
-            active: activeTab === 'squad',
-            onClick: () => closeAndRun(() => setActiveTab('squad')),
-          },
-        ]
-      : []),
-    ...(siteConfig.mapsEnabled
-      ? [
-          {
-            id: 'maps',
-            label: 'Maps Explorer',
-            subtitle: 'Venues & Live Places',
-            icon: MapPin,
-            btnClass: 'btn-3d btn-3d-sky bg-sky-600 hover:bg-sky-500 text-white',
-            active: activeTab === 'maps',
-            onClick: () => closeAndRun(() => setActiveTab('maps')),
-          },
-        ]
-      : []),
-    ...(siteConfig.workspaceEnabled
-      ? [
-          {
-            id: 'workspace',
-            label: 'Google Workspace',
-            subtitle: 'Sheets, Drive & Forms',
-            icon: Globe,
-            btnClass: 'btn-3d btn-3d-emerald bg-emerald-700 hover:bg-emerald-600 text-white',
-            active: activeTab === 'workspace',
-            onClick: () => closeAndRun(() => setActiveTab('workspace')),
-          },
-        ]
-      : []),
-  ];
+  const socialAndToolsTiles: MenuTileItem[] = [];
 
   const accountAndStudioTiles: MenuTileItem[] = [
-    ...(onOpenUpiPayment
-      ? [
-          {
-            id: 'upi_qr_payments',
-            label: isPlayerLoggedIn ? 'VIP, Coins & Pass' : 'VIP, Coins & Join QR',
-            subtitle: 'Pay via 8877490845@spicepay',
-            icon: QrCode,
-            btnClass: 'btn-3d btn-3d-amber bg-amber-500 hover:bg-amber-400 text-slate-950',
-            onClick: () => closeAndRun(() => onOpenUpiPayment('membership_vip')),
-          },
-        ]
-      : []),
-    ...(onOpenHistoryVault
-      ? [
-          {
-            id: 'history_vault',
-            label: 'Cloud History Vault',
-            subtitle: 'Activity, Coins & Gifts',
-            icon: History,
-            btnClass: 'btn-3d btn-3d-emerald bg-emerald-600 hover:bg-emerald-500 text-white',
-            onClick: () => closeAndRun(onOpenHistoryVault),
-          },
-        ]
-      : []),
     ...(onOpenWallpaperStudio
       ? [
           {
@@ -415,17 +303,17 @@ export const Navbar: React.FC<NavbarProps> = ({
         ]
       : []),
     {
-      id: 'avatar_gifts',
-      label: 'Avatar & Gifts',
-      subtitle: 'Portrait, Frames & Combos',
+      id: 'avatar_frames',
+      label: 'Avatar & Frames',
+      subtitle: 'Virtual Studio & Upload',
       icon: Sparkles,
       btnClass: 'btn-3d btn-3d-rose bg-rose-600 hover:bg-rose-500 text-white',
       onClick: () => closeAndRun(onOpenProfileEditor),
     },
     {
       id: 'security_vault',
-      label: 'Security & IDs',
-      subtitle: 'PIN, Password & Profile',
+      label: 'Profile & IDs',
+      subtitle: 'Edit Profile, Verify ID & Password',
       icon: KeyRound,
       btnClass: 'btn-3d btn-3d-slate bg-slate-900 hover:bg-slate-800 text-white',
       onClick: () =>
@@ -433,22 +321,19 @@ export const Navbar: React.FC<NavbarProps> = ({
           onOpenAuth(isPlayerLoggedIn ? 'credentials' : 'login')
         ),
     },
-    {
-      id: 'admin_console',
-      label: isAdminAuthorized ? t.navAdmin : 'Staff Console',
-      subtitle: isAdminAuthorized
-        ? 'User Details Sheet & Config'
-        : 'Unlock Admin Access',
-      icon: ShieldCheck,
-      btnClass: isAdminAuthorized
-        ? 'btn-3d btn-3d-amber bg-amber-500 hover:bg-amber-400 text-slate-950'
-        : 'btn-3d btn-3d-indigo bg-indigo-600 hover:bg-indigo-500 text-white',
-      active: activeTab === 'admin',
-      onClick: () =>
-        closeAndRun(() =>
-          isAdminAuthorized ? setActiveTab('admin') : onOpenAuth('admin_access')
-        ),
-    },
+    ...(isPlayerLoggedIn && isAdminAuthorized
+      ? [
+          {
+            id: 'admin_console',
+            label: t.navAdmin,
+            subtitle: 'Slider, Gaming & Players',
+            icon: ShieldCheck,
+            btnClass: 'btn-3d btn-3d-amber bg-amber-500 hover:bg-amber-400 text-slate-950',
+            active: activeTab === 'admin',
+            onClick: () => closeAndRun(() => setActiveTab('admin')),
+          },
+        ]
+      : []),
   ];
 
   const isSkyHeader = hasLiveWallpaper;
@@ -492,7 +377,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
-                  setActiveTab(siteConfig.shopEnabled ? 'shop' : 'arena');
+                  setActiveTab('arena');
                 }}
                 title="Game Coins Balance"
                 className={`iois-btn !min-h-[34px] !px-2 sm:!px-2.5 !text-[11px] sm:!text-xs font-mono tabular-nums border ${
@@ -566,7 +451,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 className={`relative flex items-center justify-center w-8 h-8 rounded-xl overflow-hidden transition-all shrink-0 bg-slate-100 dark:bg-slate-800 ${getAvatarFrameClass(
                   user.avatarFrame
                 )}`}
-                title={`${user.name} (${user.shortUserId}) · Avatar & Gifts`}
+                title={`${user.name} (${user.shortUserId}) · Avatar & Frames`}
               >
                 {!avatarFailed && user.avatarUrl ? (
                   <img
@@ -581,25 +466,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {user.name.charAt(0)}
                   </span>
                 )}
-              </button>
-            )}
-
-            {/* Subtle Staff Access Icon when logged out */}
-            {!isPlayerLoggedIn && (
-              <button
-                type="button"
-                onClick={() => (isAdminAuthorized ? setActiveTab('admin') : onOpenAuth('admin_access'))}
-                title={isAdminAuthorized ? 'Open Staff Console' : 'Staff Console Login'}
-                aria-label="Staff Console"
-                className={`rounded-xl transition-colors h-[34px] w-[34px] flex items-center justify-center border shrink-0 ${
-                  isAdminAuthorized
-                    ? 'bg-emerald-600 text-white border-emerald-500'
-                    : isSkyHeader
-                    ? 'text-slate-200 bg-white/10 hover:bg-white/20 border-white/15'
-                    : 'text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border-slate-200 dark:border-slate-700'
-                }`}
-              >
-                <ShieldCheck className="w-4 h-4" />
               </button>
             )}
 
@@ -688,7 +554,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Universal Tactile 3D Menu Drawer (Logged-in members only) */}
       {isPlayerLoggedIn && isMenuOpen && (
-        <div className="border-t border-slate-200 dark:border-slate-800 bg-white/98 dark:bg-slate-900/98 backdrop-blur-xl shadow-2xl max-h-[82vh] overflow-y-auto animate-in slide-in-from-top-2 duration-150">
+        <div className="coin-flip-popup-card border-t border-slate-200 dark:border-slate-800 bg-white/98 dark:bg-slate-900/98 backdrop-blur-xl shadow-2xl max-h-[82vh] overflow-y-auto">
           <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 space-y-5">
             {/* Player Identity & Quick 3D System Strip */}
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
@@ -802,10 +668,10 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
             </div>
 
-            {/* Section 1: Play & Party 3D Menu Buttons */}
+            {/* Section 1: Play & Slider 3D Menu Buttons */}
             <div className="space-y-2.5">
               <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Gaming &amp; 3D Stage
+                Gaming &amp; 7-Photo Slider
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
                 {gamingMenuTiles.map((item) => {
@@ -864,10 +730,10 @@ export const Navbar: React.FC<NavbarProps> = ({
               </div>
             )}
 
-            {/* Section 3: Account, Vault & Studio 3D Menu Buttons */}
+            {/* Section 3: Account & Studio 3D Menu Buttons */}
             <div className="space-y-2.5 pb-1">
               <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Account, Cloud Vault &amp; Studio
+                Profile, Themes &amp; Account
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
                 {accountAndStudioTiles.map((item) => {

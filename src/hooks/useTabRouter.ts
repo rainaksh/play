@@ -4,13 +4,6 @@ import type { ArenaGameTab } from '../components/GamingArena';
 export const APP_ROUTE_TABS = new Set([
   'home',
   'arena',
-  'voice3d',
-  'social',
-  'shop',
-  'daily',
-  'squad',
-  'maps',
-  'workspace',
   'admin',
 ]);
 

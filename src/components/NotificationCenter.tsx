@@ -91,7 +91,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-end bg-slate-950/65 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl h-dvh max-w-md w-full border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-x-hidden animate-in slide-in-from-right duration-200">
+      <div className="coin-flip-popup-card bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl h-dvh max-w-md w-full border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-x-hidden">
         {/* Header */}
         <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
