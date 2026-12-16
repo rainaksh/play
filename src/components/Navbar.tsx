@@ -63,6 +63,7 @@ interface NavbarProps {
   onOpenWallpaperStudio?: () => void;
   hasLiveWallpaper?: boolean;
   onOpenSliderPopup?: () => void;
+  onOpenGoldShop?: () => void;
   onNavigateArenaSubTab?: (subTab: ArenaGameTab) => void;
   menuOpen?: boolean;
   onMenuOpenChange?: (open: boolean) => void;
@@ -98,6 +99,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenWallpaperStudio,
   hasLiveWallpaper = false,
   onOpenSliderPopup,
+  onOpenGoldShop,
   onNavigateArenaSubTab,
   menuOpen: controlledMenuOpen,
   onMenuOpenChange,
@@ -377,9 +379,13 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
-                  setActiveTab('arena');
+                  if (onOpenGoldShop) {
+                    onOpenGoldShop();
+                  } else {
+                    setActiveTab('arena');
+                  }
                 }}
-                title="Game Coins Balance"
+                title="Open Gold Shop & Balance"
                 className={`iois-btn !min-h-[34px] !px-2 sm:!px-2.5 !text-[11px] sm:!text-xs font-mono tabular-nums border ${
                   isSkyHeader
                     ? 'text-amber-200 bg-white/10 hover:bg-white/20 border-white/15'

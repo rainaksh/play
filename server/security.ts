@@ -40,7 +40,7 @@ export function applySecurityHeaders(
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader(
     'Permissions-Policy',
-    'camera=(), microphone=(self), geolocation=(self)'
+    'camera=(), microphone=(self), geolocation=(self), display-capture=(self)'
   );
   res.removeHeader('X-Powered-By');
   return next();

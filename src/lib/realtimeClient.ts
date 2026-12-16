@@ -11,6 +11,8 @@ import type {
   GlobalChatMessage,
   GuildFamilyRecord,
   HomeSliderPhoto,
+  KbcQuizMode,
+  KbcQuizResponse,
   LiveRoomSeat,
   MomentPost,
   MultiplayerGameRoomState,
@@ -176,6 +178,10 @@ class RealtimeHubClient {
     });
   }
 
+  getToken(): string | null {
+    return this.activeToken;
+  }
+
   clearIdentity() {
     if (this.activeUserId) {
       this.send('user:offline', { userId: this.activeUserId });
@@ -220,13 +226,19 @@ class RealtimeHubClient {
 export const realtimeHub = new RealtimeHubClient();
 
 async function jsonRequest<T>(url: string, options?: RequestInit): Promise<T> {
+  const customHeaders = (options?.headers || {}) as Record<string, string>;
+  const activePlayerTok = realtimeHub.getToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...customHeaders,
+  };
+  if (!headers.Authorization && !headers.authorization && activePlayerTok) {
+    headers.Authorization = `Bearer ${activePlayerTok}`;
+  }
   const res = await fetch(resolveApiUrl(url), {
     credentials: isCrossOriginApi() ? 'include' : 'same-origin',
     ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(options?.headers || {}),
-    },
+    headers,
   });
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) {
@@ -444,6 +456,10 @@ export const LiveApi = {
       pubgBgmiId: string;
       wePlayId: string;
       payoutUpiId: string;
+      gender: string;
+      birthday: string;
+      equippedTitle: string;
+      equippedBadge: string;
     }>
   ): Promise<{ user: ServerUserRecord }> {
     return jsonRequest('/api/auth/me/profile', {
@@ -540,6 +556,10 @@ export const LiveApi = {
       pubgBgmiId: string;
       wePlayId: string;
       payoutUpiId: string;
+      gender: string;
+      birthday: string;
+      equippedTitle: string;
+      equippedBadge: string;
     }>
   ): Promise<{ user: ServerUserRecord }> {
     return jsonRequest(`/api/users/${encodeURIComponent(uid)}/profile`, {
@@ -759,6 +779,10 @@ export const LiveApi = {
     questions: ArenaTriviaQuestion[];
   }> {
     return jsonRequest('/api/games/trivia');
+  },
+
+  getKbcQuiz(mode: KbcQuizMode = 'mixed'): Promise<KbcQuizResponse> {
+    return jsonRequest(`/api/games/kbc-quiz?mode=${encodeURIComponent(mode)}`);
   },
 
   getSketchPrompt(excludeWords: string[] = []): Promise<{
@@ -1314,6 +1338,31 @@ export const LiveApi = {
     }
   ): Promise<{ order: UpiPaymentOrder; user: ServerUserRecord }> {
     return jsonRequest(`/api/admin/payments/${encodeURIComponent(orderId)}/verify`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  adminTransferCoins(
+    adminToken: string,
+    payload: {
+      targetIdentifier: string;
+      amountCoins: number;
+      action?: 'credit' | 'deduct';
+      inrReceived?: number;
+      note?: string;
+      grantFirstRechargeBonus?: boolean;
+    }
+  ): Promise<{
+    ok: boolean;
+    user: ServerUserRecord;
+    creditedCoins: number;
+    bonusCoins: number;
+    action: 'credit' | 'deduct';
+    transferId: string;
+  }> {
+    return jsonRequest('/api/admin/coins/transfer', {
       method: 'POST',
       headers: { Authorization: `Bearer ${adminToken}` },
       body: JSON.stringify(payload),

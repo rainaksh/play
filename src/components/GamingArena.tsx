@@ -3,6 +3,7 @@ import confetti from 'canvas-confetti';
 import {
   Bot,
   Clock,
+  Coins,
   Copy,
   Crosshair,
   Dice5,
@@ -45,20 +46,27 @@ import {
   MissionControl,
   countClaimableMissions,
 } from './MissionControl';
+import { KbcIoisChampionGame } from './KbcIoisChampionGame';
+import { Crown } from 'lucide-react';
 
 export type ArenaGameTab =
+  | 'kbc'
   | 'tournaments'
   | 'missions'
   | 'connect4'
   | 'ludo'
   | 'tictactoe'
   | 'trivia'
-  | 'reflex';
+  | 'reflex'
+  | 'highlow'
+  | 'luckywheel';
 
 interface GamingArenaProps {
   user: UserProfile;
+  coinsBalance?: number;
   musicBpm?: number;
   requestedTab?: ArenaGameTab | null;
+  onOpenGoldShop?: () => void;
   onAwardProgress: (params: {
     coins: number;
     xp: number;
@@ -92,8 +100,10 @@ function formatCountdown(ms: number): string {
 
 export const GamingArena: React.FC<GamingArenaProps> = ({
   user,
+  coinsBalance = 0,
   musicBpm = 110,
   requestedTab,
+  onOpenGoldShop,
   onAwardProgress,
   onClaimMission,
 }) => {
@@ -166,6 +176,28 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
   const [rhythmScore, setRhythmScore] = useState(0);
   const lastBeatRef = useRef<number>(performance.now());
 
+  // Oh My Card (High-Low Streak Duel) state
+  const CARD_SUITS = ['♠', '♥', '♦', '♣'] as const;
+  const [hlCard, setHlCard] = useState<{ rank: number; suit: string }>(() => ({
+    rank: cryptoRandomInt(2, 14),
+    suit: ['♠', '♥', '♦', '♣'][cryptoRandomInt(0, 4)],
+  }));
+  const [hlStreak, setHlStreak] = useState(0);
+  const [hlBankedCoins, setHlBankedCoins] = useState(0);
+  const [hlStake, setHlStake] = useState<number>(20);
+  const [hlFeedback, setHlFeedback] = useState<string>(
+    'Predict whether the next card will be Higher or Lower!'
+  );
+
+  // Jackpot Spin & Dice Roll state
+  const [dicePair, setDicePair] = useState<[number, number]>([6, 6]);
+  const [diceRolling, setDiceRolling] = useState(false);
+  const [diceStake, setDiceStake] = useState<number>(25);
+  const [diceResultMsg, setDiceResultMsg] = useState<string>(
+    'Pick High (8–12), Lucky 7, or Low (2–6) and roll!'
+  );
+  const [dicePick, setDicePick] = useState<'low' | 'seven' | 'high'>('high');
+
   // WebSocket subscription for live rooms & leaderboard
   useEffect(() => {
     const unsub = realtimeHub.subscribe((msg) => {
@@ -207,6 +239,7 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
           if (mySlot !== -1 && !awardedRoomsRef.current.has(rewardKey)) {
             awardedRoomsRef.current.add(rewardKey);
             const isWin = room.winnerSlot === mySlot;
+            const isDraw = room.winnerSlot === -1;
             if (isWin) {
               soundEngine.playCashSound();
               try {
@@ -217,10 +250,25 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
             }
             const rewardSet =
               room.gameType === 'tictactoe'
-                ? { coins: isWin ? 40 : 12, xp: isWin ? 55 : 20, charms: isWin ? 14 : 4, label: 'Tic-Tac-Toe Live' }
+                ? {
+                    coins: isWin ? 40 : isDraw ? 0 : -15,
+                    xp: isWin ? 55 : 20,
+                    charms: isWin ? 14 : 4,
+                    label: 'Tic-Tac-Toe Live',
+                  }
                 : room.gameType === 'connect4'
-                ? { coins: isWin ? 80 : 20, xp: isWin ? 120 : 35, charms: isWin ? 25 : 8, label: 'Connect-4 Duel' }
-                : { coins: isWin ? 80 : 20, xp: isWin ? 120 : 35, charms: isWin ? 25 : 8, label: 'Ludo Sprint Party' };
+                ? {
+                    coins: isWin ? 80 : isDraw ? 0 : -25,
+                    xp: isWin ? 120 : 35,
+                    charms: isWin ? 25 : 8,
+                    label: 'Connect-4 Duel',
+                  }
+                : {
+                    coins: isWin ? 80 : isDraw ? 0 : -25,
+                    xp: isWin ? 120 : 35,
+                    charms: isWin ? 25 : 8,
+                    label: 'Ludo Sprint Party',
+                  };
             onAwardProgress({
               coins: rewardSet.coins,
               xp: rewardSet.xp,
@@ -458,7 +506,7 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
     } else {
       setTriviaStreak(0);
       onAwardProgress({
-        coins: 5,
+        coins: -15,
         xp: 10,
         charms: 2,
         won: false,
@@ -485,20 +533,28 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
       if (reflexTimerRef.current) clearTimeout(reflexTimerRef.current);
       setReflexPhase('idle');
       setReflexMs(-1);
+      onAwardProgress({
+        coins: -10,
+        xp: 5,
+        charms: 0,
+        won: false,
+        matchPlayed: true,
+        gameMode: 'Reflex Duel (False Start)',
+      });
       return;
     }
     if (reflexPhase === 'ready') {
       const elapsed = Math.round(performance.now() - reflexStartRef.current);
       setReflexMs(elapsed);
       setReflexPhase('done');
-      const bonusCoins = elapsed < 260 ? 35 : elapsed < 400 ? 20 : 10;
+      const bonusCoins = elapsed < 260 ? 35 : elapsed < 400 ? 20 : elapsed < 520 ? 10 : -10;
       const bonusXp = elapsed < 260 ? 55 : 30;
       const pts = Math.max(10, Math.round(500 - elapsed));
       onAwardProgress({
         coins: bonusCoins,
         xp: bonusXp,
         charms: elapsed < 260 ? 10 : 4,
-        won: elapsed < 320,
+        won: elapsed < 360,
         matchPlayed: true,
         gameMode: `Reflex Duel (${elapsed}ms)`,
       });
@@ -511,7 +567,11 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
         reactionMs: elapsed,
         gameMode: 'Reflex Duel',
       });
-      soundEngine.playCashSound();
+      if (bonusCoins > 0) {
+        soundEngine.playCashSound();
+      } else {
+        soundEngine.playClick();
+      }
     }
   };
 
@@ -637,6 +697,123 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
     setTimeout(() => setCopiedKey(null), 1800);
   };
 
+  const formatCardRank = (rank: number): string => {
+    if (rank === 14) return 'A';
+    if (rank === 13) return 'K';
+    if (rank === 12) return 'Q';
+    if (rank === 11) return 'J';
+    return String(rank);
+  };
+
+  const handleHighLowGuess = (guess: 'higher' | 'lower') => {
+    if (hlStake > 0 && hlBankedCoins === 0 && coinsBalance < hlStake) {
+      setHlFeedback(`Insufficient balance (${coinsBalance} Gold). Tap + Buy Gold or pick 0 stake!`);
+      return;
+    }
+    const nextRank = cryptoRandomInt(2, 15);
+    const nextSuit = CARD_SUITS[cryptoRandomInt(0, 4)];
+    const won =
+      (guess === 'higher' && nextRank >= hlCard.rank) ||
+      (guess === 'lower' && nextRank <= hlCard.rank);
+    setHlCard({ rank: nextRank, suit: nextSuit });
+
+    if (won) {
+      const nextStreak = hlStreak + 1;
+      const baseStep = Math.max(20, hlStake);
+      const stepBonus = Math.min(250, nextStreak * baseStep);
+      setHlStreak(nextStreak);
+      setHlBankedCoins((prev) => prev + stepBonus);
+      soundEngine.playChime();
+      setHlFeedback(
+        `Nice call! ${formatCardRank(nextRank)}${nextSuit} — Streak ${nextStreak}x (+${stepBonus} pot Gold)`
+      );
+    } else {
+      soundEngine.playClick();
+      setHlStreak(0);
+      setHlBankedCoins(0);
+      if (hlStake > 0) {
+        onAwardProgress({
+          coins: -hlStake,
+          xp: 5,
+          charms: 0,
+          won: false,
+          matchPlayed: true,
+          gameMode: 'Oh My Card Bust',
+        });
+      }
+      setHlFeedback(
+        `Bust! Drew ${formatCardRank(nextRank)}${nextSuit}${hlStake > 0 ? ` (-${hlStake} Gold deducted)` : ''}. Try again!`
+      );
+    }
+  };
+
+  const handleCashOutHighLow = () => {
+    if (hlBankedCoins <= 0) return;
+    const payout = hlBankedCoins;
+    const streakWon = hlStreak;
+    setHlStreak(0);
+    setHlBankedCoins(0);
+    soundEngine.playCashSound();
+    try {
+      confetti({ particleCount: 55, spread: 70, origin: { y: 0.65 } });
+    } catch {
+      // silent
+    }
+    onAwardProgress({
+      coins: payout,
+      xp: Math.max(25, streakWon * 20),
+      charms: Math.max(5, streakWon * 6),
+      won: true,
+      matchPlayed: true,
+      gameMode: 'Oh My Card Duel',
+    });
+    setHlFeedback(`Cashed out +${payout} Gold Coins to your wallet!`);
+  };
+
+  const handleRollJackpotDice = () => {
+    if (diceRolling) return;
+    if (diceStake > 0 && coinsBalance < diceStake) {
+      setDiceResultMsg(`Need ${diceStake} Gold Coins to roll! Tap + Buy Gold above.`);
+      return;
+    }
+    setDiceRolling(true);
+    soundEngine.playDiceRoll();
+    window.setTimeout(() => {
+      const d1 = cryptoRandomInt(1, 7);
+      const d2 = cryptoRandomInt(1, 7);
+      const sum = d1 + d2;
+      setDicePair([d1, d2]);
+      setDiceRolling(false);
+      const matched =
+        (dicePick === 'low' && sum <= 6) ||
+        (dicePick === 'seven' && sum === 7) ||
+        (dicePick === 'high' && sum >= 8);
+      if (matched) {
+        const reward = dicePick === 'seven' ? diceStake * 3 : diceStake;
+        soundEngine.playCashSound();
+        onAwardProgress({
+          coins: reward,
+          xp: Math.max(25, reward),
+          charms: 10,
+          won: true,
+          matchPlayed: true,
+          gameMode: 'Jackpot Dice Win',
+        });
+        setDiceResultMsg(`Rolled ${d1} + ${d2} = ${sum}! Jackpot +${reward} Gold Coins!`);
+      } else {
+        onAwardProgress({
+          coins: -diceStake,
+          xp: 10,
+          charms: 0,
+          won: false,
+          matchPlayed: true,
+          gameMode: 'Jackpot Dice Loss',
+        });
+        setDiceResultMsg(`Rolled ${d1} + ${d2} = ${sum}. Missed! (-${diceStake} Gold Coins)`);
+      }
+    }, 450);
+  };
+
   const filteredTournaments = tournaments.filter((t) =>
     gameFilter === 'all' ? true : t.game === gameFilter
   );
@@ -675,9 +852,18 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
               <span className="text-[11px] font-mono font-bold text-emerald-300 whitespace-nowrap">
                 {onlineUsers} Online
               </span>
+              <button
+                type="button"
+                onClick={() => onOpenGoldShop?.()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/40 text-amber-200 text-xs font-mono font-extrabold"
+              >
+                <Coins className="w-3.5 h-3.5 text-amber-300" />
+                <span>{coinsBalance.toLocaleString()} Gold</span>
+                {onOpenGoldShop && <Plus className="w-3 h-3" />}
+              </button>
             </div>
             <p className="text-[11px] sm:text-xs text-slate-300 truncate mt-0.5 tabular-nums">
-              ID {user.shortUserId} · Room {user.fixedRoomId} · Gaming {user.fixedGamingId} · Custom Scrims &amp; Real-Time Rooms
+              ID {user.shortUserId} · Room {user.fixedRoomId} · Gaming {user.fixedGamingId} · Real Win &amp; Loss Gold Stakes
             </p>
           </div>
         </div>
@@ -686,6 +872,7 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
           {(() => {
             const claimableMissions = countClaimableMissions(user);
             return [
+              { id: 'kbc', label: 'IOIS Champion', icon: Crown },
               { id: 'tournaments', label: 'Custom Rooms', icon: Crosshair },
               {
                 id: 'missions',
@@ -700,6 +887,8 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
               { id: 'tictactoe', label: 'Tic-Tac-Toe', icon: Swords },
               { id: 'trivia', label: 'Trivia', icon: Zap },
               { id: 'reflex', label: 'Reflex', icon: Timer },
+              { id: 'highlow', label: 'Oh My Card', icon: Star },
+              { id: 'luckywheel', label: 'Jackpot Dice', icon: Sparkles },
             ];
           })().map((tab) => {
             const Icon = tab.icon;
@@ -731,8 +920,18 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
 
       {/* Main Arena + Leaderboard Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left 2 Columns: Active Game Board */}
-        <div className="lg:col-span-2 space-y-5">
+        {/* Left Columns: Active Game Board (Full 3 cols for KBC Broadcast Stage) */}
+        <div className={arenaTab === 'kbc' ? 'lg:col-span-3 space-y-5' : 'lg:col-span-2 space-y-5'}>
+          {/* KAUN BANEGA IOIS CHAMPION (KBC LIVE GK + MATH STAGE) */}
+          {arenaTab === 'kbc' && (
+            <KbcIoisChampionGame
+              user={user}
+              coinsBalance={coinsBalance}
+              onOpenGoldShop={onOpenGoldShop}
+              onAwardProgress={onAwardProgress}
+            />
+          )}
+
           {/* MISSION CONTROL TIERED CHALLENGES */}
           {arenaTab === 'missions' && (
             <MissionControl
@@ -1812,6 +2011,208 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* TAB 5: OH MY CARD (HIGH-LOW STREAK DUEL) */}
+          {arenaTab === 'highlow' && (
+            <div className="iois-card p-5 sm:p-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
+                    Oh My Card · High-Low Streak Duel
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Win builds your Gold pot — busting deducts your selected stake from real balance.
+                  </p>
+                </div>
+                <div className="text-xs font-mono font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                  Streak {hlStreak}x · Pot {hlBankedCoins} Gold
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-bold text-slate-500">Stake:</span>
+                  {[0, 15, 20, 50].map((amt) => (
+                    <button
+                      key={amt}
+                      type="button"
+                      disabled={hlBankedCoins > 0}
+                      onClick={() => setHlStake(amt)}
+                      className={`px-2.5 py-1 rounded-lg font-bold border ${
+                        hlStake === amt
+                          ? 'bg-emerald-600 text-white border-emerald-500'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                      } disabled:opacity-50`}
+                    >
+                      {amt === 0 ? 'Free' : `${amt} Gold`}
+                    </button>
+                  ))}
+                </div>
+                {onOpenGoldShop && coinsBalance < hlStake && (
+                  <button
+                    type="button"
+                    onClick={onOpenGoldShop}
+                    className="px-2.5 py-1 rounded-lg bg-[#FF5E3A] text-white font-bold"
+                  >
+                    + Recharge Gold
+                  </button>
+                )}
+              </div>
+
+              <div className="py-6 px-4 rounded-2xl bg-gradient-to-br from-emerald-900 via-teal-900 to-slate-900 text-white flex flex-col items-center justify-center gap-4 border border-emerald-500/40">
+                <div className="w-28 h-40 rounded-2xl bg-white text-slate-950 shadow-2xl border-2 border-amber-300 flex flex-col justify-between p-3 select-none">
+                  <div
+                    className={`text-lg font-black leading-none ${
+                      hlCard.suit === '♥' || hlCard.suit === '♦'
+                        ? 'text-rose-600'
+                        : 'text-slate-900'
+                    }`}
+                  >
+                    {formatCardRank(hlCard.rank)}
+                    <span className="block text-sm">{hlCard.suit}</span>
+                  </div>
+                  <div
+                    className={`text-4xl font-black text-center ${
+                      hlCard.suit === '♥' || hlCard.suit === '♦'
+                        ? 'text-rose-600'
+                        : 'text-slate-900'
+                    }`}
+                  >
+                    {hlCard.suit}
+                  </div>
+                  <div
+                    className={`text-lg font-black leading-none self-end rotate-180 ${
+                      hlCard.suit === '♥' || hlCard.suit === '♦'
+                        ? 'text-rose-600'
+                        : 'text-slate-900'
+                    }`}
+                  >
+                    {formatCardRank(hlCard.rank)}
+                    <span className="block text-sm">{hlCard.suit}</span>
+                  </div>
+                </div>
+
+                <p className="text-xs sm:text-sm font-semibold text-emerald-100 text-center">
+                  {hlFeedback}
+                </p>
+
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => handleHighLowGuess('lower')}
+                    className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm cursor-pointer"
+                  >
+                    Lower or Equal ↓
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleHighLowGuess('higher')}
+                    className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs sm:text-sm cursor-pointer"
+                  >
+                    Higher or Equal ↑
+                  </button>
+                  {hlBankedCoins > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleCashOutHighLow}
+                      className="px-5 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-950 font-black text-xs sm:text-sm cursor-pointer"
+                    >
+                      Cash Out +{hlBankedCoins} Gold
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 6: JACKPOT SPIN & DICE */}
+          {arenaTab === 'luckywheel' && (
+            <div className="iois-card p-5 sm:p-6 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
+                    Jackpot Dice &amp; Lucky 7 Arena
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Real Gold roll: win adds prize Coins, miss deducts your roll stake.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  {[15, 25, 50, 100].map((amt) => (
+                    <button
+                      key={amt}
+                      type="button"
+                      disabled={diceRolling}
+                      onClick={() => setDiceStake(amt)}
+                      className={`px-2.5 py-1 rounded-lg font-bold border ${
+                        diceStake === amt
+                          ? 'bg-amber-400 text-slate-950 border-amber-300'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {amt} Gold
+                    </button>
+                  ))}
+                  {onOpenGoldShop && coinsBalance < diceStake && (
+                    <button
+                      type="button"
+                      onClick={onOpenGoldShop}
+                      className="px-2.5 py-1 rounded-lg bg-[#FF5E3A] text-white font-bold"
+                    >
+                      + Buy Gold
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="p-6 rounded-2xl bg-gradient-to-br from-rose-950 via-slate-900 to-indigo-950 text-white space-y-5 text-center border border-rose-500/30">
+                <div className="flex items-center justify-center gap-4">
+                  {dicePair.map((val, i) => (
+                    <div
+                      key={i}
+                      className={`w-20 h-20 rounded-2xl bg-white text-slate-950 font-black text-3xl flex items-center justify-center shadow-xl border-2 border-amber-300 tabular-nums ${
+                        diceRolling ? 'animate-bounce' : ''
+                      }`}
+                    >
+                      {val}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                  {[
+                    { id: 'low' as const, label: `Low (2–6) · +${diceStake} Gold` },
+                    { id: 'seven' as const, label: `Lucky 7 · +${diceStake * 3} Gold` },
+                    { id: 'high' as const, label: `High (8–12) · +${diceStake} Gold` },
+                  ].map((zone) => (
+                    <button
+                      key={zone.id}
+                      type="button"
+                      onClick={() => setDicePick(zone.id)}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                        dicePick === zone.id
+                          ? 'bg-amber-400 border-amber-200 text-slate-950'
+                          : 'bg-white/10 border-white/20 text-white hover:bg-white/20'
+                      }`}
+                    >
+                      {zone.label}
+                    </button>
+                  ))}
+                </div>
+
+                <p className="text-xs sm:text-sm font-semibold text-amber-100">{diceResultMsg}</p>
+
+                <button
+                  type="button"
+                  disabled={diceRolling}
+                  onClick={handleRollJackpotDice}
+                  className="px-7 py-3 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-black text-sm shadow-lg disabled:opacity-60 cursor-pointer"
+                >
+                  {diceRolling ? 'Rolling...' : `Roll (${diceStake} Gold Stake)`}
+                </button>
+              </div>
             </div>
           )}
         </div>

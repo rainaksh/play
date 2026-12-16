@@ -406,6 +406,154 @@ class SoundEngine {
       // silent
     }
   }
+
+  // Kaun Banega RGS Champion Broadcast Sound Suite
+  playKbcIntroFanfare(): void {
+    if (!this.enabled) return;
+    try {
+      const ctx = this.getContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const notes = [220, 261.63, 329.63, 440, 523.25, 659.25];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = idx < 3 ? 'sawtooth' : 'triangle';
+        const t = now + idx * 0.11;
+        const dur = idx === notes.length - 1 ? 0.75 : 0.25;
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(idx === notes.length - 1 ? 0.09 : 0.055, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + dur + 0.02);
+      });
+    } catch {
+      // silent
+    }
+  }
+
+  playKbcTick(urgent = false): void {
+    if (!this.enabled) return;
+    try {
+      const ctx = this.getContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(urgent ? 980 : 720, now);
+      osc.frequency.exponentialRampToValueAtTime(urgent ? 520 : 380, now + 0.045);
+      gain.gain.setValueAtTime(urgent ? 0.075 : 0.04, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.06);
+    } catch {
+      // silent
+    }
+  }
+
+  playKbcLockSuspense(): void {
+    if (!this.enabled) return;
+    try {
+      const ctx = this.getContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      [0, 0.28, 0.56].forEach((offset, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(92 + idx * 14, now + offset);
+        osc.frequency.exponentialRampToValueAtTime(60, now + offset + 0.22);
+        gain.gain.setValueAtTime(0.14, now + offset);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.24);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.25);
+      });
+    } catch {
+      // silent
+    }
+  }
+
+  playKbcCorrect(): void {
+    if (!this.enabled) return;
+    try {
+      const ctx = this.getContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const seq = [440, 554.37, 659.25, 880, 1108.73];
+      seq.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = idx === seq.length - 1 ? 'sine' : 'triangle';
+        const t = now + idx * 0.07;
+        const dur = idx === seq.length - 1 ? 0.7 : 0.22;
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(idx === seq.length - 1 ? 0.13 : 0.09, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + dur + 0.02);
+      });
+    } catch {
+      // silent
+    }
+  }
+
+  playKbcWrong(): void {
+    if (!this.enabled) return;
+    try {
+      const ctx = this.getContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      [260, 195, 130].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        const t = now + idx * 0.14;
+        osc.frequency.setValueAtTime(freq, t);
+        osc.frequency.linearRampToValueAtTime(freq * 0.85, t + 0.22);
+        gain.gain.setValueAtTime(0.075, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.26);
+      });
+    } catch {
+      // silent
+    }
+  }
+
+  playKbcLifeline(): void {
+    if (!this.enabled) return;
+    try {
+      const ctx = this.getContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        const t = now + idx * 0.045;
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.08, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.27);
+      });
+    } catch {
+      // silent
+    }
+  }
 }
 
 export const soundEngine = new SoundEngine();

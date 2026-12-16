@@ -5,6 +5,8 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Coins,
+  CreditCard,
   Download,
   Edit3,
   ExternalLink,
@@ -15,6 +17,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Send,
   Settings,
   ShieldCheck,
   Trash2,
@@ -22,15 +25,17 @@ import {
   UserPlus,
   Users,
   X,
+  XCircle,
 } from 'lucide-react';
 import {
   ServerUserRecord,
   SiteConfig,
   SupportedLanguage,
+  UpiPaymentOrder,
   UserActivityLog,
 } from '../types';
 import { computePlayerLevel, computePlayerTier } from '../services/storage';
-import { LiveApi } from '../lib/realtimeClient';
+import { LiveApi, realtimeHub } from '../lib/realtimeClient';
 import { soundEngine } from '../utils/sound';
 
 interface AdminPanelProps {
@@ -68,9 +73,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   siteConfig,
   onSiteConfigUpdated,
 }) => {
-  const [activeTab, setActiveTab] = useState<'slider_gaming' | 'users' | 'activity'>(
-    'slider_gaming'
-  );
+  const [activeTab, setActiveTab] = useState<
+    'slider_gaming' | 'users' | 'payments_desk' | 'activity'
+  >('slider_gaming');
 
   // Server-backed admin telemetry
   const [serverUsers, setServerUsers] = useState<ServerUserRecord[]>([]);
@@ -122,6 +127,31 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     charmPoints: 0,
   });
 
+  // Payments Verification & Direct Coin Transfer Desk
+  const [paymentOrders, setPaymentOrders] = useState<UpiPaymentOrder[]>([]);
+  const [paymentSummary, setPaymentSummary] = useState({
+    totalOrders: 0,
+    pendingVerification: 0,
+    approvedCount: 0,
+    rejectedCount: 0,
+    totalApprovedInr: 0,
+  });
+  const [paymentFilter, setPaymentFilter] = useState<
+    'all' | 'utr_submitted' | 'approved' | 'rejected'
+  >('all');
+  const [verifyingOrderId, setVerifyingOrderId] = useState<string | null>(null);
+  const [rejectOrderTarget, setRejectOrderTarget] = useState<UpiPaymentOrder | null>(null);
+  const [rejectOrderReason, setRejectOrderReason] = useState('');
+  const [transferTarget, setTransferTarget] = useState('');
+  const [transferAction, setTransferAction] = useState<'credit' | 'deduct'>('credit');
+  const [transferAmount, setTransferAmount] = useState<number>(600);
+  const [transferInr, setTransferInr] = useState<string>('99');
+  const [transferNote, setTransferNote] = useState('');
+  const [grantFirstRecharge, setGrantFirstRecharge] = useState(true);
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [transferResult, setTransferResult] = useState<string | null>(null);
+  const [transferError, setTransferError] = useState<string | null>(null);
+
   // Activity Log Filter
   const [activitySearch, setActivitySearch] = useState('');
   const [activityModuleFilter, setActivityModuleFilter] = useState('all');
@@ -134,10 +164,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     if (!adminToken) return;
     setLoadingDash(true);
     try {
-      const data = await LiveApi.getAdminDashboard(adminToken);
+      const [data, payData] = await Promise.all([
+        LiveApi.getAdminDashboard(adminToken),
+        LiveApi.getAdminPaymentOrders(adminToken).catch(() => null),
+      ]);
       setServerUsers(data.users || []);
       setActivityLogs(data.activityLogs || []);
       onSiteConfigUpdated(data.siteConfig);
+      if (payData) {
+        setPaymentOrders(payData.orders || []);
+        if (payData.summary) setPaymentSummary(payData.summary);
+      }
     } catch {
       // Non-fatal network retry
     } finally {
@@ -149,6 +186,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     if (isAdminAuthorized && adminToken) {
       void loadAdminDashboard();
     }
+  }, [isAdminAuthorized, adminToken]);
+
+  useEffect(() => {
+    if (!isAdminAuthorized || !adminToken) return;
+    const unsub = realtimeHub.subscribe((msg) => {
+      if (msg.type === 'payments:update' || msg.type === 'players:update') {
+        void LiveApi.getAdminPaymentOrders(adminToken)
+          .then((payData) => {
+            setPaymentOrders(payData.orders || []);
+            if (payData.summary) setPaymentSummary(payData.summary);
+          })
+          .catch(() => {});
+      }
+    });
+    return () => unsub();
   }, [isAdminAuthorized, adminToken]);
 
   if (!isAdminAuthorized || !adminToken) {
@@ -455,6 +507,108 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     );
   });
 
+  const matchedTransferPlayer = (() => {
+    const q = transferTarget.trim().replace(/^@/, '').toLowerCase();
+    if (!q) return null;
+    return (
+      serverUsers.find(
+        (u) =>
+          u.shortUserId.toLowerCase() === q ||
+          (u.username || '').toLowerCase() === q ||
+          u.uid.toLowerCase() === q ||
+          u.fixedGamingId.toLowerCase() === q ||
+          u.email.toLowerCase() === q
+      ) || null
+    );
+  })();
+
+  const handleVerifyPaymentOrder = async (
+    order: UpiPaymentOrder,
+    decision: 'approved' | 'rejected',
+    rejectionReason?: string
+  ) => {
+    if (!adminToken) return;
+    setVerifyingOrderId(order.orderId);
+    setTransferError(null);
+    setTransferResult(null);
+    try {
+      const res = await LiveApi.verifyAdminPaymentOrder(adminToken, order.orderId, {
+        decision,
+        rejectionReason,
+      });
+      setPaymentOrders((prev) =>
+        prev.map((o) => (o.orderId === order.orderId ? res.order : o))
+      );
+      setServerUsers((prev) =>
+        prev.map((u) => (u.uid === res.user.uid ? res.user : u))
+      );
+      setRejectOrderTarget(null);
+      setRejectOrderReason('');
+      soundEngine.playCashSound();
+      setTransferResult(
+        decision === 'approved'
+          ? `Verified ${order.orderId}! Credited ${res.order.fulfilledRewardsSummary || 'Gold Coins'} to ${res.user.name} (${res.user.shortUserId}).`
+          : `Rejected order ${order.orderId}. Zero coins credited.`
+      );
+      void loadAdminDashboard();
+    } catch (err) {
+      setTransferError(err instanceof Error ? err.message : 'Unable to verify payment order.');
+    } finally {
+      setVerifyingOrderId(null);
+    }
+  };
+
+  const handleDirectCoinTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminToken) return;
+    setTransferError(null);
+    setTransferResult(null);
+    if (!transferTarget.trim()) {
+      setTransferError('Enter a Player ID (e.g. PLAYERRK01), @username, or UID.');
+      return;
+    }
+    if (!transferAmount || transferAmount <= 0) {
+      setTransferError('Enter a valid coin amount above 0.');
+      return;
+    }
+    setTransferBusy(true);
+    try {
+      const res = await LiveApi.adminTransferCoins(adminToken, {
+        targetIdentifier: transferTarget.trim(),
+        amountCoins: transferAmount,
+        action: transferAction,
+        inrReceived:
+          transferAction === 'credit' && transferInr.trim()
+            ? Number(transferInr.trim()) || 0
+            : 0,
+        note: transferNote.trim() || undefined,
+        grantFirstRechargeBonus:
+          transferAction === 'credit' && grantFirstRecharge && transferAmount >= 600,
+      });
+      setServerUsers((prev) =>
+        prev.map((u) => (u.uid === res.user.uid ? res.user : u))
+      );
+      soundEngine.playCashSound();
+      setTransferResult(
+        res.action === 'deduct'
+          ? `Deducted ${res.creditedCoins.toLocaleString()} Gold from ${res.user.name} (${res.user.shortUserId}). Live Balance: ${res.user.coinsBalance.toLocaleString()} Gold.`
+          : `Credited +${res.creditedCoins.toLocaleString()} Gold${
+              res.bonusCoins > 0 ? ` (+${res.bonusCoins} First Recharge Bonus)` : ''
+            } to ${res.user.name} (${res.user.shortUserId})! Live Balance: ${res.user.coinsBalance.toLocaleString()} Gold.`
+      );
+      setTransferNote('');
+      void loadAdminDashboard();
+    } catch (err) {
+      setTransferError(err instanceof Error ? err.message : 'Coin transfer failed.');
+    } finally {
+      setTransferBusy(false);
+    }
+  };
+
+  const filteredPaymentOrders = paymentOrders.filter((o) =>
+    paymentFilter === 'all' ? true : o.status === paymentFilter
+  );
+
   const activityModules = Array.from(new Set(activityLogs.map((l) => l.module))).sort();
   const filteredLogs = activityLogs.filter((l) => {
     if (activityModuleFilter !== 'all' && l.module !== activityModuleFilter) return false;
@@ -554,11 +708,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </div>
       </div>
 
-      {/* 3 Clean Tab Buttons */}
+      {/* 4 Clean Tab Buttons */}
       <div className="flex flex-wrap gap-2">
         {[
           { id: 'slider_gaming', label: 'Slider & Gaming Controls', icon: ImageIcon },
           { id: 'users', label: `Players, Verify & Profiles (${serverUsers.length})`, icon: Users },
+          {
+            id: 'payments_desk',
+            label: `Payments & Coin Desk (${paymentSummary.pendingVerification} pending)`,
+            icon: CreditCard,
+          },
           { id: 'activity', label: `Gaming Activity Logs (${activityLogs.length})`, icon: Activity },
         ].map((tabItem) => {
           const Icon = tabItem.icon;
@@ -1063,7 +1222,363 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </div>
       )}
 
-      {/* TAB 3: Gaming Activity Logs */}
+      {/* TAB 3: Payments Verification & Direct Coin Transfer / Selling Desk */}
+      {activeTab === 'payments_desk' && (
+        <div className="space-y-6">
+          {/* Official UPI Header + Revenue Metrics */}
+          <div className="iois-card p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                  <Coins className="w-3.5 h-3.5" />
+                  <span>Official UPI Payment Address · Zero Credit Until Verified</span>
+                </div>
+                <h2 className="text-base font-extrabold text-slate-900 dark:text-white mt-0.5">
+                  8877490845@spicepay · Vikas Kumar
+                </h2>
+              </div>
+              <div className="flex flex-wrap gap-2 text-xs">
+                <div className="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 font-bold text-amber-800 dark:text-amber-200">
+                  Pending UTR: <span className="font-mono">{paymentSummary.pendingVerification}</span>
+                </div>
+                <div className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 font-bold text-emerald-800 dark:text-emerald-200">
+                  Verified INR: <span className="font-mono">₹{paymentSummary.totalApprovedInr.toLocaleString()}</span>
+                </div>
+                <div className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold text-slate-700 dark:text-slate-200">
+                  Approved Orders: <span className="font-mono">{paymentSummary.approvedCount}</span>
+                </div>
+              </div>
+            </div>
+
+            {transferError && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-xs font-bold text-rose-700 dark:text-rose-200">
+                {transferError}
+              </div>
+            )}
+            {transferResult && (
+              <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-xs font-bold text-emerald-700 dark:text-emerald-200">
+                {transferResult}
+              </div>
+            )}
+          </div>
+
+          {/* Direct Coin Transfer / Selling Desk by User ID */}
+          <form onSubmit={handleDirectCoinTransfer} className="iois-card p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Send className="w-4 h-4 text-emerald-500" />
+                  <span>Sell / Transfer Gold Coins Directly via User ID</span>
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Enter any Player User ID (e.g. PLAYERRK01), @username, or UID to credit or deduct Gold Coins with instant live profile auto-sync.
+                </p>
+              </div>
+              <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-xs font-bold shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setTransferAction('credit')}
+                  className={`px-3 py-1.5 rounded-lg transition-colors ${
+                    transferAction === 'credit'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  + Credit / Sell Gold
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTransferAction('deduct')}
+                  className={`px-3 py-1.5 rounded-lg transition-colors ${
+                    transferAction === 'deduct'
+                      ? 'bg-rose-600 text-white'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  - Deduct Gold
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div>
+                <label className="block font-bold mb-1">Target Player ID / @username / UID</label>
+                <input
+                  type="text"
+                  value={transferTarget}
+                  onChange={(e) => setTransferTarget(e.target.value)}
+                  placeholder="PLAYERRK01 or @username"
+                  list="admin-player-id-list"
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono font-bold text-slate-900 dark:text-white"
+                />
+                <datalist id="admin-player-id-list">
+                  {serverUsers.map((u) => (
+                    <option key={u.uid} value={u.shortUserId}>
+                      {u.name} ({u.coinsBalance} Gold)
+                    </option>
+                  ))}
+                </datalist>
+              </div>
+
+              <div>
+                <label className="block font-bold mb-1">Gold Coins Amount</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={1000000}
+                  value={transferAmount}
+                  onChange={(e) => setTransferAmount(Math.max(1, Number(e.target.value) || 0))}
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono font-bold text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold mb-1">
+                  {transferAction === 'credit' ? 'INR Payment Received (₹ optional)' : 'Adjustment Reason'}
+                </label>
+                {transferAction === 'credit' ? (
+                  <input
+                    type="number"
+                    min={0}
+                    value={transferInr}
+                    onChange={(e) => setTransferInr(e.target.value)}
+                    placeholder="e.g. 99"
+                    className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono font-bold text-slate-900 dark:text-white"
+                  />
+                ) : (
+                  <input
+                    type="text"
+                    value={transferNote}
+                    onChange={(e) => setTransferNote(e.target.value)}
+                    placeholder="Reason for deduction"
+                    className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* Quick Pack Selectors matching Gold Shop */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-bold text-slate-500 mr-1">Quick Shop Packs:</span>
+              {[
+                { gold: 300, inr: '49' },
+                { gold: 600, inr: '99' },
+                { gold: 1800, inr: '299' },
+                { gold: 3000, inr: '499' },
+                { gold: 10000, inr: '1299' },
+                { gold: 50000, inr: '5999' },
+              ].map((preset) => (
+                <button
+                  key={preset.gold}
+                  type="button"
+                  onClick={() => {
+                    setTransferAmount(preset.gold);
+                    setTransferInr(preset.inr);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                    transferAmount === preset.gold
+                      ? 'bg-[#FF5E3A] text-white border-[#FF5E3A]'
+                      : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  {preset.gold.toLocaleString()} Gold (₹{preset.inr})
+                </button>
+              ))}
+            </div>
+
+            {matchedTransferPlayer && (
+              <div className="p-3 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div>
+                  <span className="font-extrabold text-slate-900 dark:text-white">
+                    {matchedTransferPlayer.name}
+                  </span>{' '}
+                  <span className="font-mono text-sky-700 dark:text-sky-300">
+                    ({matchedTransferPlayer.shortUserId} · @{matchedTransferPlayer.username || 'player'})
+                  </span>
+                </div>
+                <div className="font-mono font-extrabold text-amber-600 dark:text-amber-300">
+                  Current Balance: {matchedTransferPlayer.coinsBalance.toLocaleString()} Gold
+                  {matchedTransferPlayer.firstRechargeClaimed ? ' · First Recharge Claimed' : ' · First Recharge Eligible'}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              {transferAction === 'credit' ? (
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <label className="inline-flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={grantFirstRecharge}
+                      onChange={(e) => setGrantFirstRecharge(e.target.checked)}
+                      className="rounded border-slate-300 text-emerald-600"
+                    />
+                    <span>Auto-include First Recharge Benefits (+600 Bonus Gold if ≥600 &amp; unclaimed)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={transferNote}
+                    onChange={(e) => setTransferNote(e.target.value)}
+                    placeholder="Admin transfer note (optional)"
+                    className="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
+                  />
+                </div>
+              ) : (
+                <div />
+              )}
+
+              <button
+                type="submit"
+                disabled={transferBusy}
+                className={`iois-btn shrink-0 text-white ${
+                  transferAction === 'deduct'
+                    ? 'bg-rose-600 hover:bg-rose-500'
+                    : 'bg-emerald-600 hover:bg-emerald-500'
+                }`}
+              >
+                <Coins className="w-4 h-4" />
+                <span>
+                  {transferBusy
+                    ? 'Processing...'
+                    : transferAction === 'deduct'
+                    ? 'Deduct Coins & Sync'
+                    : 'Transfer & Auto-Credit Coins'}
+                </span>
+              </button>
+            </div>
+          </form>
+
+          {/* UPI Payment Orders Verification Queue */}
+          <div className="iois-card p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  UPI Payment Verification Queue ({filteredPaymentOrders.length})
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Match UTR in SpicePay (8877490845@spicepay · Vikas Kumar), then click Verify &amp; Auto-Credit.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'utr_submitted', label: 'Pending UTR' },
+                    { id: 'approved', label: 'Approved' },
+                    { id: 'rejected', label: 'Rejected' },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setPaymentFilter(f.id)}
+                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border ${
+                      paymentFilter === f.id
+                        ? 'bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-500'
+                        : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              {filteredPaymentOrders.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  No UPI payment orders in this filter yet.
+                </div>
+              ) : (
+                filteredPaymentOrders.map((ord) => (
+                  <div
+                    key={ord.orderId}
+                    className="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-extrabold text-slate-900 dark:text-white">
+                          {ord.planTitle}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs font-black text-[#FF5E3A]">
+                          ₹{ord.amountInr}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                            ord.status === 'approved'
+                              ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                              : ord.status === 'rejected'
+                              ? 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
+                              : ord.status === 'utr_submitted'
+                              ? 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-200'
+                              : 'bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-200'
+                          }`}
+                        >
+                          {ord.status}
+                        </span>
+                      </div>
+
+                      <div className="text-xs text-slate-600 dark:text-slate-300">
+                        Player: <strong>{ord.playerName}</strong> ({ord.shortUserId}) · Order{' '}
+                        <span className="font-mono">{ord.orderId}</span>
+                      </div>
+
+                      <div className="text-xs font-mono text-slate-700 dark:text-slate-200">
+                        UTR: <strong>{ord.utrNumber || 'Not Submitted Yet'}</strong>
+                        {ord.payerUpiApp ? ` · ${ord.payerUpiApp}` : ''} ·{' '}
+                        {new Date(ord.createdAt).toLocaleString()}
+                      </div>
+
+                      {ord.fulfilledRewardsSummary && (
+                        <div className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          Fulfilled: {ord.fulfilledRewardsSummary}
+                        </div>
+                      )}
+                      {ord.rejectionReason && (
+                        <div className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                          Rejection Reason: {ord.rejectionReason}
+                        </div>
+                      )}
+                    </div>
+
+                    {ord.status !== 'approved' && (
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={verifyingOrderId === ord.orderId}
+                          onClick={() => void handleVerifyPaymentOrder(ord, 'approved')}
+                          className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-60"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>
+                            {verifyingOrderId === ord.orderId
+                              ? 'Verifying...'
+                              : 'Verify & Auto-Credit'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={verifyingOrderId === ord.orderId}
+                          onClick={() => {
+                            setRejectOrderTarget(ord);
+                            setRejectOrderReason('UTR did not match SpicePay statement.');
+                          }}
+                          className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Reject</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: Gaming Activity Logs */}
       {activeTab === 'activity' && (
         <div className="iois-card p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
@@ -1324,6 +1839,50 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Reject Payment Order Modal */}
+      {rejectOrderTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+          <div className="iois-card w-full max-w-md p-5 space-y-4">
+            <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+              Reject UPI Payment · {rejectOrderTarget.orderId}
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {rejectOrderTarget.playerName} ({rejectOrderTarget.shortUserId}) · ₹{rejectOrderTarget.amountInr} · UTR{' '}
+              {rejectOrderTarget.utrNumber || 'none'}
+            </p>
+            <textarea
+              rows={3}
+              value={rejectOrderReason}
+              onChange={(e) => setRejectOrderReason(e.target.value)}
+              placeholder="Reason shown to player..."
+              className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRejectOrderTarget(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void handleVerifyPaymentOrder(
+                    rejectOrderTarget,
+                    'rejected',
+                    rejectOrderReason.trim() || 'UTR verification failed.'
+                  )
+                }
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold"
+              >
+                Confirm Payment Rejection
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

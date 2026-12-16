@@ -30,6 +30,7 @@ import {
   type HomeSliderPhotoRecord,
   type ContactMessageRecord,
 } from './server/routes/ioisPortalRoutes';
+import { registerKbcRoutes } from './server/routes/kbcRoutes';
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -120,6 +121,9 @@ export interface ServerUserRecord {
   voiceRoomSeconds?: number;
   claimedMissionIds?: string[];
   equippedTitle?: string;
+  equippedBadge?: string;
+  gender?: string;
+  birthday?: string;
   referredBy?: string;
   enrolledByUid?: string;
   mustChangePassword?: boolean;
@@ -154,6 +158,7 @@ export interface ServerUserRecord {
   membershipTier?: 'FREE' | 'VIP' | 'PREMIUM';
   membershipActivatedAt?: string;
   payoutUpiId?: string;
+  firstRechargeClaimed?: boolean;
 }
 
 export { OFFICIAL_UPI_ID, OFFICIAL_PAYEE_NAME, PAYMENT_PLANS_CATALOG };
@@ -2685,6 +2690,10 @@ async function startServer() {
       pubgBgmiId,
       wePlayId,
       payoutUpiId,
+      gender,
+      birthday,
+      equippedTitle,
+      equippedBadge,
     } = req.body || {};
 
     const prevName = rec.name;
@@ -2706,6 +2715,24 @@ async function startServer() {
     if (typeof pubgBgmiId === 'string') rec.pubgBgmiId = pubgBgmiId.trim().slice(0, 32);
     if (typeof wePlayId === 'string') rec.wePlayId = wePlayId.trim().slice(0, 32);
     if (typeof payoutUpiId === 'string') rec.payoutUpiId = payoutUpiId.trim().slice(0, 80);
+    if (typeof gender === 'string') {
+      const cleanGender = gender.trim().slice(0, 24);
+      rec.gender = cleanGender || undefined;
+    }
+    if (typeof birthday === 'string') {
+      const cleanBday = birthday.trim().slice(0, 16);
+      if (!cleanBday || /^\d{4}[-/]\d{2}[-/]\d{2}$/.test(cleanBday)) {
+        rec.birthday = cleanBday ? cleanBday.replace(/\//g, '-') : undefined;
+      }
+    }
+    if (typeof equippedTitle === 'string') {
+      const cleanTitle = equippedTitle.trim().slice(0, 48);
+      rec.equippedTitle = cleanTitle === 'None' || !cleanTitle ? undefined : cleanTitle;
+    }
+    if (typeof equippedBadge === 'string') {
+      const cleanBadge = equippedBadge.trim().slice(0, 48);
+      rec.equippedBadge = cleanBadge === 'None' || !cleanBadge ? undefined : cleanBadge;
+    }
 
     recordNameChange(rec.uid, prevName, rec.name, rec.username, rec.username, 'user');
     rec.lastActiveAt = new Date().toISOString();
@@ -3078,6 +3105,33 @@ async function startServer() {
       rewardsParts.push('Platform Join Approved');
     }
 
+    // Automatic First Recharge Benefits (600+ Gold on first verified recharge)
+    if (plan.coinsGrant >= 600 && !userRec.firstRechargeClaimed) {
+      userRec.firstRechargeClaimed = true;
+      userRec.coinsBalance += 600;
+      userRec.charmPoints += 300;
+      userRec.ownedFrameIds = Array.from(
+        new Set([...(userRec.ownedFrameIds || ['frame_none']), 'frame_emerald'])
+      );
+      recordCoinsLedger(userRec.uid, {
+        kind: 'credit',
+        amountCoins: 600,
+        balanceAfter: userRec.coinsBalance,
+        source: 'First Recharge Benefits Bonus',
+        details: `Order ${order.orderId} · +600 Bonus Gold + Visitor Logbook 30d + Love U x5 + IOIS Chat Bubbles 1d`,
+        itemId: 'first_recharge_bonus',
+      });
+      recordCharmLedger(
+        userRec.uid,
+        300,
+        userRec.charmPoints,
+        `First Recharge Benefits (${order.orderId})`
+      );
+      rewardsParts.push(
+        'First Recharge Bonus (+600 Gold + Visitor Logbook 30d + Love U x5 + IOIS Chat Bubbles 1d)'
+      );
+    }
+
     userRec.lastActiveAt = nowIso;
     order.status = 'approved';
     order.rejectionReason = undefined;
@@ -3089,7 +3143,7 @@ async function startServer() {
 
     pushUserNotification(order.uid, {
       title: `Payment Verified · ${plan.title}`,
-      message: `₹${order.amountInr} confirmed (${order.orderId}). Unlocked: ${order.fulfilledRewardsSummary}.`,
+      message: `₹${order.amountInr} confirmed (${order.orderId}). Credited: ${order.fulfilledRewardsSummary}. New Balance: ${userRec.coinsBalance.toLocaleString()} Gold.`,
       type: 'reward',
     });
 
@@ -3110,18 +3164,177 @@ async function startServer() {
         uid: order.uid,
         status: order.status,
         fulfilledRewardsSummary: order.fulfilledRewardsSummary,
+        coinsBalance: userRec.coinsBalance,
       },
     });
     latestBroadcastWs?.({
       type: 'players:update',
       payload: {
         uid: userRec.uid,
+        coinsBalance: userRec.coinsBalance,
+        xp: userRec.xp,
+        level: userRec.level,
+        charmPoints: userRec.charmPoints,
         approvalStatus: userRec.approvalStatus,
         membershipTier: userRec.membershipTier,
+        firstRechargeClaimed: Boolean(userRec.firstRechargeClaimed),
       },
     });
 
     return res.json({ order, user: toPublicUserRecord(userRec) });
+  });
+
+  // 2e-ter. Admin Direct Coin Transfer / Selling Desk by User ID
+  app.post('/api/admin/coins/transfer', (req, res) => {
+    if (!verifyAdminToken(req.headers.authorization)) {
+      return res.status(401).json({ error: 'Admin authorization required.' });
+    }
+    const rawTarget = String(req.body?.targetIdentifier || '').trim();
+    const action: 'credit' | 'deduct' = req.body?.action === 'deduct' ? 'deduct' : 'credit';
+    const rawAmount = Math.round(Number(req.body?.amountCoins || 0));
+    const inrReceived = Math.max(0, Math.round(Number(req.body?.inrReceived || 0)));
+    const note = String(req.body?.note || '').trim().slice(0, 200);
+    const grantFirstRechargeBonus = Boolean(req.body?.grantFirstRechargeBonus);
+
+    if (!rawTarget) {
+      return res.status(400).json({ error: 'Target Player ID, @username, or UID is required.' });
+    }
+    if (!Number.isFinite(rawAmount) || rawAmount <= 0 || rawAmount > 1000000) {
+      return res.status(400).json({ error: 'Enter a valid Gold Coin amount (1 to 1,000,000).' });
+    }
+
+    const needle = rawTarget.replace(/^@/, '').toLowerCase();
+    const upperNeedle = rawTarget.toUpperCase();
+    const resolvedUid =
+      state.users[rawTarget]?.uid ||
+      state.shortIdIndex[upperNeedle] ||
+      state.usernameIndex[needle] ||
+      state.fixedGamingIndex[upperNeedle] ||
+      state.fixedRoomIndex[rawTarget] ||
+      Object.values(state.users).find(
+        (u) =>
+          u.shortUserId.toUpperCase() === upperNeedle ||
+          (u.username || '').toLowerCase() === needle ||
+          u.email.toLowerCase() === needle ||
+          u.fixedGamingId.toUpperCase() === upperNeedle
+      )?.uid;
+
+    if (!resolvedUid || !state.users[resolvedUid]) {
+      return res.status(404).json({ error: `No player found matching "${rawTarget}".` });
+    }
+
+    const userRec = state.users[resolvedUid];
+    const nowIso = new Date().toISOString();
+    const transferId = `TRF${Date.now().toString(36).toUpperCase()}${crypto
+      .randomBytes(2)
+      .toString('hex')
+      .toUpperCase()}`;
+
+    let appliedCoins = 0;
+    let bonusCoins = 0;
+
+    if (action === 'deduct') {
+      appliedCoins = Math.min(userRec.coinsBalance, rawAmount);
+      userRec.coinsBalance = Math.max(0, userRec.coinsBalance - appliedCoins);
+      recordCoinsLedger(userRec.uid, {
+        kind: 'spend',
+        amountCoins: -appliedCoins,
+        balanceAfter: userRec.coinsBalance,
+        source: 'Admin Coin Adjustment',
+        details: `${transferId} · Deducted ${appliedCoins.toLocaleString()} Gold${note ? ` · ${note}` : ''}`,
+      });
+      pushUserNotification(userRec.uid, {
+        title: `Coin Balance Updated (-${appliedCoins.toLocaleString()} Gold)`,
+        message: `${appliedCoins.toLocaleString()} Gold Coins adjusted by Admin (${transferId}).${note ? ` Note: ${note}` : ''} Balance: ${userRec.coinsBalance.toLocaleString()} Gold.`,
+        type: 'security',
+      });
+    } else {
+      appliedCoins = rawAmount;
+      userRec.coinsBalance += appliedCoins;
+      recordCoinsLedger(userRec.uid, {
+        kind: 'buy',
+        amountCoins: appliedCoins,
+        balanceAfter: userRec.coinsBalance,
+        source: inrReceived > 0 ? `Admin Direct Coin Sale (₹${inrReceived})` : 'Admin Direct Coin Transfer',
+        details: `${transferId} · Credited +${appliedCoins.toLocaleString()} Gold${inrReceived > 0 ? ` · ₹${inrReceived} Paid` : ''}${note ? ` · ${note}` : ''}`,
+        itemId: transferId,
+      });
+
+      if (grantFirstRechargeBonus && appliedCoins >= 600 && !userRec.firstRechargeClaimed) {
+        userRec.firstRechargeClaimed = true;
+        bonusCoins = 600;
+        userRec.coinsBalance += 600;
+        userRec.charmPoints += 300;
+        userRec.ownedFrameIds = Array.from(
+          new Set([...(userRec.ownedFrameIds || ['frame_none']), 'frame_emerald'])
+        );
+        recordCoinsLedger(userRec.uid, {
+          kind: 'credit',
+          amountCoins: 600,
+          balanceAfter: userRec.coinsBalance,
+          source: 'First Recharge Benefits Bonus',
+          details: `${transferId} · +600 Bonus Gold + Visitor Logbook 30d + Love U x5 + IOIS Chat Bubbles 1d`,
+          itemId: 'first_recharge_bonus',
+        });
+        recordCharmLedger(
+          userRec.uid,
+          300,
+          userRec.charmPoints,
+          `First Recharge Benefits (${transferId})`
+        );
+      }
+
+      pushUserNotification(userRec.uid, {
+        title: `Coins Received (+${(appliedCoins + bonusCoins).toLocaleString()} Gold)`,
+        message: `Admin transferred +${appliedCoins.toLocaleString()} Gold${bonusCoins > 0 ? ` (+${bonusCoins} First Recharge Bonus)` : ''}${inrReceived > 0 ? ` for ₹${inrReceived}` : ''} (${transferId}). Balance: ${userRec.coinsBalance.toLocaleString()} Gold.`,
+        type: 'reward',
+      });
+    }
+
+    userRec.lastActiveAt = nowIso;
+    saveState(state);
+
+    appendActivity({
+      userId: userRec.uid,
+      shortUserId: userRec.shortUserId,
+      username: userRec.username,
+      userName: userRec.name,
+      module: 'admin_coins_desk',
+      action: action === 'deduct' ? 'Admin Deducted Coins' : 'Admin Sold / Transferred Coins',
+      details: `${transferId} · ${userRec.shortUserId} (${action === 'deduct' ? '-' : '+'}${appliedCoins}${bonusCoins > 0 ? `+${bonusCoins} bonus` : ''} Gold${inrReceived > 0 ? `, ₹${inrReceived}` : ''}) -> Bal ${userRec.coinsBalance}`,
+    });
+
+    latestBroadcastWs?.({
+      type: 'players:update',
+      payload: {
+        uid: userRec.uid,
+        coinsBalance: userRec.coinsBalance,
+        xp: userRec.xp,
+        level: userRec.level,
+        charmPoints: userRec.charmPoints,
+        approvalStatus: userRec.approvalStatus,
+        membershipTier: userRec.membershipTier,
+        firstRechargeClaimed: Boolean(userRec.firstRechargeClaimed),
+      },
+    });
+    latestBroadcastWs?.({
+      type: 'payments:update',
+      payload: {
+        orderId: transferId,
+        uid: userRec.uid,
+        status: 'approved',
+        coinsBalance: userRec.coinsBalance,
+      },
+    });
+
+    return res.json({
+      ok: true,
+      user: toPublicUserRecord(userRec),
+      creditedCoins: appliedCoins,
+      bonusCoins,
+      action,
+      transferId,
+    });
   });
 
   app.post('/api/auth/me/password', (req, res) => {
@@ -3219,6 +3432,10 @@ async function startServer() {
       freeFireUid,
       pubgBgmiId,
       wePlayId,
+      gender,
+      birthday,
+      equippedTitle,
+      equippedBadge,
     } = req.body || {};
     const prevName = rec.name;
     if (typeof name === 'string' && name.trim()) {
@@ -3258,6 +3475,24 @@ async function startServer() {
     }
     if (typeof wePlayId === 'string') {
       rec.wePlayId = wePlayId.trim().slice(0, 32);
+    }
+    if (typeof gender === 'string') {
+      const cleanGender = gender.trim().slice(0, 24);
+      rec.gender = cleanGender || undefined;
+    }
+    if (typeof birthday === 'string') {
+      const cleanBday = birthday.trim().slice(0, 16);
+      if (!cleanBday || /^\d{4}[-/]\d{2}[-/]\d{2}$/.test(cleanBday)) {
+        rec.birthday = cleanBday ? cleanBday.replace(/\//g, '-') : undefined;
+      }
+    }
+    if (typeof equippedTitle === 'string') {
+      const cleanTitle = equippedTitle.trim().slice(0, 48);
+      rec.equippedTitle = cleanTitle === 'None' || !cleanTitle ? undefined : cleanTitle;
+    }
+    if (typeof equippedBadge === 'string') {
+      const cleanBadge = equippedBadge.trim().slice(0, 48);
+      rec.equippedBadge = cleanBadge === 'None' || !cleanBadge ? undefined : cleanBadge;
     }
     rec.lastActiveAt = new Date().toISOString();
     saveState(state);
@@ -4007,25 +4242,42 @@ async function startServer() {
     }
     const rec = state.users[cleanUid];
     const mult = Math.max(1, state.siteConfig.xpMultiplier || 1);
-    const addCoins = Math.max(0, Math.min(2000, Math.round(Number(coins) || 0)));
+    const coinsDelta = Math.max(-10000, Math.min(25000, Math.round(Number(coins) || 0)));
     const addXp = Math.max(0, Math.min(2000, Math.round((Number(xp) || 0) * mult)));
     const addCharms = Math.max(0, Math.min(1000, Math.round(Number(charms) || 0)));
+    let settledCoins = coinsDelta;
 
     if (rec) {
-      rec.coinsBalance += addCoins;
+      if (coinsDelta >= 0) {
+        rec.coinsBalance += coinsDelta;
+        if (coinsDelta > 0) {
+          recordCoinsLedger(cleanUid, {
+            kind: 'credit',
+            amountCoins: coinsDelta,
+            balanceAfter: rec.coinsBalance,
+            source: String(gameMode).slice(0, 60),
+            details: `${won ? 'Victory! ' : ''}+${coinsDelta} Gold Coins won in ${String(gameMode).slice(0, 40)}`,
+          });
+        }
+      } else {
+        const deductAmount = Math.min(rec.coinsBalance, Math.abs(coinsDelta));
+        settledCoins = -deductAmount;
+        rec.coinsBalance = Math.max(0, rec.coinsBalance - deductAmount);
+        if (deductAmount > 0) {
+          recordCoinsLedger(cleanUid, {
+            kind: 'spend',
+            amountCoins: -deductAmount,
+            balanceAfter: rec.coinsBalance,
+            source: String(gameMode).slice(0, 60),
+            details: `Match Loss (-${deductAmount} Gold Coins deducted in ${String(gameMode).slice(0, 40)})`,
+          });
+        }
+      }
+
       rec.xp += addXp;
       rec.level = computeLevelFromXp(rec.xp);
       rec.tier = computeTierFromLevel(rec.level);
       rec.charmPoints += addCharms;
-      if (addCoins > 0) {
-        recordCoinsLedger(cleanUid, {
-          kind: 'credit',
-          amountCoins: addCoins,
-          balanceAfter: rec.coinsBalance,
-          source: String(gameMode).slice(0, 60),
-          details: `${won ? 'Victory! ' : ''}+${addCoins} Coins earned in ${String(gameMode).slice(0, 40)}`,
-        });
-      }
       if (addCharms > 0) {
         recordCharmLedger(cleanUid, addCharms, rec.charmPoints, String(gameMode).slice(0, 60));
       }
@@ -4053,7 +4305,7 @@ async function startServer() {
       charmPoints: rec?.charmPoints || 0,
       lastPlayedAt: new Date().toISOString(),
     };
-    lb.score += addXp + addCoins;
+    lb.score = Math.max(0, lb.score + addXp + Math.max(0, settledCoins));
     if (matchPlayed) lb.gamesPlayed += 1;
     if (won) lb.gamesWon = (lb.gamesWon || 0) + 1;
     lb.level = rec?.level || lb.level;
@@ -4068,12 +4320,26 @@ async function startServer() {
       userName: lb.userName,
       module: 'gaming_arena',
       action: String(gameMode).slice(0, 60),
-      details: `${won ? 'Victory! ' : ''}+${addCoins} Coins · +${addXp} XP · +${addCharms} Charms`,
+      details: `${won ? 'Victory! ' : settledCoins < 0 ? 'Match Loss · ' : ''}${settledCoins >= 0 ? `+${settledCoins}` : settledCoins} Gold Coins · +${addXp} XP · +${addCharms} Charms`,
     });
 
+    if (rec) {
+      saveState(state);
+      latestBroadcastWs?.({
+        type: 'players:update',
+        payload: {
+          uid: cleanUid,
+          coinsBalance: rec.coinsBalance,
+          xp: rec.xp,
+          level: rec.level,
+          charmPoints: rec.charmPoints,
+        },
+      });
+    }
+
     return res.json({
-      awarded: { coins: addCoins, xp: addXp, charms: addCharms },
-      user: rec || null,
+      awarded: { coins: settledCoins, xp: addXp, charms: addCharms },
+      user: rec ? toPublicUserRecord(rec) : null,
     });
   });
 
@@ -5576,6 +5842,9 @@ async function startServer() {
     broadcastWs: (msg) => latestBroadcastWs?.(msg),
     authRateLimiter,
   });
+
+  // 12h. Kaun Banega IOIS Champion (Live KBC GK + Math Test) Routes
+  registerKbcRoutes(app);
 
   // Frontend Vite / Static Integration
   if (!IS_PROD) {

@@ -2,17 +2,20 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'rea
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import {
   AlertTriangle,
+  ArrowUp,
+  Compass,
   Gamepad2,
-  Home,
+  Image as ImageIcon,
   Megaphone,
-  Menu,
-  Palette,
   ShieldCheck,
   Sparkles,
+  User,
   WifiOff,
 } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { HomeDashboard } from './components/HomeDashboard';
+import { PlayerProfileDashboard } from './components/PlayerProfileDashboard';
+import { EditProfileView } from './components/EditProfileView';
 import { NotificationCenter } from './components/NotificationCenter';
 import { LiveWallpaperLayer } from './components/LiveWallpaperLayer';
 import { CoinFlipIntroStage } from './components/CoinFlipIntroStage';
@@ -84,6 +87,9 @@ const LiveWallpaperStudioModal = lazy(() =>
 );
 const HomePromoSliderModal = lazy(() =>
   import('./components/HomePromoSliderModal').then((m) => ({ default: m.HomePromoSliderModal }))
+);
+const GoldShopModal = lazy(() =>
+  import('./components/GoldShopModal').then((m) => ({ default: m.GoldShopModal }))
 );
 
 function ModuleLoadingSkeleton() {
@@ -169,7 +175,10 @@ export default function App() {
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [showProfileDashboard, setShowProfileDashboard] = useState(false);
+  const [showEditProfile, setShowEditProfile] = useState(false);
   const [giftModalOpen, setGiftModalOpen] = useState(false);
+  const [isGoldShopOpen, setIsGoldShopOpen] = useState(false);
   const [toastAlert, setToastAlert] = useState<string | null>(null);
 
   // Incomplete registration recovery & rejection notice
@@ -190,8 +199,8 @@ export default function App() {
   const [wallpaperModalOpen, setWallpaperModalOpen] = useState(false);
   const [resolvedSponsorCard, setResolvedSponsorCard] = useState<SponsorResolvedCard | null>(null);
   const [sessionChecked, setSessionChecked] = useState(false);
-  const [showCoinIntro, setShowCoinIntro] = useState(true);
-  const [homeSliderDismissed, setHomeSliderDismissed] = useState(false);
+  const [showCoinIntro, setShowCoinIntro] = useState(false);
+  const [homeSliderDismissed, setHomeSliderDismissed] = useState(true);
 
   // Mandatory First-Login Password Change Pop-Up state
   const [forceCurPw, setForceCurPw] = useState('');
@@ -393,7 +402,12 @@ export default function App() {
       bestWinStreak: Math.max(serverUser.bestWinStreak || 0, serverUser.winStreak || 0),
       voiceRoomSeconds: serverUser.voiceRoomSeconds ?? prev.voiceRoomSeconds ?? 0,
       claimedMissionIds: serverUser.claimedMissionIds ?? prev.claimedMissionIds ?? [],
-      equippedTitle: serverUser.equippedTitle || prev.equippedTitle,
+      equippedTitle:
+        'equippedTitle' in serverUser ? serverUser.equippedTitle : prev.equippedTitle,
+      equippedBadge:
+        'equippedBadge' in serverUser ? serverUser.equippedBadge : prev.equippedBadge,
+      gender: 'gender' in serverUser ? serverUser.gender : prev.gender,
+      birthday: 'birthday' in serverUser ? serverUser.birthday : prev.birthday,
       freeFireUid: serverUser.freeFireUid ?? prev.freeFireUid,
       pubgBgmiId: serverUser.pubgBgmiId ?? prev.pubgBgmiId,
       wePlayId: serverUser.wePlayId ?? prev.wePlayId,
@@ -411,6 +425,9 @@ export default function App() {
       mustChangePassword: Boolean(serverUser.mustChangePassword),
       enrolledByUid: serverUser.enrolledByUid ?? prev.enrolledByUid,
       privacyPrefs: serverUser.privacyPrefs ?? prev.privacyPrefs,
+      firstRechargeClaimed: Boolean(
+        serverUser.firstRechargeClaimed ?? prev.firstRechargeClaimed
+      ),
     }));
     if (typeof serverUser.coinsBalance === 'number') {
       setCoinsBalance(serverUser.coinsBalance);
@@ -573,29 +590,69 @@ export default function App() {
           ...DEFAULT_SITE_CONFIG,
           ...((msg.payload || {}) as Partial<SiteConfig>),
         });
-      } else if (msg.type === 'players:update' || msg.type === 'friends:update') {
+      } else if (
+        msg.type === 'players:update' ||
+        msg.type === 'friends:update' ||
+        msg.type === 'payments:update'
+      ) {
         const p = msg.payload as
-          | { uid?: string; approvalStatus?: 'pending' | 'approved' | 'rejected'; rejectionReason?: string }
+          | {
+              uid?: string;
+              coinsBalance?: number;
+              xp?: number;
+              level?: number;
+              charmPoints?: number;
+              approvalStatus?: 'pending' | 'approved' | 'rejected';
+              rejectionReason?: string;
+              firstRechargeClaimed?: boolean;
+              status?: string;
+              orderId?: string;
+              fulfilledRewardsSummary?: string;
+            }
           | undefined;
-        if (p?.uid && p.uid === activeUid && p.approvalStatus) {
-          setUser((prev) => ({
-            ...prev,
-            approvalStatus: p.approvalStatus,
-            rejectionReason: p.rejectionReason ?? prev.rejectionReason,
-          }));
-          if (p.approvalStatus === 'rejected') {
-            setRejectionDismissedForSession(false);
+        if (p?.uid && p.uid === activeUid) {
+          if (typeof p.coinsBalance === 'number') {
+            setCoinsBalance(Math.max(0, Math.floor(p.coinsBalance)));
           }
-          void LiveApi.restoreSession(playerTokenRef.current, true)
-            .then((res) => {
-              if (res.ok && res.user) {
-                applyServerUserRecord(res.user, res.token);
-                setAdminToken(
-                  res.user.role === 'admin' && res.adminToken ? res.adminToken : null
-                );
-              }
-            })
-            .catch(() => {});
+          if (p.approvalStatus || typeof p.firstRechargeClaimed === 'boolean') {
+            setUser((prev) => ({
+              ...prev,
+              ...(p.approvalStatus ? { approvalStatus: p.approvalStatus } : {}),
+              ...(p.rejectionReason !== undefined
+                ? { rejectionReason: p.rejectionReason }
+                : {}),
+              ...(typeof p.firstRechargeClaimed === 'boolean'
+                ? { firstRechargeClaimed: p.firstRechargeClaimed }
+                : {}),
+            }));
+            if (p.approvalStatus === 'rejected') {
+              setRejectionDismissedForSession(false);
+            }
+          }
+          if (msg.type === 'payments:update' && p.status === 'approved') {
+            soundEngine.playCashSound();
+            triggerNotification(
+              'Gold Coins Credited!',
+              p.fulfilledRewardsSummary
+                ? `${p.fulfilledRewardsSummary}`
+                : `Your Gold balance was synced automatically (${p.orderId || 'Verified'}).`,
+              'reward',
+              { silent: true }
+            );
+          }
+          if (playerTokenRef.current) {
+            void LiveApi.restoreSession(playerTokenRef.current, true)
+              .then((res) => {
+                if (res.ok && res.user) {
+                  applyServerUserRecord(res.user, res.token);
+                  setAdminToken(
+                    res.user.role === 'admin' && res.adminToken ? res.adminToken : null
+                  );
+                }
+              })
+              .catch(() => {});
+          }
+          void refreshPlayerNotifications(activeUid);
         }
       } else if (msg.type === 'notifications:update' && msg.payload) {
         const p = msg.payload as { uid?: string; notifications?: PushNotification[] };
@@ -765,6 +822,8 @@ export default function App() {
   };
 
   const handleTabSwitch = (nextTab: string, arenaSubTab?: ArenaGameTab) => {
+    setShowEditProfile(false);
+    setShowProfileDashboard(false);
     if (nextTab === 'admin') {
       if (!isAdminAuthorized) {
         setActiveTab('home');
@@ -786,7 +845,7 @@ export default function App() {
     }
   };
 
-  // Unified Gaming Progression Handler
+  // Unified Real Coins & Gaming Progression Handler (+coins on win, -coins on loss)
   const awardGameProgress = (params: {
     coins: number;
     xp: number;
@@ -797,11 +856,11 @@ export default function App() {
     silentSound?: boolean;
   }) => {
     const mult = Math.max(1, siteConfig.xpMultiplier || 1);
-    const coins = Math.max(0, Math.round(params.coins));
+    const coinsDelta = Math.round(Number(params.coins) || 0);
     const xpEarned = Math.max(0, Math.round(params.xp * mult));
     const charms = Math.max(0, Math.round(params.charms));
 
-    const nextCoins = coinsBalance + coins;
+    const nextCoins = Math.max(0, coinsBalance + coinsDelta);
     setCoinsBalance(nextCoins);
 
     const projectedXp = user.xp + xpEarned;
@@ -839,18 +898,25 @@ export default function App() {
     void LiveApi.awardGameProgress({
       userId: user.id,
       userName: user.name,
-      coins,
+      coins: coinsDelta,
       xp: params.xp,
       charms,
       won: params.won,
       matchPlayed: params.matchPlayed,
       gameMode: params.gameMode,
-    }).catch(() => {});
+    })
+      .then((res) => {
+        if (res?.user) {
+          applyServerUserRecord(res.user);
+        }
+      })
+      .catch(() => {});
 
+    const coinLabel = coinsDelta >= 0 ? `+${coinsDelta}` : `${coinsDelta}`;
     logUserActivity(
       'gaming_arena',
       params.gameMode,
-      `+${coins} Coins, +${xpEarned} XP, +${charms} Charms`
+      `${coinLabel} Gold Coins, +${xpEarned} XP, +${charms} Charms`
     );
 
     if (leveledUpTo) {
@@ -861,12 +927,19 @@ export default function App() {
         'campaign',
         { silent: true }
       );
-    } else if (coins > 0 || xpEarned >= 50) {
+    } else if (coinsDelta > 0 || xpEarned >= 50) {
       triggerNotification(
         params.won ? 'Match Victory Reward' : 'Game Progress Earned',
-        `${params.gameMode}: +${coins} Coins · +${xpEarned} XP · +${charms} Charms`,
+        `${params.gameMode}: +${coinsDelta} Gold Coins · +${xpEarned} XP · +${charms} Charms`,
         'game',
         { silent: params.silentSound }
+      );
+    } else if (coinsDelta < 0) {
+      triggerNotification(
+        'Match Coins Settled',
+        `${params.gameMode}: ${coinsDelta} Gold Coins deducted on loss.`,
+        'game',
+        { silent: true }
       );
     }
   };
@@ -927,6 +1000,10 @@ export default function App() {
     );
     realtimeHub.identify(serverUser.uid, token);
     void refreshPlayerNotifications(serverUser.uid);
+    setActiveTab('home');
+    setShowEditProfile(false);
+    setShowProfileDashboard(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
     triggerNotification(
       `Welcome ${serverUser.name}`,
       `Verified ID: ${serverUser.shortUserId} · Room: ${serverUser.fixedRoomId} · Gaming ID: ${serverUser.fixedGamingId}`,
@@ -1043,6 +1120,8 @@ export default function App() {
     setOwnedFrameIds(['frame_none', 'frame_emerald']);
     setFriends([]);
     setIsMenuOpen(false);
+    setShowEditProfile(false);
+    setShowProfileDashboard(false);
     setActiveTab('home');
     setProfileMeta({
       bio: 'Gaming Arena Strategist · Verified Player ID',
@@ -1122,11 +1201,12 @@ export default function App() {
   const unreadNotifsCount = notifications.filter((n) => !n.read).length;
 
   const mobileBottomTabs = [
-    { id: 'home', label: 'Home', icon: Home },
-    { id: 'arena', label: 'Games', icon: Gamepad2 },
-    { id: 'themes', label: 'Themes', icon: Palette },
+    { id: 'top', label: 'Back to top', icon: ArrowUp },
+    { id: 'arena', label: 'Arena', icon: Gamepad2 },
+    { id: 'slider', label: 'Slider', icon: ImageIcon },
+    { id: 'explore', label: 'Explore', icon: Compass },
     ...(isAdminAuthorized ? [{ id: 'admin', label: 'Admin', icon: ShieldCheck }] : []),
-    { id: 'menu', label: 'Menu', icon: Menu },
+    { id: 'me', label: 'Me', icon: User },
   ];
 
   return (
@@ -1189,9 +1269,28 @@ export default function App() {
         }}
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode((prev) => !prev)}
-        onOpenWallpaperStudio={() => setWallpaperModalOpen(true)}
+        onOpenWallpaperStudio={() => {
+          if (!isPlayerLoggedIn) {
+            handleOpenAuth('login');
+            return;
+          }
+          setWallpaperModalOpen(true);
+        }}
         hasLiveWallpaper={activeWallpaper.enabled}
-        onOpenSliderPopup={() => setHomeSliderDismissed(false)}
+        onOpenSliderPopup={() => {
+          if (!isPlayerLoggedIn) {
+            handleOpenAuth('login');
+            return;
+          }
+          setHomeSliderDismissed(false);
+        }}
+        onOpenGoldShop={() => {
+          if (!isPlayerLoggedIn) {
+            handleOpenAuth('login');
+            return;
+          }
+          setIsGoldShopOpen(true);
+        }}
         onNavigateArenaSubTab={(subTab) => handleTabSwitch('arena', subTab)}
         menuOpen={isPlayerLoggedIn ? isMenuOpen : false}
         onMenuOpenChange={(open) => {
@@ -1209,11 +1308,7 @@ export default function App() {
       )}
 
       {/* Main Content Viewport */}
-      <main
-        className={`relative z-10 flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-5 flex flex-col ${
-          isPlayerLoggedIn ? 'pb-20 lg:pb-8' : 'pb-6'
-        }`}
-      >
+      <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-5 flex flex-col pb-20 lg:pb-8">
         {!isOnline && (
           <div className="mb-3 shrink-0 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 flex items-center gap-2">
             <WifiOff className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
@@ -1236,66 +1331,137 @@ export default function App() {
             </div>
           ) : (
             <>
-              {(!isPlayerLoggedIn || activeTab === 'home') && (
-                <HomeDashboard
+              {isPlayerLoggedIn && showEditProfile && activeTab === 'home' ? (
+                <EditProfileView
                   user={user}
                   coinsBalance={coinsBalance}
                   profileMeta={profileMeta}
-                  isPlayerLoggedIn={isPlayerLoggedIn}
-                  isAdminAuthorized={isAdminAuthorized}
-                  equippedRingName={equippedRing?.name || null}
-                  siteConfig={siteConfig}
-                  language={language}
                   playerToken={playerToken}
-                  friends={friends}
-                  sponsorCard={resolvedSponsorCard}
-                  onSelectSponsor={(card) => {
-                    setResolvedSponsorCard(card);
-                    if (card) {
-                      setUser((prev) => ({ ...prev, referredBy: card.shortUserId }));
-                    }
-                  }}
-                  onClearSponsor={() => {
-                    setResolvedSponsorCard(null);
-                    setUser((prev) => ({ ...prev, referredBy: undefined }));
-                  }}
                   onApplyServerUser={applyServerUserRecord}
                   onUpdateLocalProfileMeta={(meta) => setProfileMeta(meta)}
                   onNotify={triggerNotification}
+                  onOpenProfileEditor={() => setGiftModalOpen(true)}
+                  onNavigateTab={handleTabSwitch}
+                  onBack={() => setShowEditProfile(false)}
+                />
+              ) : isPlayerLoggedIn && showProfileDashboard && activeTab === 'home' ? (
+                <PlayerProfileDashboard
+                  user={user}
+                  coinsBalance={coinsBalance}
+                  profileMeta={profileMeta}
+                  playerToken={playerToken}
+                  isAdminAuthorized={isAdminAuthorized}
+                  friends={friends}
                   wallpapers={wallpaperState.wallpapers}
                   activeWallpaper={activeWallpaper}
                   onQuickSelectWallpaper={(wpId) =>
                     handleSelectWallpaperForScreen(activeScreenId, wpId)
                   }
-                  onNavigateTab={handleTabSwitch}
+                  onApplyServerUser={applyServerUserRecord}
+                  onUpdateLocalProfileMeta={(meta) => setProfileMeta(meta)}
+                  onNotify={triggerNotification}
+                  onOpenProfileEditor={() => setGiftModalOpen(true)}
                   onOpenAuth={handleOpenAuth}
-                  onLogoutPlayer={handlePlayerLogout}
-                  onOpenProfileEditor={() => {
-                    if (!isPlayerLoggedIn) {
-                      handleOpenAuth('login');
-                      return;
-                    }
-                    setGiftModalOpen(true);
-                  }}
-                  onPlayerAuthenticated={handlePlayerAuthenticated}
                   onOpenWallpaperStudio={() => setWallpaperModalOpen(true)}
-                  onOpenSliderPopup={() => setHomeSliderDismissed(false)}
-                  onOpenMenu={() => {
-                    if (isPlayerLoggedIn) setIsMenuOpen(true);
+                  onNavigateTab={handleTabSwitch}
+                  onLogoutPlayer={handlePlayerLogout}
+                  onOpenEditProfile={() => {
+                    setShowEditProfile(true);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  unreadNotifsCount={unreadNotifsCount}
-                  onOpenNotifications={() => {
-                    if (!isPlayerLoggedIn) {
-                      handleOpenAuth('login');
-                      return;
-                    }
-                    setIsNotificationOpen(true);
-                  }}
-                  onReplayIntro={() => {
-                    triggerCoinFlipBurst('intro');
-                    setShowCoinIntro(true);
-                  }}
+                  onOpenGoldShop={() => setIsGoldShopOpen(true)}
+                  onClose={() => setShowProfileDashboard(false)}
+                  isFullView
                 />
+              ) : (
+                (!isPlayerLoggedIn || activeTab === 'home') && (
+                  <HomeDashboard
+                    user={user}
+                    coinsBalance={coinsBalance}
+                    profileMeta={profileMeta}
+                    isPlayerLoggedIn={isPlayerLoggedIn}
+                    isAdminAuthorized={isAdminAuthorized}
+                    equippedRingName={equippedRing?.name || null}
+                    siteConfig={siteConfig}
+                    language={language}
+                    playerToken={playerToken}
+                    friends={friends}
+                    sponsorCard={resolvedSponsorCard}
+                    onSelectSponsor={(card) => {
+                      setResolvedSponsorCard(card);
+                      if (card) {
+                        setUser((prev) => ({ ...prev, referredBy: card.shortUserId }));
+                      }
+                    }}
+                    onClearSponsor={() => {
+                      setResolvedSponsorCard(null);
+                      setUser((prev) => ({ ...prev, referredBy: undefined }));
+                    }}
+                    onApplyServerUser={applyServerUserRecord}
+                    onUpdateLocalProfileMeta={(meta) => setProfileMeta(meta)}
+                    onNotify={triggerNotification}
+                    wallpapers={wallpaperState.wallpapers}
+                    activeWallpaper={activeWallpaper}
+                    onQuickSelectWallpaper={(wpId) =>
+                      handleSelectWallpaperForScreen(activeScreenId, wpId)
+                    }
+                    onNavigateTab={handleTabSwitch}
+                    onOpenAuth={handleOpenAuth}
+                    onLogoutPlayer={handlePlayerLogout}
+                    onOpenProfileEditor={() => {
+                      if (!isPlayerLoggedIn) {
+                        handleOpenAuth('login');
+                        return;
+                      }
+                      setGiftModalOpen(true);
+                    }}
+                    onOpenPlayerDashboard={() => {
+                      if (!isPlayerLoggedIn) {
+                        handleOpenAuth('login');
+                        return;
+                      }
+                      setActiveTab('home');
+                      setShowEditProfile(false);
+                      setShowProfileDashboard(true);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    onOpenEditProfile={() => {
+                      if (!isPlayerLoggedIn) {
+                        handleOpenAuth('login');
+                        return;
+                      }
+                      setActiveTab('home');
+                      setShowProfileDashboard(true);
+                      setShowEditProfile(true);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    onOpenGoldShop={() => {
+                      if (!isPlayerLoggedIn) {
+                        handleOpenAuth('login');
+                        return;
+                      }
+                      setIsGoldShopOpen(true);
+                    }}
+                    onPlayerAuthenticated={handlePlayerAuthenticated}
+                    onOpenWallpaperStudio={() => setWallpaperModalOpen(true)}
+                    onOpenSliderPopup={() => setHomeSliderDismissed(false)}
+                    onOpenMenu={() => {
+                      if (isPlayerLoggedIn) setIsMenuOpen(true);
+                    }}
+                    unreadNotifsCount={unreadNotifsCount}
+                    onOpenNotifications={() => {
+                      if (!isPlayerLoggedIn) {
+                        handleOpenAuth('login');
+                        return;
+                      }
+                      setIsNotificationOpen(true);
+                    }}
+                    onReplayIntro={() => {
+                      triggerCoinFlipBurst('intro');
+                      setShowCoinIntro(true);
+                    }}
+                  />
+                )
               )}
 
               {isPlayerLoggedIn && activeTab !== 'home' && (
@@ -1304,9 +1470,11 @@ export default function App() {
                     {activeTab === 'arena' && siteConfig.arenaGamingEnabled && (
                       <GamingArena
                         user={user}
+                        coinsBalance={coinsBalance}
                         requestedTab={requestedArenaTab}
                         onAwardProgress={awardGameProgress}
                         onClaimMission={handleClaimMission}
+                        onOpenGoldShop={() => setIsGoldShopOpen(true)}
                       />
                     )}
 
@@ -1328,52 +1496,84 @@ export default function App() {
         </div>
       </main>
 
-      {/* Mobile Bottom Navigation (Admin Tab Strictly Only for Logged-in RAINAKSH) */}
-      {isPlayerLoggedIn && (
-        <nav
-          aria-label="Mobile Navigation"
-          className={`lg:hidden fixed bottom-0 inset-x-0 z-30 h-16 pb-[env(safe-area-inset-bottom)] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-1.5 grid ${
-            isAdminAuthorized ? 'grid-cols-5' : 'grid-cols-4'
-          } items-center shadow-lg`}
-        >
-          {mobileBottomTabs.map((item) => {
-            const Icon = item.icon;
-            const isMenuBtn = item.id === 'menu';
-            const isThemeBtn = item.id === 'themes';
-            const isActive = isMenuBtn
-              ? isMenuOpen
-              : isThemeBtn
-              ? wallpaperModalOpen
+      {/* Mobile Bottom Navigation matching screenshot (Strict Login Gate on options, Admin strictly for RAINAKSH) */}
+      <nav
+        aria-label="Mobile Navigation"
+        className={`lg:hidden fixed bottom-0 inset-x-0 z-30 h-16 pb-[env(safe-area-inset-bottom)] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-1.5 grid ${
+          isAdminAuthorized ? 'grid-cols-6' : 'grid-cols-5'
+        } items-center shadow-lg`}
+      >
+        {mobileBottomTabs.map((item) => {
+          const Icon = item.icon;
+          const isActive =
+            item.id === 'top'
+              ? activeTab === 'home' &&
+                !showProfileDashboard &&
+                !showEditProfile &&
+                !isMenuOpen &&
+                homeSliderDismissed
+              : item.id === 'slider'
+              ? !homeSliderDismissed
+              : item.id === 'me'
+              ? ((showProfileDashboard || showEditProfile) && activeTab === 'home') || isMenuOpen
               : activeTab === item.id && !isMenuOpen;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  if (isMenuBtn) {
-                    setIsMenuOpen((prev) => !prev);
-                  } else if (isThemeBtn) {
-                    setWallpaperModalOpen(true);
-                  } else {
-                    handleTabSwitch(item.id);
-                  }
-                }}
-                className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[11px] font-bold transition-colors min-h-[44px] ${
-                  isActive
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <Icon className="w-5 h-5" />
-                <span className="leading-none">{item.label}</span>
-                {isActive && (
-                  <span className="w-1 h-1 rounded-full bg-emerald-500 mt-0.5" aria-hidden="true" />
-                )}
-              </button>
-            );
-          })}
-        </nav>
-      )}
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                if (item.id === 'top') {
+                  setShowEditProfile(false);
+                  setShowProfileDashboard(false);
+                  setIsMenuOpen(false);
+                  setActiveTab('home');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                  return;
+                }
+                if (!isPlayerLoggedIn) {
+                  handleOpenAuth('login');
+                  return;
+                }
+                if (item.id === 'arena') {
+                  handleTabSwitch('arena');
+                } else if (item.id === 'slider') {
+                  setHomeSliderDismissed(false);
+                } else if (item.id === 'explore') {
+                  setShowEditProfile(false);
+                  setShowProfileDashboard(false);
+                  setIsMenuOpen(false);
+                  setActiveTab('home');
+                  window.setTimeout(() => {
+                    document
+                      .getElementById('explore-section')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }, 60);
+                } else if (item.id === 'me') {
+                  setIsMenuOpen(false);
+                  setShowEditProfile(false);
+                  setActiveTab('home');
+                  setShowProfileDashboard(true);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                } else {
+                  handleTabSwitch(item.id);
+                }
+              }}
+              className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[10px] font-bold transition-colors min-h-[44px] ${
+                isActive
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Icon className="w-5 h-5" />
+              <span className="leading-none truncate max-w-full">{item.label}</span>
+              {isActive && (
+                <span className="w-1 h-1 rounded-full bg-emerald-500 mt-0.5" aria-hidden="true" />
+              )}
+            </button>
+          );
+        })}
+      </nav>
 
       {/* Notifications Drawer */}
       <NotificationCenter
@@ -1485,6 +1685,22 @@ export default function App() {
               !homeSliderDismissed
             }
             onClose={() => setHomeSliderDismissed(true)}
+          />
+        )}
+
+        {isGoldShopOpen && isPlayerLoggedIn && (
+          <GoldShopModal
+            isOpen={isGoldShopOpen}
+            onClose={() => setIsGoldShopOpen(false)}
+            user={user}
+            coinsBalance={coinsBalance}
+            playerToken={playerToken}
+            onApplyServerUser={(srv, tok) => applyServerUserRecord(srv, tok ?? undefined)}
+            onNotify={(title, msg, type) => triggerNotification(title, msg, type || 'reward')}
+            onNavigateArena={() => {
+              setIsGoldShopOpen(false);
+              handleTabSwitch('arena');
+            }}
           />
         )}
       </Suspense>

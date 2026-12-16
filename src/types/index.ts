@@ -84,6 +84,9 @@ export interface UserProfile {
   voiceRoomSeconds?: number;
   claimedMissionIds?: string[];
   equippedTitle?: string;
+  equippedBadge?: string;
+  gender?: string;
+  birthday?: string;
   familyId?: string;
   freeFireUid?: string;
   pubgBgmiId?: string;
@@ -100,6 +103,7 @@ export interface UserProfile {
   membershipTier?: MembershipTier;
   membershipActivatedAt?: string;
   payoutUpiId?: string;
+  firstRechargeClaimed?: boolean;
 }
 
 export type MembershipTier = 'FREE' | 'VIP' | 'PREMIUM';
@@ -253,6 +257,9 @@ export interface ServerUserRecord {
   voiceRoomSeconds?: number;
   claimedMissionIds?: string[];
   equippedTitle?: string;
+  equippedBadge?: string;
+  gender?: string;
+  birthday?: string;
   referredBy?: string;
   enrolledByUid?: string;
   mustChangePassword?: boolean;
@@ -277,6 +284,7 @@ export interface ServerUserRecord {
   membershipTier?: MembershipTier;
   membershipActivatedAt?: string;
   payoutUpiId?: string;
+  firstRechargeClaimed?: boolean;
 }
 
 export interface GiftWallSummary {
@@ -413,6 +421,34 @@ export interface ArenaTriviaQuestion {
   question: string;
   correctAnswer: string;
   options: string[];
+}
+
+export type KbcQuizMode = 'mixed' | 'gk_live' | 'math_live';
+
+export interface KbcQuestion {
+  id: string;
+  kind: 'gk' | 'math';
+  source: 'live_opentdb' | 'live_trivia_api' | 'live_math_engine' | 'curated_gk';
+  category: string;
+  difficulty: 'easy' | 'medium' | 'hard';
+  question: string;
+  options: string[];
+  correctAnswer: string;
+  explanation: string;
+  expertHint: string;
+}
+
+export interface KbcQuizResponse {
+  mode: KbcQuizMode;
+  questions: KbcQuestion[];
+  backupQuestions: KbcQuestion[];
+  liveStats: {
+    liveApiCount: number;
+    mathGeneratedCount: number;
+    gkCount: number;
+    sourceSummary: string;
+  };
+  fetchedAt: string;
 }
 
 export interface ArenaLeaderboardEntry {

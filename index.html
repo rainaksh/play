@@ -3,21 +3,3151 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>IOIS SYSTEM - Live Multiplayer Gaming Arena &amp; 7-Photo Slider</title>
-    <meta name="description" content="IOIS SYSTEM live multiplayer gaming arena including Connect-4 Royale, Ludo Party, Space Tic-Tac-Toe, Brain Trivia, Reflex Duel, Custom Rooms, and 7-Photo Highlight Slider." />
-    <meta name="theme-color" content="#059669" />
-    <meta property="og:title" content="IOIS SYSTEM - Live Multiplayer Gaming Arena &amp; 7-Photo Slider" />
-    <meta property="og:description" content="Play real-time multiplayer party games, customize your Verified Player ID, and explore the 7-Photo Highlight Slider." />
-    <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <link rel="manifest" href="./manifest.json" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='29' fill='%23041221' stroke='%23FBBF24' stroke-width='4'/%3E%3Cpath d='M22 20L26 12L32 16L38 12L42 20H22Z' fill='%23FDE047'/%3E%3Cpath d='M18 25H46L51 44C51.5 47 48.5 49.5 45.8 48L39 43H25L18.2 48C15.5 49.5 12.5 47 13 44L18 25Z' fill='%230F172A' stroke='%2334D399' stroke-width='2.5'/%3E%3Cpath d='M21 31V39M17 35H25' stroke='%2334D399' stroke-width='2.5' stroke-linecap='round'/%3E%3Ccircle cx='40.5' cy='32.5' r='2' fill='%2338BDF8'/%3E%3Ccircle cx='44.5' cy='36.5' r='2' fill='%23FDE047'/%3E%3C/svg%3E" />
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <title>RemoteDesk Live — P2P Screen Sharing &amp; Remote Support</title>
+    <meta
+      name="description"
+      content="Peer-to-peer remote desktop support, live screen sharing, encrypted WebRTC chat, and direct file transfer powered by PeerJS."
+    />
+    <meta name="theme-color" content="#EF443B" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231E293B'/%3E%3Crect x='10' y='14' width='30' height='22' rx='4' fill='none' stroke='%23EF443B' stroke-width='4'/%3E%3Crect x='24' y='28' width='30' height='22' rx='4' fill='%23EF443B'/%3E%3Cpath d='M35 35l8 4-8 4v-8z' fill='%23FFFFFF'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- Apply stored theme before first paint to prevent light/dark flash -->
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('remotedesk_theme');
+          var prefersDark =
+            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          if (saved === 'dark' || (!saved && prefersDark)) {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {
+          // Ignore storage errors
+        }
+      })();
+    </script>
+
+    <!-- Tailwind CSS via CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            colors: {
+              coral: {
+                50: '#FEF2F2',
+                100: '#FEE2E2',
+                500: '#EF443B',
+                600: '#DC2626',
+                700: '#B91C1C',
+              },
+            },
+            fontFamily: {
+              sans: ['Plus Jakarta Sans', 'system-ui', '-apple-system', 'sans-serif'],
+              mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+            },
+          },
+        },
+      };
+    </script>
+
+    <!-- PeerJS via CDN -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
+    <style>
+      .tabular-nums {
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* Subtle custom scrollbars for chat & transfer panels */
+      .desk-scroll::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+      .desk-scroll::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      .desk-scroll::-webkit-scrollbar-thumb {
+        background: rgba(148, 163, 184, 0.35);
+        border-radius: 9999px;
+      }
+      .desk-scroll::-webkit-scrollbar-thumb:hover {
+        background: rgba(148, 163, 184, 0.55);
+      }
+
+      /* Fullscreen stage layout adjustment */
+      #viewerStage:fullscreen {
+        width: 100vw;
+        height: 100vh;
+        border-radius: 0;
+        border: none;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          transition-duration: 0.01ms !important;
+          animation-duration: 0.01ms !important;
+        }
+      }
+    </style>
   </head>
-  <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased selection:bg-emerald-500 selection:text-white transition-colors duration-200">
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+
+  <body
+    class="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 font-sans antialiased transition-colors duration-200 selection:bg-[#EF443B] selection:text-white"
+  >
+    <!-- Top Navbar -->
+    <header
+      class="sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md"
+    >
+      <div
+        class="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4"
+      >
+        <!-- Brand Logo & Title -->
+        <div class="flex items-center gap-3 shrink-0">
+          <div
+            class="w-9 h-9 rounded-lg bg-[#1E293B] dark:bg-slate-800 border border-slate-700/60 flex items-center justify-center shrink-0"
+            aria-hidden="true"
+          >
+            <svg class="w-5 h-5" viewBox="0 0 32 32" fill="none">
+              <rect
+                x="4"
+                y="6"
+                width="15"
+                height="11"
+                rx="2"
+                stroke="#EF443B"
+                stroke-width="2.2"
+              />
+              <rect x="13" y="15" width="15" height="11" rx="2" fill="#EF443B" />
+              <path d="M18.5 18.2L23 20.5L18.5 22.8V18.2Z" fill="#FFFFFF" />
+            </svg>
+          </div>
+          <span
+            class="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap"
+          >
+            RemoteDesk Live
+          </span>
+        </div>
+
+        <!-- Live Connection Status Badge & Theme Toggle -->
+        <div class="flex items-center gap-3 shrink-0">
+          <div
+            id="statusBadge"
+            role="status"
+            aria-live="polite"
+            class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/50 dark:border-amber-800/60 dark:text-amber-300"
+          >
+            <span id="statusDot" class="w-2 h-2 rounded-full bg-amber-500"></span>
+            <span id="statusText">Connecting...</span>
+          </div>
+
+          <button
+            id="themeToggleBtn"
+            type="button"
+            aria-label="Toggle dark and light theme"
+            class="min-h-[40px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700/80 text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+          >
+            <!-- Sun Icon (shown in dark mode) -->
+            <svg
+              id="iconSun"
+              class="w-4 h-4 hidden dark:block"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2"></path>
+              <path d="M12 20v2"></path>
+              <path d="m4.93 4.93 1.41 1.41"></path>
+              <path d="m17.66 17.66 1.41 1.41"></path>
+              <path d="M2 12h2"></path>
+              <path d="M20 12h2"></path>
+              <path d="m6.34 17.66-1.41 1.41"></path>
+              <path d="m19.07 4.93-1.41 1.41"></path>
+            </svg>
+            <!-- Moon Icon (shown in light mode) -->
+            <svg
+              id="iconMoon"
+              class="w-4 h-4 block dark:hidden"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+            </svg>
+            <span id="themeToggleLabel" class="hidden sm:inline">Dark</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Content Container -->
+    <main class="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+      <!-- 2-Column Responsive Dashboard -->
+      <section
+        aria-label="Desk Connections"
+        class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch"
+      >
+        <!-- Left Card: This Desk - Share Your Screen -->
+        <div
+          class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 flex flex-col justify-between gap-6"
+        >
+          <div class="space-y-5">
+            <div class="flex items-start justify-between gap-4">
+              <div>
+                <h1 class="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+                  This Desk - Share Your Screen
+                </h1>
+                <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                  Share your 9-digit Desk ID with a trusted partner to start support.
+                </p>
+              </div>
+              <button
+                id="regenerateIdBtn"
+                type="button"
+                title="Generate new Desk ID"
+                aria-label="Generate new Desk ID"
+                class="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+              >
+                <svg
+                  class="w-4 h-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+                  <path d="M3 3v5h5"></path>
+                  <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
+                  <path d="M16 16h5v5"></path>
+                </svg>
+              </button>
+            </div>
+
+            <!-- 9-Digit Desk ID Display + Copy Button -->
+            <div
+              class="rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            >
+              <div class="min-w-0">
+                <div class="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  Your 9-Digit Desk ID
+                </div>
+                <div
+                  id="localDeskIdDisplay"
+                  class="mt-1 font-mono tabular-nums text-3xl sm:text-4xl font-bold tracking-wider text-slate-900 dark:text-white select-all truncate"
+                >
+                  --- --- ---
+                </div>
+              </div>
+
+              <button
+                id="copyIdBtn"
+                type="button"
+                class="min-h-[42px] px-4 py-2 rounded-lg bg-[#1E293B] hover:bg-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+              >
+                <svg
+                  id="copyIcon"
+                  class="w-4 h-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect>
+                  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path>
+                </svg>
+                <svg
+                  id="copiedIcon"
+                  class="w-4 h-4 hidden text-emerald-400"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <polyline points="20 6 9 17 4 12"></polyline>
+                </svg>
+                <span id="copyBtnLabel">Copy ID</span>
+              </button>
+            </div>
+
+            <!-- Auto-accept vs Ask Permission Toggle Switch -->
+            <div class="flex items-center justify-between gap-4 pt-1">
+              <div class="min-w-0">
+                <div
+                  id="autoAcceptTitle"
+                  class="text-sm font-semibold text-slate-900 dark:text-slate-100"
+                >
+                  Ask permission before sharing
+                </div>
+                <p
+                  id="autoAcceptSubtitle"
+                  class="text-xs text-slate-500 dark:text-slate-400 mt-0.5"
+                >
+                  Shows an Accept / Decline prompt when a partner requests access.
+                </p>
+              </div>
+
+              <button
+                id="autoAcceptToggle"
+                type="button"
+                role="switch"
+                aria-checked="false"
+                aria-labelledby="autoAcceptTitle"
+                class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-slate-300 dark:bg-slate-700 transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+              >
+                <span
+                  id="autoAcceptKnob"
+                  class="pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow transition-transform duration-200 translate-x-0"
+                ></span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Host Screen Share Primary CTA -->
+          <div
+            class="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3"
+          >
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <button
+                id="screenShareBtn"
+                type="button"
+                class="min-h-[44px] px-5 py-2.5 rounded-lg bg-[#1E293B] hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+              >
+                <svg
+                  class="w-4 h-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect width="20" height="14" x="2" y="3" rx="2"></rect>
+                  <line x1="8" x2="16" y1="21" y2="21"></line>
+                  <line x1="12" x2="12" y1="17" y2="21"></line>
+                </svg>
+                <span id="screenShareBtnLabel">Start Screen Share</span>
+              </button>
+
+              <button
+                id="switchScreenBtn"
+                type="button"
+                class="hidden min-h-[44px] px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold items-center gap-2 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+              >
+                Switch Screen
+              </button>
+            </div>
+
+            <div
+              id="localStreamMeta"
+              class="text-xs text-slate-500 dark:text-slate-400 tabular-nums"
+            >
+              No screen shared yet
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Card: Remote Desk - Connect to Partner -->
+        <div
+          class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 flex flex-col justify-between gap-6"
+        >
+          <div class="space-y-5">
+            <div>
+              <h2 class="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+                Remote Desk - Connect to Partner
+              </h2>
+              <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                Enter your partner's 9-digit Desk ID to view their screen, chat, or send files.
+              </p>
+            </div>
+
+            <!-- Partner ID Input -->
+            <div>
+              <label
+                for="remoteIdInput"
+                class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2"
+              >
+                Partner Desk ID
+              </label>
+              <div class="relative">
+                <input
+                  id="remoteIdInput"
+                  type="text"
+                  inputmode="numeric"
+                  autocomplete="off"
+                  maxlength="11"
+                  placeholder="123 456 789"
+                  class="w-full h-14 px-4 pr-11 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-slate-900 dark:text-white font-mono tabular-nums text-2xl font-bold tracking-wider placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-[#EF443B] focus:ring-2 focus:ring-[#EF443B]/20 transition-colors"
+                />
+                <button
+                  id="clearRemoteInputBtn"
+                  type="button"
+                  aria-label="Clear partner Desk ID"
+                  class="hidden absolute right-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800 items-center justify-center transition-colors"
+                >
+                  <svg
+                    class="w-4 h-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18"></path>
+                    <path d="m6 6 12 12"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Session Permission Checkboxes -->
+            <fieldset class="space-y-2">
+              <legend class="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Requested Session Permissions
+              </legend>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                <label
+                  class="min-h-[42px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 hover:border-slate-300 dark:hover:border-slate-700 flex items-center gap-2.5 cursor-pointer select-none transition-colors"
+                >
+                  <input
+                    id="permViewScreen"
+                    type="checkbox"
+                    checked
+                    class="w-4 h-4 rounded border-slate-300 text-[#EF443B] accent-[#EF443B] focus:ring-[#EF443B]"
+                  />
+                  <span class="text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                    View Screen
+                  </span>
+                </label>
+
+                <label
+                  class="min-h-[42px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 hover:border-slate-300 dark:hover:border-slate-700 flex items-center gap-2.5 cursor-pointer select-none transition-colors"
+                >
+                  <input
+                    id="permEnableChat"
+                    type="checkbox"
+                    checked
+                    class="w-4 h-4 rounded border-slate-300 text-[#EF443B] accent-[#EF443B] focus:ring-[#EF443B]"
+                  />
+                  <span class="text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                    Enable Chat
+                  </span>
+                </label>
+
+                <label
+                  class="min-h-[42px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 hover:border-slate-300 dark:hover:border-slate-700 flex items-center gap-2.5 cursor-pointer select-none transition-colors"
+                >
+                  <input
+                    id="permFileTransfer"
+                    type="checkbox"
+                    checked
+                    class="w-4 h-4 rounded border-slate-300 text-[#EF443B] accent-[#EF443B] focus:ring-[#EF443B]"
+                  />
+                  <span class="text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                    File Transfer
+                  </span>
+                </label>
+              </div>
+            </fieldset>
+          </div>
+
+          <!-- Connect / Disconnect Actions -->
+          <div
+            class="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3"
+          >
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <button
+                id="connectBtn"
+                type="button"
+                class="min-h-[44px] px-6 py-2.5 rounded-lg bg-[#EF443B] hover:bg-[#DC2626] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#EF443B]"
+              >
+                <svg
+                  class="w-4 h-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M5 12h14"></path>
+                  <path d="m12 5 7 7-7 7"></path>
+                </svg>
+                <span id="connectBtnLabel">Connect</span>
+              </button>
+
+              <button
+                id="disconnectCardBtn"
+                type="button"
+                class="hidden min-h-[44px] px-5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-sm font-semibold items-center gap-2 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+              >
+                Disconnect
+              </button>
+            </div>
+
+            <div class="text-xs text-slate-500 dark:text-slate-400">
+              End-to-end WebRTC Data &amp; Media
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Active Session Workspace (Revealed when connected) -->
+      <section
+        id="sessionWorkspace"
+        aria-label="Active Remote Session"
+        class="hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden transition-all duration-200"
+      >
+        <!-- Session Toolbar -->
+        <div
+          class="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-50/80 dark:bg-slate-900"
+        >
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span class="font-bold text-slate-900 dark:text-white">Active Session</span>
+            <span class="text-slate-400" aria-hidden="true">·</span>
+            <span
+              id="sessionPeerLabel"
+              class="font-mono tabular-nums font-semibold text-slate-700 dark:text-slate-200"
+            >
+              --- --- ---
+            </span>
+            <span class="text-slate-400" aria-hidden="true">·</span>
+            <span id="sessionRoleLabel" class="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Connected
+            </span>
+            <span class="text-slate-400" aria-hidden="true">·</span>
+            <span
+              id="sessionTimer"
+              class="font-mono tabular-nums text-xs font-semibold text-slate-600 dark:text-slate-300"
+            >
+              00:00
+            </span>
+          </div>
+
+          <div class="flex items-center gap-2.5 shrink-0">
+            <button
+              id="toggleDrawerBtn"
+              type="button"
+              class="min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+            >
+              <svg
+                class="w-4 h-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect width="18" height="18" x="3" y="3" rx="2"></rect>
+                <path d="M15 3v18"></path>
+              </svg>
+              <span id="toggleDrawerLabel">Hide Panel</span>
+              <span
+                id="drawerUnreadCount"
+                class="hidden font-mono tabular-nums text-[11px] font-bold text-[#EF443B]"
+              ></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Workspace Body: Live Screen Viewer + Collapsible Side Drawer -->
+        <div class="p-4 sm:p-5 flex flex-col lg:flex-row gap-4">
+          <!-- Responsive Live Screen Viewer -->
+          <div
+            id="viewerStage"
+            class="flex-1 min-w-0 relative rounded-xl bg-slate-950 border border-slate-800 overflow-hidden min-h-[300px] sm:min-h-[420px] lg:h-[540px] flex items-center justify-center"
+          >
+            <!-- Remote Stream Video -->
+            <video
+              id="remoteVideo"
+              autoplay
+              playsinline
+              class="hidden w-full h-full object-contain bg-black"
+            ></video>
+
+            <!-- Host Local Preview Video (shown to host while broadcasting) -->
+            <video
+              id="localPreviewVideo"
+              autoplay
+              playsinline
+              muted
+              class="hidden w-full h-full object-contain bg-black opacity-95"
+            ></video>
+
+            <!-- Host Broadcasting Pill Overlay (only when showing local preview) -->
+            <div
+              id="hostPreviewNotice"
+              class="hidden absolute top-3 left-3 px-3 py-1.5 rounded-lg bg-slate-900/90 border border-slate-700 text-xs font-semibold text-slate-100 pointer-events-none"
+            >
+              Your Screen Preview · Live to Partner
+            </div>
+
+            <!-- Waiting / Placeholder Overlay -->
+            <div
+              id="viewerPlaceholder"
+              class="px-6 py-10 text-center max-w-md mx-auto space-y-3"
+            >
+              <div
+                class="w-12 h-12 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 flex items-center justify-center mx-auto"
+              >
+                <svg
+                  class="w-6 h-6"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect width="20" height="14" x="2" y="3" rx="2"></rect>
+                  <line x1="8" x2="16" y1="21" y2="21"></line>
+                  <line x1="12" x2="12" y1="17" y2="21"></line>
+                </svg>
+              </div>
+              <h3 id="viewerPlaceholderTitle" class="text-base font-semibold text-white">
+                Waiting for live screen stream
+              </h3>
+              <p id="viewerPlaceholderDesc" class="text-xs text-slate-400 leading-relaxed">
+                The data channel is connected. You can chat or transfer files now, or start screen sharing anytime.
+              </p>
+              <div id="viewerPlaceholderActions" class="pt-1 hidden">
+                <button
+                  id="workspaceStartShareBtn"
+                  type="button"
+                  class="min-h-[40px] px-4 py-2 rounded-lg bg-[#EF443B] hover:bg-[#DC2626] text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors"
+                >
+                  Start Screen Share
+                </button>
+              </div>
+            </div>
+
+            <!-- Floating Viewer Control Bar -->
+            <div
+              class="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 max-w-[95%] px-2.5 py-2 rounded-xl bg-slate-900/90 backdrop-blur-md border border-slate-700/80 shadow-xl flex flex-wrap items-center justify-center gap-1.5 sm:gap-2"
+            >
+              <button
+                id="btnFullscreen"
+                type="button"
+                class="min-h-[40px] px-3 py-1.5 rounded-lg text-slate-200 hover:bg-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+              >
+                <svg
+                  class="w-4 h-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M8 3H5a2 2 0 0 0-2 2v3"></path>
+                  <path d="M21 8V5a2 2 0 0 0-2-2h-3"></path>
+                  <path d="M3 16v3a2 2 0 0 0 2 2h3"></path>
+                  <path d="M16 21h3a2 2 0 0 0 2-2v-3"></path>
+                </svg>
+                <span id="fullscreenBtnLabel">Fullscreen</span>
+              </button>
+
+              <button
+                id="btnToggleMute"
+                type="button"
+                class="min-h-[40px] px-3 py-1.5 rounded-lg text-slate-200 hover:bg-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+              >
+                <svg
+                  id="iconAudioOn"
+                  class="w-4 h-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                </svg>
+                <svg
+                  id="iconAudioMuted"
+                  class="w-4 h-4 hidden text-amber-400"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                  <line x1="22" x2="16" y1="9" y2="15"></line>
+                  <line x1="16" x2="22" y1="9" y2="15"></line>
+                </svg>
+                <span id="muteBtnLabel">Mute</span>
+              </button>
+
+              <button
+                id="btnScreenshot"
+                type="button"
+                class="min-h-[40px] px-3 py-1.5 rounded-lg text-slate-200 hover:bg-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+              >
+                <svg
+                  class="w-4 h-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"
+                  ></path>
+                  <circle cx="12" cy="13" r="3"></circle>
+                </svg>
+                <span>Screenshot</span>
+              </button>
+
+              <button
+                id="btnEndSession"
+                type="button"
+                class="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-[#EF443B] hover:bg-[#DC2626] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                <svg
+                  class="w-4 h-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
+                  <line x1="12" x2="12" y1="2" y2="12"></line>
+                </svg>
+                <span>End Session</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Collapsible Side Drawer (Chat + File Transfer) -->
+          <aside
+            id="sideDrawer"
+            class="w-full lg:w-[360px] xl:w-[380px] shrink-0 border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50 dark:bg-slate-950/60 flex flex-col h-[460px] lg:h-[540px] overflow-hidden"
+          >
+            <!-- Segmented Tabs -->
+            <div
+              role="tablist"
+              aria-label="Session Collaboration Tools"
+              class="p-1.5 bg-slate-100 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 grid grid-cols-2 gap-1 shrink-0"
+            >
+              <button
+                id="tabChatBtn"
+                type="button"
+                role="tab"
+                aria-selected="true"
+                class="min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm transition-colors whitespace-nowrap"
+              >
+                Live Chat <span id="tabChatBadge" class="hidden ml-1 text-[#EF443B] tabular-nums"></span>
+              </button>
+              <button
+                id="tabFilesBtn"
+                type="button"
+                role="tab"
+                aria-selected="false"
+                class="min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap"
+              >
+                File Transfer
+              </button>
+            </div>
+
+            <!-- Tab 1: Live Chat Panel -->
+            <div id="panelChat" role="tabpanel" class="flex-1 min-h-0 flex flex-col">
+              <div
+                id="chatDisabledNotice"
+                class="hidden m-3 p-3 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 text-xs text-amber-800 dark:text-amber-300"
+              >
+                Live Chat permission is disabled for this session.
+              </div>
+
+              <div
+                id="chatMessages"
+                class="flex-1 min-h-0 overflow-y-auto desk-scroll p-3.5 space-y-3"
+              >
+                <div
+                  id="chatEmptyState"
+                  class="h-full flex flex-col items-center justify-center text-center px-4 text-xs text-slate-400 dark:text-slate-500"
+                >
+                  No messages yet. Send a message below to collaborate in real time.
+                </div>
+              </div>
+
+              <form
+                id="chatForm"
+                class="p-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-2 shrink-0"
+              >
+                <input
+                  id="chatInput"
+                  type="text"
+                  maxlength="1000"
+                  placeholder="Type a message..."
+                  aria-label="Chat message"
+                  class="flex-1 min-w-0 h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#EF443B]"
+                />
+                <button
+                  id="chatSendBtn"
+                  type="submit"
+                  class="min-h-[40px] px-4 py-2 rounded-lg bg-[#EF443B] hover:bg-[#DC2626] text-white text-xs font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                >
+                  Send
+                </button>
+              </form>
+            </div>
+
+            <!-- Tab 2: File Transfer Panel -->
+            <div id="panelFiles" role="tabpanel" class="hidden flex-1 min-h-0 flex-col">
+              <div
+                id="fileDisabledNotice"
+                class="hidden m-3 p-3 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 text-xs text-amber-800 dark:text-amber-300"
+              >
+                File Transfer permission is disabled for this session.
+              </div>
+
+              <div class="p-3.5 space-y-3 flex-1 min-h-0 flex flex-col">
+                <!-- Drag and Drop Zone -->
+                <div
+                  id="fileDropZone"
+                  tabindex="0"
+                  role="button"
+                  aria-label="Select or drop a file up to 25 MB to send"
+                  class="rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-[#EF443B] dark:hover:border-[#EF443B] bg-white dark:bg-slate-900 p-4 text-center cursor-pointer transition-colors shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+                >
+                  <input id="fileInput" type="file" class="hidden" />
+                  <svg
+                    class="w-6 h-6 mx-auto text-slate-400 dark:text-slate-500"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="17 8 12 3 7 8"></polyline>
+                    <line x1="12" x2="12" y1="3" y2="15"></line>
+                  </svg>
+                  <div class="mt-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                    Drop a file here or click to browse
+                  </div>
+                  <div class="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    Direct WebRTC P2P transfer · Max 25 MB
+                  </div>
+                </div>
+
+                <!-- Live Progress Indicator -->
+                <div
+                  id="fileProgressBox"
+                  class="hidden rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2 shrink-0"
+                >
+                  <div class="flex items-center justify-between gap-2 text-xs">
+                    <span
+                      id="fileProgressName"
+                      class="font-semibold text-slate-800 dark:text-slate-200 truncate"
+                    >
+                      Transferring...
+                    </span>
+                    <span
+                      id="fileProgressPct"
+                      class="font-mono tabular-nums font-bold text-[#EF443B] shrink-0"
+                    >
+                      0%
+                    </span>
+                  </div>
+                  <div class="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      id="fileProgressBar"
+                      class="h-full bg-[#EF443B] transition-all duration-150"
+                      style="width: 0%"
+                    ></div>
+                  </div>
+                  <div
+                    id="fileProgressMeta"
+                    class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums"
+                  >
+                    Preparing chunks...
+                  </div>
+                </div>
+
+                <!-- Transfer History List -->
+                <div
+                  id="fileList"
+                  class="flex-1 min-h-0 overflow-y-auto desk-scroll space-y-2"
+                >
+                  <div
+                    id="fileEmptyState"
+                    class="py-8 text-center text-xs text-slate-400 dark:text-slate-500"
+                  >
+                    Sent and received files will appear here.
+                  </div>
+                </div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- Bottom Section: Recent Sessions -->
+      <section
+        aria-label="Recent Sessions"
+        class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+              Recent Sessions
+            </h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Last 5 connected Desk IDs saved locally in your browser for one-click reconnect.
+            </p>
+          </div>
+
+          <button
+            id="clearHistoryBtn"
+            type="button"
+            class="min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 transition-colors disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+          >
+            Clear History
+          </button>
+        </div>
+
+        <div id="recentSessionsList" class="divide-y divide-slate-200 dark:divide-slate-800"></div>
+      </section>
+    </main>
+
+    <!-- Incoming Connection Modal -->
+    <div
+      id="incomingModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="incomingModalTitle"
+      class="hidden fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4"
+    >
+      <div
+        class="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-5"
+      >
+        <div class="flex items-start gap-3.5">
+          <div
+            class="w-11 h-11 rounded-xl bg-[#EF443B]/10 text-[#EF443B] flex items-center justify-center shrink-0"
+          >
+            <svg
+              class="w-6 h-6"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect width="20" height="14" x="2" y="3" rx="2"></rect>
+              <line x1="8" x2="16" y1="21" y2="21"></line>
+              <line x1="12" x2="12" y1="17" y2="21"></line>
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <h3 id="incomingModalTitle" class="text-lg font-bold text-slate-900 dark:text-white">
+              Incoming Connection Request
+            </h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              A remote desk would like to connect to your session.
+            </p>
+          </div>
+        </div>
+
+        <div
+          class="rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 p-4 space-y-2"
+        >
+          <div class="text-xs text-slate-500 dark:text-slate-400">Requester Desk ID</div>
+          <div
+            id="incomingDeskId"
+            class="font-mono tabular-nums text-2xl font-bold tracking-wider text-slate-900 dark:text-white"
+          >
+            --- --- ---
+          </div>
+          <div
+            id="incomingPermsSummary"
+            class="text-xs font-medium text-slate-600 dark:text-slate-300 pt-1"
+          >
+            View Screen · Enable Chat · File Transfer
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end gap-3 pt-1">
+          <button
+            id="declineIncomingBtn"
+            type="button"
+            class="min-h-[42px] px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold transition-colors whitespace-nowrap"
+          >
+            Decline
+          </button>
+          <button
+            id="acceptIncomingBtn"
+            type="button"
+            class="min-h-[42px] px-5 py-2 rounded-lg bg-[#EF443B] hover:bg-[#DC2626] text-white text-sm font-semibold transition-colors whitespace-nowrap"
+          >
+            Accept
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notifications Stack -->
+    <div
+      id="toastContainer"
+      aria-live="polite"
+      class="fixed bottom-4 right-4 z-50 flex flex-col gap-2.5 max-w-sm w-[calc(100%-2rem)] pointer-events-none"
+    ></div>
+
+    <script>
+      (function () {
+        'use strict';
+
+        // ---------- Constants & Storage Keys ----------
+        var STORAGE_KEYS = {
+          THEME: 'remotedesk_theme',
+          AUTO_ACCEPT: 'remotedesk_auto_accept',
+          RECENT_SESSIONS: 'remotedesk_recent_sessions',
+        };
+        var MAX_FILE_BYTES = 25 * 1024 * 1024; // 25 MB
+        var FILE_CHUNK_SIZE = 64 * 1024; // 64 KB chunks for stable SCTP DataChannel streaming
+        var MAX_ID_RETRIES = 6;
+        var CONNECT_TIMEOUT_MS = 20000;
+
+        var ICE_SERVERS = [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' },
+        ];
+
+        // ---------- Application State ----------
+        var state = {
+          peer: null,
+          localDigits: '',
+          idRetries: 0,
+          autoAccept: loadBoolean(STORAGE_KEYS.AUTO_ACCEPT, false),
+          localStream: null,
+          activeDataConn: null,
+          activeMediaConn: null,
+          pendingIncomingConn: null,
+          pendingIncomingPayload: null,
+          connectTimeoutId: null,
+          sessionRole: null, // 'host' | 'viewer' | null
+          sessionAccepted: false,
+          sessionPermissions: {
+            viewScreen: true,
+            enableChat: true,
+            fileTransfer: true,
+          },
+          sessionStartTime: null,
+          sessionTimerInterval: null,
+          drawerOpen: true,
+          activeTab: 'chat', // 'chat' | 'files'
+          unreadChatCount: 0,
+          isTransferringFile: false,
+          incomingFiles: Object.create(null),
+          objectUrls: [],
+          copyResetTimer: null,
+        };
+
+        // ---------- DOM Elements ----------
+        var el = {
+          statusBadge: document.getElementById('statusBadge'),
+          statusDot: document.getElementById('statusDot'),
+          statusText: document.getElementById('statusText'),
+          themeToggleBtn: document.getElementById('themeToggleBtn'),
+          themeToggleLabel: document.getElementById('themeToggleLabel'),
+
+          localDeskIdDisplay: document.getElementById('localDeskIdDisplay'),
+          regenerateIdBtn: document.getElementById('regenerateIdBtn'),
+          copyIdBtn: document.getElementById('copyIdBtn'),
+          copyIcon: document.getElementById('copyIcon'),
+          copiedIcon: document.getElementById('copiedIcon'),
+          copyBtnLabel: document.getElementById('copyBtnLabel'),
+
+          autoAcceptToggle: document.getElementById('autoAcceptToggle'),
+          autoAcceptKnob: document.getElementById('autoAcceptKnob'),
+          autoAcceptTitle: document.getElementById('autoAcceptTitle'),
+          autoAcceptSubtitle: document.getElementById('autoAcceptSubtitle'),
+
+          screenShareBtn: document.getElementById('screenShareBtn'),
+          screenShareBtnLabel: document.getElementById('screenShareBtnLabel'),
+          switchScreenBtn: document.getElementById('switchScreenBtn'),
+          localStreamMeta: document.getElementById('localStreamMeta'),
+
+          remoteIdInput: document.getElementById('remoteIdInput'),
+          clearRemoteInputBtn: document.getElementById('clearRemoteInputBtn'),
+          permViewScreen: document.getElementById('permViewScreen'),
+          permEnableChat: document.getElementById('permEnableChat'),
+          permFileTransfer: document.getElementById('permFileTransfer'),
+          connectBtn: document.getElementById('connectBtn'),
+          connectBtnLabel: document.getElementById('connectBtnLabel'),
+          disconnectCardBtn: document.getElementById('disconnectCardBtn'),
+
+          sessionWorkspace: document.getElementById('sessionWorkspace'),
+          sessionPeerLabel: document.getElementById('sessionPeerLabel'),
+          sessionRoleLabel: document.getElementById('sessionRoleLabel'),
+          sessionTimer: document.getElementById('sessionTimer'),
+          toggleDrawerBtn: document.getElementById('toggleDrawerBtn'),
+          toggleDrawerLabel: document.getElementById('toggleDrawerLabel'),
+          drawerUnreadCount: document.getElementById('drawerUnreadCount'),
+
+          viewerStage: document.getElementById('viewerStage'),
+          remoteVideo: document.getElementById('remoteVideo'),
+          localPreviewVideo: document.getElementById('localPreviewVideo'),
+          hostPreviewNotice: document.getElementById('hostPreviewNotice'),
+          viewerPlaceholder: document.getElementById('viewerPlaceholder'),
+          viewerPlaceholderTitle: document.getElementById('viewerPlaceholderTitle'),
+          viewerPlaceholderDesc: document.getElementById('viewerPlaceholderDesc'),
+          viewerPlaceholderActions: document.getElementById('viewerPlaceholderActions'),
+          workspaceStartShareBtn: document.getElementById('workspaceStartShareBtn'),
+
+          btnFullscreen: document.getElementById('btnFullscreen'),
+          fullscreenBtnLabel: document.getElementById('fullscreenBtnLabel'),
+          btnToggleMute: document.getElementById('btnToggleMute'),
+          iconAudioOn: document.getElementById('iconAudioOn'),
+          iconAudioMuted: document.getElementById('iconAudioMuted'),
+          muteBtnLabel: document.getElementById('muteBtnLabel'),
+          btnScreenshot: document.getElementById('btnScreenshot'),
+          btnEndSession: document.getElementById('btnEndSession'),
+
+          sideDrawer: document.getElementById('sideDrawer'),
+          tabChatBtn: document.getElementById('tabChatBtn'),
+          tabChatBadge: document.getElementById('tabChatBadge'),
+          tabFilesBtn: document.getElementById('tabFilesBtn'),
+          panelChat: document.getElementById('panelChat'),
+          panelFiles: document.getElementById('panelFiles'),
+
+          chatDisabledNotice: document.getElementById('chatDisabledNotice'),
+          chatMessages: document.getElementById('chatMessages'),
+          chatEmptyState: document.getElementById('chatEmptyState'),
+          chatForm: document.getElementById('chatForm'),
+          chatInput: document.getElementById('chatInput'),
+          chatSendBtn: document.getElementById('chatSendBtn'),
+
+          fileDisabledNotice: document.getElementById('fileDisabledNotice'),
+          fileDropZone: document.getElementById('fileDropZone'),
+          fileInput: document.getElementById('fileInput'),
+          fileProgressBox: document.getElementById('fileProgressBox'),
+          fileProgressName: document.getElementById('fileProgressName'),
+          fileProgressPct: document.getElementById('fileProgressPct'),
+          fileProgressBar: document.getElementById('fileProgressBar'),
+          fileProgressMeta: document.getElementById('fileProgressMeta'),
+          fileList: document.getElementById('fileList'),
+          fileEmptyState: document.getElementById('fileEmptyState'),
+
+          recentSessionsList: document.getElementById('recentSessionsList'),
+          clearHistoryBtn: document.getElementById('clearHistoryBtn'),
+
+          incomingModal: document.getElementById('incomingModal'),
+          incomingDeskId: document.getElementById('incomingDeskId'),
+          incomingPermsSummary: document.getElementById('incomingPermsSummary'),
+          declineIncomingBtn: document.getElementById('declineIncomingBtn'),
+          acceptIncomingBtn: document.getElementById('acceptIncomingBtn'),
+
+          toastContainer: document.getElementById('toastContainer'),
+        };
+
+        // ---------- Utility Helpers ----------
+        function loadBoolean(key, fallback) {
+          try {
+            var val = localStorage.getItem(key);
+            if (val === 'true') return true;
+            if (val === 'false') return false;
+          } catch (e) {
+            // ignore
+          }
+          return fallback;
+        }
+
+        function saveBoolean(key, val) {
+          try {
+            localStorage.setItem(key, String(Boolean(val)));
+          } catch (e) {
+            // ignore
+          }
+        }
+
+        function generateNineDigits() {
+          var num;
+          if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+            var arr = new Uint32Array(1);
+            window.crypto.getRandomValues(arr);
+            num = 100000000 + (arr[0] % 900000000);
+          } else {
+            num = Math.floor(100000000 + Math.random() * 900000000);
+          }
+          return String(num);
+        }
+
+        function stripToDigits(value) {
+          return String(value || '').replace(/\D/g, '').slice(0, 9);
+        }
+
+        function formatDeskId(raw) {
+          var digits = stripToDigits(raw);
+          if (!digits) return '';
+          return digits.replace(/(\d{3})(?=\d)/g, '$1 ');
+        }
+
+        function toPeerId(digits) {
+          return 'desk-' + stripToDigits(digits);
+        }
+
+        function fromPeerId(peerId) {
+          var raw = String(peerId || '').replace(/^desk-/i, '');
+          var digits = stripToDigits(raw);
+          return digits.length === 9 ? formatDeskId(digits) : String(peerId || '');
+        }
+
+        function formatBytes(bytes) {
+          if (!bytes || bytes <= 0) return '0 B';
+          var units = ['B', 'KB', 'MB', 'GB'];
+          var idx = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
+          var val = bytes / Math.pow(1024, idx);
+          return (idx === 0 ? val : val.toFixed(val >= 10 ? 1 : 2)) + ' ' + units[idx];
+        }
+
+        function formatTime(ts) {
+          try {
+            return new Date(ts).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            });
+          } catch (e) {
+            return '';
+          }
+        }
+
+        function formatDateTime(ts) {
+          try {
+            return new Date(ts).toLocaleString([], {
+              month: 'short',
+              day: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+            });
+          } catch (e) {
+            return '';
+          }
+        }
+
+        function formatDuration(ms) {
+          var totalSec = Math.max(0, Math.floor(ms / 1000));
+          var mins = Math.floor(totalSec / 60);
+          var secs = totalSec % 60;
+          var hrs = Math.floor(mins / 60);
+          var pad = function (n) {
+            return n < 10 ? '0' + n : String(n);
+          };
+          if (hrs > 0) {
+            return pad(hrs) + ':' + pad(mins % 60) + ':' + pad(secs);
+          }
+          return pad(mins) + ':' + pad(secs);
+        }
+
+        // ---------- Toast Notifications ----------
+        function showToast(message, type) {
+          var kind = type || 'info';
+          var styles = {
+            info: 'bg-slate-900 text-white border-slate-700 dark:bg-slate-800 dark:border-slate-700',
+            success: 'bg-emerald-600 text-white border-emerald-500',
+            warning: 'bg-amber-600 text-white border-amber-500',
+            error: 'bg-[#EF443B] text-white border-red-400',
+          };
+
+          var toast = document.createElement('div');
+          toast.className =
+            'pointer-events-auto rounded-xl border px-4 py-3 shadow-lg text-xs sm:text-sm font-medium flex items-start justify-between gap-3 transition-all duration-200 opacity-0 translate-y-2 ' +
+            (styles[kind] || styles.info);
+
+          var msgSpan = document.createElement('span');
+          msgSpan.className = 'leading-snug';
+          msgSpan.textContent = message;
+
+          var closeBtn = document.createElement('button');
+          closeBtn.type = 'button';
+          closeBtn.setAttribute('aria-label', 'Dismiss notification');
+          closeBtn.className =
+            'text-white/80 hover:text-white shrink-0 font-bold text-sm leading-none px-1';
+          closeBtn.textContent = '×';
+
+          var removeToast = function () {
+            toast.classList.add('opacity-0', 'translate-y-2');
+            setTimeout(function () {
+              if (toast.parentNode) toast.parentNode.removeChild(toast);
+            }, 180);
+          };
+
+          closeBtn.addEventListener('click', removeToast);
+          toast.appendChild(msgSpan);
+          toast.appendChild(closeBtn);
+          el.toastContainer.appendChild(toast);
+
+          requestAnimationFrame(function () {
+            toast.classList.remove('opacity-0', 'translate-y-2');
+          });
+
+          setTimeout(removeToast, 4600);
+        }
+
+        // ---------- Theme Toggle ----------
+        function syncThemeLabel() {
+          var isDark = document.documentElement.classList.contains('dark');
+          el.themeToggleLabel.textContent = isDark ? 'Light' : 'Dark';
+        }
+
+        function toggleTheme() {
+          var isDark = document.documentElement.classList.toggle('dark');
+          try {
+            localStorage.setItem(STORAGE_KEYS.THEME, isDark ? 'dark' : 'light');
+          } catch (e) {
+            // ignore
+          }
+          syncThemeLabel();
+        }
+
+        // ---------- Navbar Status Badge ----------
+        function setStatusBadge(status) {
+          // status: 'ready' | 'connecting' | 'connected' | 'error'
+          var badgeBase =
+            'inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap';
+          var dotBase = 'w-2 h-2 rounded-full';
+
+          if (status === 'ready') {
+            el.statusBadge.className =
+              badgeBase +
+              ' bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/50 dark:border-emerald-800/60 dark:text-emerald-300';
+            el.statusDot.className = dotBase + ' bg-emerald-500';
+            el.statusText.textContent = 'Ready';
+          } else if (status === 'connected') {
+            el.statusBadge.className =
+              badgeBase +
+              ' bg-blue-50 border-blue-200 text-blue-800 dark:bg-blue-950/50 dark:border-blue-800/60 dark:text-blue-300';
+            el.statusDot.className = dotBase + ' bg-blue-500';
+            el.statusText.textContent = 'Connected';
+          } else if (status === 'error') {
+            el.statusBadge.className =
+              badgeBase +
+              ' bg-rose-50 border-rose-200 text-rose-800 dark:bg-rose-950/50 dark:border-rose-800/60 dark:text-rose-300';
+            el.statusDot.className = dotBase + ' bg-rose-500';
+            el.statusText.textContent = 'Disconnected';
+          } else {
+            el.statusBadge.className =
+              badgeBase +
+              ' bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/50 dark:border-amber-800/60 dark:text-amber-300';
+            el.statusDot.className = dotBase + ' bg-amber-500';
+            el.statusText.textContent = 'Connecting...';
+          }
+        }
+
+        // ---------- Auto-accept Switch UI ----------
+        function renderAutoAcceptSwitch() {
+          el.autoAcceptToggle.setAttribute('aria-checked', String(state.autoAccept));
+          if (state.autoAccept) {
+            el.autoAcceptToggle.classList.remove('bg-slate-300', 'dark:bg-slate-700');
+            el.autoAcceptToggle.classList.add('bg-[#EF443B]');
+            el.autoAcceptKnob.classList.remove('translate-x-0');
+            el.autoAcceptKnob.classList.add('translate-x-5');
+            el.autoAcceptTitle.textContent = 'Auto-accept incoming connections';
+            el.autoAcceptSubtitle.textContent =
+              'Incoming partners join immediately without a permission popup.';
+          } else {
+            el.autoAcceptToggle.classList.remove('bg-[#EF443B]');
+            el.autoAcceptToggle.classList.add('bg-slate-300', 'dark:bg-slate-700');
+            el.autoAcceptKnob.classList.remove('translate-x-5');
+            el.autoAcceptKnob.classList.add('translate-x-0');
+            el.autoAcceptTitle.textContent = 'Ask permission before sharing';
+            el.autoAcceptSubtitle.textContent =
+              'Shows an Accept / Decline prompt when a partner requests access.';
+          }
+        }
+
+        // ---------- Recent Sessions (localStorage) ----------
+        function getRecentSessions() {
+          try {
+            var raw = localStorage.getItem(STORAGE_KEYS.RECENT_SESSIONS);
+            var parsed = raw ? JSON.parse(raw) : [];
+            return Array.isArray(parsed) ? parsed : [];
+          } catch (e) {
+            return [];
+          }
+        }
+
+        function saveRecentSession(deskDigits, role) {
+          var clean = stripToDigits(deskDigits);
+          if (clean.length !== 9) return;
+          var list = getRecentSessions().filter(function (item) {
+            return item && item.id !== clean;
+          });
+          list.unshift({
+            id: clean,
+            role: role || 'Outgoing',
+            timestamp: Date.now(),
+          });
+          var trimmed = list.slice(0, 5);
+          try {
+            localStorage.setItem(STORAGE_KEYS.RECENT_SESSIONS, JSON.stringify(trimmed));
+          } catch (e) {
+            // ignore
+          }
+          renderRecentSessions();
+        }
+
+        function renderRecentSessions() {
+          var list = getRecentSessions();
+          el.recentSessionsList.innerHTML = '';
+          el.clearHistoryBtn.disabled = list.length === 0;
+
+          if (list.length === 0) {
+            var empty = document.createElement('div');
+            empty.className = 'py-6 text-center text-xs text-slate-400 dark:text-slate-500';
+            empty.textContent =
+              'No recent sessions yet. Connect to a Desk ID above to save quick-reconnect history.';
+            el.recentSessionsList.appendChild(empty);
+            return;
+          }
+
+          list.forEach(function (entry) {
+            var row = document.createElement('div');
+            row.className =
+              'py-3 flex flex-wrap items-center justify-between gap-3 first:pt-1 last:pb-1';
+
+            var left = document.createElement('div');
+            left.className = 'min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1';
+
+            var idSpan = document.createElement('span');
+            idSpan.className =
+              'font-mono tabular-nums text-sm font-bold text-slate-900 dark:text-white tracking-wide';
+            idSpan.textContent = formatDeskId(entry.id);
+
+            var sep1 = document.createElement('span');
+            sep1.className = 'text-slate-400 text-xs';
+            sep1.setAttribute('aria-hidden', 'true');
+            sep1.textContent = '·';
+
+            var roleSpan = document.createElement('span');
+            roleSpan.className = 'text-xs font-medium text-slate-600 dark:text-slate-300';
+            roleSpan.textContent = entry.role || 'Session';
+
+            var sep2 = document.createElement('span');
+            sep2.className = 'text-slate-400 text-xs';
+            sep2.setAttribute('aria-hidden', 'true');
+            sep2.textContent = '·';
+
+            var timeSpan = document.createElement('span');
+            timeSpan.className = 'text-xs text-slate-500 dark:text-slate-400 tabular-nums';
+            timeSpan.textContent = formatDateTime(entry.timestamp);
+
+            left.appendChild(idSpan);
+            left.appendChild(sep1);
+            left.appendChild(roleSpan);
+            left.appendChild(sep2);
+            left.appendChild(timeSpan);
+
+            var reconnectBtn = document.createElement('button');
+            reconnectBtn.type = 'button';
+            reconnectBtn.className =
+              'min-h-[40px] px-4 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-[#EF443B] hover:text-[#EF443B] text-slate-800 dark:text-slate-100 text-xs font-semibold transition-colors whitespace-nowrap shrink-0';
+            reconnectBtn.textContent = 'Reconnect';
+            reconnectBtn.addEventListener('click', function () {
+              el.remoteIdInput.value = formatDeskId(entry.id);
+              syncClearInputButton();
+              initiateConnection();
+            });
+
+            row.appendChild(left);
+            row.appendChild(reconnectBtn);
+            el.recentSessionsList.appendChild(row);
+          });
+        }
+
+        // ---------- PeerJS Initialization & Signaling ----------
+        function initPeer(preferredDigits) {
+          if (typeof window.Peer === 'undefined') {
+            setStatusBadge('error');
+            showToast(
+              'PeerJS library failed to load. Check your internet connection and reload.',
+              'error'
+            );
+            return;
+          }
+
+          if (state.peer) {
+            try {
+              state.peer.destroy();
+            } catch (e) {
+              // ignore
+            }
+            state.peer = null;
+          }
+
+          setStatusBadge('connecting');
+          var digits = preferredDigits || generateNineDigits();
+          state.localDigits = digits;
+          el.localDeskIdDisplay.textContent = formatDeskId(digits);
+
+          var peerInstance;
+          try {
+            peerInstance = new window.Peer(toPeerId(digits), {
+              debug: 0,
+              config: {
+                iceServers: ICE_SERVERS,
+              },
+            });
+          } catch (err) {
+            setStatusBadge('error');
+            showToast('Unable to initialize WebRTC peer: ' + (err.message || err), 'error');
+            return;
+          }
+
+          state.peer = peerInstance;
+
+          peerInstance.on('open', function (assignedId) {
+            state.idRetries = 0;
+            state.localDigits = stripToDigits(assignedId.replace(/^desk-/i, '')) || digits;
+            el.localDeskIdDisplay.textContent = formatDeskId(state.localDigits);
+            if (!state.sessionAccepted) {
+              setStatusBadge('ready');
+            }
+          });
+
+          peerInstance.on('connection', function (incomingConn) {
+            handleIncomingDataConnection(incomingConn);
+          });
+
+          peerInstance.on('call', function (incomingCall) {
+            handleIncomingMediaCall(incomingCall);
+          });
+
+          peerInstance.on('disconnected', function () {
+            if (!state.peer || state.peer.destroyed) return;
+            setStatusBadge('connecting');
+            try {
+              state.peer.reconnect();
+            } catch (e) {
+              setStatusBadge('error');
+            }
+          });
+
+          peerInstance.on('close', function () {
+            if (state.peer === peerInstance) {
+              setStatusBadge('error');
+            }
+          });
+
+          peerInstance.on('error', function (err) {
+            var errType = err && err.type ? err.type : 'unknown';
+
+            if (errType === 'unavailable-id') {
+              if (state.idRetries < MAX_ID_RETRIES) {
+                state.idRetries += 1;
+                showToast('Desk ID collision detected. Assigning a fresh Desk ID...', 'warning');
+                initPeer(generateNineDigits());
+              } else {
+                setStatusBadge('error');
+                showToast('Could not reserve a unique Desk ID. Click regenerate to retry.', 'error');
+              }
+              return;
+            }
+
+            if (errType === 'peer-unavailable') {
+              clearConnectTimeout();
+              cleanupPartialDial();
+              setStatusBadge(state.peer && state.peer.open ? 'ready' : 'error');
+              showToast(
+                'Partner Desk ID not found or offline. Ask your partner to keep RemoteDesk Live open.',
+                'error'
+              );
+              return;
+            }
+
+            if (errType === 'network' || errType === 'server-error' || errType === 'socket-error') {
+              setStatusBadge('error');
+              showToast('Signaling connection issue (' + errType + '). Please check your network.', 'error');
+              return;
+            }
+
+            showToast('Connection notice: ' + (err.message || errType), 'warning');
+          });
+        }
+
+        // ---------- Screen Capture (getDisplayMedia) ----------
+        async function startOrSwitchScreenShare(isSwitch) {
+          if (
+            !navigator.mediaDevices ||
+            typeof navigator.mediaDevices.getDisplayMedia !== 'function'
+          ) {
+            showToast(
+              'Screen sharing is not supported in this browser or context (requires HTTPS).',
+              'error'
+            );
+            return;
+          }
+
+          var capturedStream = null;
+          try {
+            capturedStream = await navigator.mediaDevices.getDisplayMedia({
+              video: { cursor: 'always' },
+              audio: true,
+            });
+          } catch (firstErr) {
+            // If system audio flag causes Overconstrained / NotSupported in some browsers, retry video-only
+            if (
+              firstErr &&
+              firstErr.name !== 'NotAllowedError' &&
+              firstErr.name !== 'AbortError'
+            ) {
+              try {
+                capturedStream = await navigator.mediaDevices.getDisplayMedia({
+                  video: true,
+                  audio: false,
+                });
+              } catch (fallbackErr) {
+                handleCaptureError(fallbackErr);
+                return;
+              }
+            } else {
+              handleCaptureError(firstErr);
+              return;
+            }
+          }
+
+          if (!capturedStream) return;
+
+          // Cleanly replace any existing local stream
+          if (state.localStream) {
+            stopStreamTracksOnly(state.localStream);
+          }
+
+          state.localStream = capturedStream;
+
+          // Listen for native browser "Stop sharing" bar click
+          capturedStream.getVideoTracks().forEach(function (track) {
+            track.addEventListener('ended', function () {
+              if (state.localStream === capturedStream) {
+                stopScreenShare(true);
+              }
+            });
+          });
+
+          updateScreenShareControls();
+          updateViewerStage();
+
+          if (state.activeDataConn && state.activeDataConn.open && state.sessionAccepted) {
+            if (state.sessionPermissions.viewScreen === false) {
+              showToast('Partner connected without View Screen permission; stream not sent.', 'warning');
+            } else {
+              pushLocalStreamToActivePeer();
+              showToast(
+                isSwitch ? 'Switched shared screen for partner.' : 'Screen share started for partner.',
+                'success'
+              );
+            }
+          } else {
+            showToast('Screen capture ready. Waiting for a partner or incoming connection.', 'success');
+          }
+        }
+
+        function handleCaptureError(err) {
+          var name = err && err.name ? err.name : '';
+          if (name === 'NotAllowedError' || name === 'AbortError') {
+            showToast('Screen sharing was cancelled.', 'info');
+          } else {
+            showToast(
+              'Unable to capture screen: ' + (err && err.message ? err.message : 'Permission denied'),
+              'error'
+            );
+          }
+        }
+
+        function stopStreamTracksOnly(stream) {
+          if (!stream) return;
+          try {
+            stream.getTracks().forEach(function (t) {
+              t.stop();
+            });
+          } catch (e) {
+            // ignore
+          }
+        }
+
+        function stopScreenShare(fromBrowserBar) {
+          if (state.localStream) {
+            stopStreamTracksOnly(state.localStream);
+            state.localStream = null;
+          }
+
+          if (state.sessionRole === 'host' && state.activeMediaConn) {
+            try {
+              state.activeMediaConn.close();
+            } catch (e) {
+              // ignore
+            }
+            state.activeMediaConn = null;
+          }
+
+          if (state.activeDataConn && state.activeDataConn.open) {
+            safeSendData(state.activeDataConn, { type: 'screen-stopped' });
+          }
+
+          updateScreenShareControls();
+          updateViewerStage();
+
+          if (fromBrowserBar) {
+            showToast('Screen sharing stopped from browser bar.', 'info');
+          } else {
+            showToast('Screen sharing stopped.', 'info');
+          }
+        }
+
+        function updateScreenShareControls() {
+          if (state.localStream) {
+            el.screenShareBtnLabel.textContent = 'Stop Sharing';
+            el.screenShareBtn.className =
+              'min-h-[44px] px-5 py-2.5 rounded-lg bg-[#EF443B] hover:bg-[#DC2626] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]';
+            el.switchScreenBtn.classList.remove('hidden');
+            el.switchScreenBtn.classList.add('inline-flex');
+
+            var vTrack = state.localStream.getVideoTracks()[0];
+            var aTracks = state.localStream.getAudioTracks();
+            var settings = vTrack && typeof vTrack.getSettings === 'function' ? vTrack.getSettings() : {};
+            var resText =
+              settings.width && settings.height ? settings.width + '×' + settings.height : 'Live video';
+            el.localStreamMeta.textContent =
+              'Sharing active · ' +
+              resText +
+              (aTracks.length > 0 ? ' · Audio on' : ' · Video only');
+          } else {
+            el.screenShareBtnLabel.textContent = 'Start Screen Share';
+            el.screenShareBtn.className =
+              'min-h-[44px] px-5 py-2.5 rounded-lg bg-[#1E293B] hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]';
+            el.switchScreenBtn.classList.add('hidden');
+            el.switchScreenBtn.classList.remove('inline-flex');
+            el.localStreamMeta.textContent = 'No screen shared yet';
+          }
+        }
+
+        function pushLocalStreamToActivePeer() {
+          if (!state.peer || !state.localStream || !state.activeDataConn || !state.activeDataConn.open) {
+            return;
+          }
+          if (state.activeMediaConn) {
+            try {
+              state.activeMediaConn.close();
+            } catch (e) {
+              // ignore
+            }
+            state.activeMediaConn = null;
+          }
+
+          try {
+            var call = state.peer.call(state.activeDataConn.peer, state.localStream, {
+              metadata: { deskId: state.localDigits },
+            });
+            state.activeMediaConn = call;
+
+            call.on('close', function () {
+              if (state.activeMediaConn === call) {
+                state.activeMediaConn = null;
+              }
+            });
+
+            call.on('error', function (err) {
+              showToast('Media stream error: ' + (err.message || err.type || 'Unknown'), 'warning');
+            });
+          } catch (err) {
+            showToast('Failed to send screen stream: ' + (err.message || err), 'error');
+          }
+        }
+
+        // ---------- Outgoing Connection (Viewer) ----------
+        function clearConnectTimeout() {
+          if (state.connectTimeoutId) {
+            clearTimeout(state.connectTimeoutId);
+            state.connectTimeoutId = null;
+          }
+        }
+
+        function cleanupPartialDial() {
+          if (state.activeDataConn && !state.sessionAccepted) {
+            try {
+              state.activeDataConn.close();
+            } catch (e) {
+              // ignore
+            }
+            state.activeDataConn = null;
+          }
+          el.connectBtn.disabled = false;
+          el.connectBtnLabel.textContent = 'Connect';
+          if (!state.sessionAccepted) {
+            el.disconnectCardBtn.classList.add('hidden');
+            el.disconnectCardBtn.classList.remove('inline-flex');
+          }
+        }
+
+        function initiateConnection() {
+          if (!state.peer || !state.peer.open) {
+            showToast('Still connecting to signaling network. Please wait a moment.', 'warning');
+            return;
+          }
+          if (state.activeDataConn) {
+            showToast('A session or connection attempt is already active.', 'warning');
+            return;
+          }
+
+          var targetDigits = stripToDigits(el.remoteIdInput.value);
+          if (targetDigits.length !== 9) {
+            showToast('Please enter a valid 9-digit partner Desk ID.', 'error');
+            el.remoteIdInput.focus();
+            return;
+          }
+          if (targetDigits === state.localDigits) {
+            showToast('You cannot connect to your own Desk ID. Open a second tab to test.', 'warning');
+            return;
+          }
+
+          var permissions = {
+            viewScreen: Boolean(el.permViewScreen.checked),
+            enableChat: Boolean(el.permEnableChat.checked),
+            fileTransfer: Boolean(el.permFileTransfer.checked),
+          };
+
+          if (!permissions.viewScreen && !permissions.enableChat && !permissions.fileTransfer) {
+            showToast('Enable at least one session permission before connecting.', 'warning');
+            return;
+          }
+
+          setStatusBadge('connecting');
+          el.connectBtn.disabled = true;
+          el.connectBtnLabel.textContent = 'Connecting...';
+          el.disconnectCardBtn.classList.remove('hidden');
+          el.disconnectCardBtn.classList.add('inline-flex');
+
+          var targetPeerId = toPeerId(targetDigits);
+          var conn;
+          try {
+            conn = state.peer.connect(targetPeerId, {
+              reliable: true,
+              metadata: {
+                fromDeskId: state.localDigits,
+                permissions: permissions,
+              },
+            });
+          } catch (err) {
+            cleanupPartialDial();
+            setStatusBadge('ready');
+            showToast('Could not initiate connection: ' + (err.message || err), 'error');
+            return;
+          }
+
+          state.activeDataConn = conn;
+          state.sessionRole = 'viewer';
+          state.sessionAccepted = false;
+          state.sessionPermissions = permissions;
+
+          clearConnectTimeout();
+          state.connectTimeoutId = setTimeout(function () {
+            if (!state.sessionAccepted && state.activeDataConn === conn) {
+              cleanupPartialDial();
+              setStatusBadge(state.peer && state.peer.open ? 'ready' : 'error');
+              showToast(
+                'Connection timed out. Ensure the partner has accepted or is online.',
+                'error'
+              );
+            }
+          }, CONNECT_TIMEOUT_MS);
+
+          conn.on('open', function () {
+            safeSendData(conn, {
+              type: 'session-request',
+              fromDeskId: state.localDigits,
+              permissions: permissions,
+            });
+            showToast('Waiting for partner (' + formatDeskId(targetDigits) + ') to accept...', 'info');
+          });
+
+          conn.on('data', function (payload) {
+            handleDataMessage(conn, payload);
+          });
+
+          conn.on('close', function () {
+            handleConnectionClosed(conn, 'Partner closed the connection.');
+          });
+
+          conn.on('error', function (err) {
+            clearConnectTimeout();
+            if (!state.sessionAccepted) {
+              cleanupPartialDial();
+              setStatusBadge(state.peer && state.peer.open ? 'ready' : 'error');
+            }
+            showToast('Data connection error: ' + (err.message || err.type || 'Unknown'), 'error');
+          });
+        }
+
+        // ---------- Incoming Data Connection (Host) ----------
+        function handleIncomingDataConnection(conn) {
+          // Reject if already in an active session or pending prompt
+          if (state.activeDataConn || state.pendingIncomingConn) {
+            conn.on('open', function () {
+              safeSendData(conn, {
+                type: 'session-rejected',
+                reason: 'Partner is currently busy in another session.',
+              });
+              setTimeout(function () {
+                try {
+                  conn.close();
+                } catch (e) {
+                  // ignore
+                }
+              }, 200);
+            });
+            return;
+          }
+
+          var meta = conn.metadata || {};
+          var initialPerms = sanitizePermissions(meta.permissions);
+
+          conn.on('data', function (payload) {
+            if (payload && payload.type === 'session-request' && !state.sessionAccepted) {
+              processSessionRequest(conn, payload);
+              return;
+            }
+            handleDataMessage(conn, payload);
+          });
+
+          conn.on('close', function () {
+            if (state.pendingIncomingConn === conn) {
+              hideIncomingModal();
+              state.pendingIncomingConn = null;
+              state.pendingIncomingPayload = null;
+              showToast('Incoming caller disconnected before accepting.', 'info');
+              return;
+            }
+            handleConnectionClosed(conn, 'Partner disconnected.');
+          });
+
+          conn.on('error', function (err) {
+            if (state.pendingIncomingConn === conn) {
+              hideIncomingModal();
+              state.pendingIncomingConn = null;
+            }
+            showToast('Incoming connection error: ' + (err.message || err.type || 'Unknown'), 'error');
+          });
+
+          // If metadata already carries request info on open and request packet hasn't arrived yet
+          conn.on('open', function () {
+            if (!state.sessionAccepted && !state.pendingIncomingConn && meta.fromDeskId) {
+              // Wait briefly for explicit session-request packet; fallback if needed
+              setTimeout(function () {
+                if (
+                  conn.open &&
+                  !state.sessionAccepted &&
+                  !state.pendingIncomingConn &&
+                  state.activeDataConn !== conn
+                ) {
+                  processSessionRequest(conn, {
+                    type: 'session-request',
+                    fromDeskId: meta.fromDeskId,
+                    permissions: initialPerms,
+                  });
+                }
+              }, 350);
+            }
+          });
+        }
+
+        function sanitizePermissions(raw) {
+          var p = raw || {};
+          return {
+            viewScreen: p.viewScreen !== false,
+            enableChat: p.enableChat !== false,
+            fileTransfer: p.fileTransfer !== false,
+          };
+        }
+
+        function processSessionRequest(conn, payload) {
+          if (state.activeDataConn || state.pendingIncomingConn) return;
+          var perms = sanitizePermissions(payload.permissions);
+
+          if (state.autoAccept) {
+            acceptSessionRequest(conn, perms);
+          } else {
+            state.pendingIncomingConn = conn;
+            state.pendingIncomingPayload = {
+              fromDeskId: payload.fromDeskId || fromPeerId(conn.peer),
+              permissions: perms,
+            };
+            showIncomingModal(state.pendingIncomingPayload);
+          }
+        }
+
+        function showIncomingModal(info) {
+          el.incomingDeskId.textContent = formatDeskId(info.fromDeskId || '');
+          var labels = [];
+          if (info.permissions.viewScreen) labels.push('View Screen');
+          if (info.permissions.enableChat) labels.push('Enable Chat');
+          if (info.permissions.fileTransfer) labels.push('File Transfer');
+          el.incomingPermsSummary.textContent =
+            labels.length > 0 ? 'Requested: ' + labels.join(' · ') : 'Basic Connection';
+          el.incomingModal.classList.remove('hidden');
+          el.acceptIncomingBtn.focus();
+        }
+
+        function hideIncomingModal() {
+          el.incomingModal.classList.add('hidden');
+        }
+
+        function acceptSessionRequest(conn, perms) {
+          state.pendingIncomingConn = null;
+          state.pendingIncomingPayload = null;
+          hideIncomingModal();
+
+          state.activeDataConn = conn;
+          state.sessionRole = 'host';
+          state.sessionAccepted = true;
+          state.sessionPermissions = perms;
+
+          safeSendData(conn, {
+            type: 'session-accepted',
+            hostDeskId: state.localDigits,
+            permissions: perms,
+          });
+
+          enterActiveSession(conn.peer, 'host', perms);
+          saveRecentSession(conn.peer.replace(/^desk-/i, ''), 'Incoming');
+
+          if (state.localStream && perms.viewScreen) {
+            pushLocalStreamToActivePeer();
+          }
+          showToast('Connected to Desk ' + fromPeerId(conn.peer) + '.', 'success');
+        }
+
+        function declineIncomingRequest() {
+          var conn = state.pendingIncomingConn;
+          state.pendingIncomingConn = null;
+          state.pendingIncomingPayload = null;
+          hideIncomingModal();
+          if (conn) {
+            safeSendData(conn, {
+              type: 'session-rejected',
+              reason: 'Host declined your connection request.',
+            });
+            setTimeout(function () {
+              try {
+                conn.close();
+              } catch (e) {
+                // ignore
+              }
+            }, 200);
+          }
+          showToast('Incoming connection declined.', 'info');
+        }
+
+        // ---------- Incoming MediaConnection (Viewer) ----------
+        function handleIncomingMediaCall(call) {
+          // Only accept media call from our active session partner
+          if (
+            !state.activeDataConn ||
+            !state.sessionAccepted ||
+            call.peer !== state.activeDataConn.peer ||
+            !state.sessionPermissions.viewScreen
+          ) {
+            try {
+              call.close();
+            } catch (e) {
+              // ignore
+            }
+            return;
+          }
+
+          if (state.activeMediaConn && state.activeMediaConn !== call) {
+            try {
+              state.activeMediaConn.close();
+            } catch (e) {
+              // ignore
+            }
+          }
+
+          state.activeMediaConn = call;
+
+          try {
+            call.answer(); // Viewer answers receive-only stream
+          } catch (err) {
+            showToast('Failed to answer screen stream: ' + (err.message || err), 'error');
+            return;
+          }
+
+          call.on('stream', function (remoteStream) {
+            attachRemoteStream(remoteStream);
+          });
+
+          call.on('close', function () {
+            if (state.activeMediaConn === call) {
+              state.activeMediaConn = null;
+              clearRemoteVideo();
+            }
+          });
+
+          call.on('error', function (err) {
+            showToast('Screen stream error: ' + (err.message || err.type || 'Unknown'), 'warning');
+          });
+        }
+
+        function attachRemoteStream(stream) {
+          el.remoteVideo.srcObject = stream;
+          el.remoteVideo.classList.remove('hidden');
+          el.localPreviewVideo.classList.add('hidden');
+          el.hostPreviewNotice.classList.add('hidden');
+          el.viewerPlaceholder.classList.add('hidden');
+
+          // Attempt playback; fallback to muted if browser autoplay policy requires user click
+          var playPromise = el.remoteVideo.play();
+          if (playPromise && typeof playPromise.catch === 'function') {
+            playPromise.catch(function () {
+              el.remoteVideo.muted = true;
+              syncMuteButtonUI();
+              el.remoteVideo.play().catch(function () {});
+              showToast(
+                'Browser muted remote audio automatically. Click Unmute in the viewer bar to listen.',
+                'info'
+              );
+            });
+          }
+
+          stream.getTracks().forEach(function (track) {
+            track.addEventListener('ended', function () {
+              if (el.remoteVideo.srcObject === stream) {
+                clearRemoteVideo();
+              }
+            });
+          });
+        }
+
+        function clearRemoteVideo() {
+          el.remoteVideo.pause();
+          el.remoteVideo.srcObject = null;
+          el.remoteVideo.classList.add('hidden');
+          updateViewerStage();
+        }
+
+        // ---------- Data Message Router ----------
+        function safeSendData(conn, payload) {
+          if (!conn || !conn.open) return false;
+          try {
+            conn.send(payload);
+            return true;
+          } catch (err) {
+            showToast('Failed to transmit data: ' + (err.message || err), 'error');
+            return false;
+          }
+        }
+
+        function handleDataMessage(conn, payload) {
+          if (!payload || typeof payload !== 'object') return;
+
+          switch (payload.type) {
+            case 'session-accepted': {
+              clearConnectTimeout();
+              state.sessionAccepted = true;
+              state.sessionPermissions = sanitizePermissions(payload.permissions);
+              enterActiveSession(conn.peer, 'viewer', state.sessionPermissions);
+              saveRecentSession(conn.peer.replace(/^desk-/i, ''), 'Outgoing');
+              showToast('Connected to Desk ' + fromPeerId(conn.peer) + '!', 'success');
+              break;
+            }
+
+            case 'session-rejected': {
+              clearConnectTimeout();
+              var reason = payload.reason || 'Partner declined the connection request.';
+              cleanupPartialDial();
+              state.activeDataConn = null;
+              state.sessionRole = null;
+              setStatusBadge(state.peer && state.peer.open ? 'ready' : 'error');
+              showToast(reason, 'warning');
+              break;
+            }
+
+            case 'session-end': {
+              handleConnectionClosed(conn, payload.reason || 'Partner ended the session.');
+              break;
+            }
+
+            case 'screen-stopped': {
+              if (state.activeMediaConn && state.sessionRole === 'viewer') {
+                try {
+                  state.activeMediaConn.close();
+                } catch (e) {
+                  // ignore
+                }
+                state.activeMediaConn = null;
+              }
+              clearRemoteVideo();
+              showToast('Partner stopped screen sharing.', 'info');
+              break;
+            }
+
+            case 'chat-message': {
+              if (!state.sessionPermissions.enableChat) return;
+              appendChatMessage({
+                text: String(payload.text || ''),
+                senderLabel: 'Desk ' + fromPeerId(conn.peer),
+                isSelf: false,
+                timestamp: payload.timestamp || Date.now(),
+              });
+              if (!state.drawerOpen || state.activeTab !== 'chat') {
+                state.unreadChatCount += 1;
+                syncUnreadBadges();
+              }
+              break;
+            }
+
+            case 'file-meta': {
+              if (!state.sessionPermissions.fileTransfer) return;
+              handleIncomingFileMeta(payload);
+              break;
+            }
+
+            case 'file-chunk': {
+              if (!state.sessionPermissions.fileTransfer) return;
+              handleIncomingFileChunk(payload);
+              break;
+            }
+
+            case 'file-complete': {
+              if (!state.sessionPermissions.fileTransfer) return;
+              handleIncomingFileComplete(payload);
+              break;
+            }
+
+            default:
+              break;
+          }
+        }
+
+        // ---------- Session Lifecycle UI ----------
+        function enterActiveSession(remotePeerId, role, perms) {
+          setStatusBadge('connected');
+          el.connectBtn.disabled = true;
+          el.connectBtnLabel.textContent = 'Connected';
+          el.disconnectCardBtn.classList.remove('hidden');
+          el.disconnectCardBtn.classList.add('inline-flex');
+          el.regenerateIdBtn.disabled = true;
+
+          el.sessionPeerLabel.textContent = fromPeerId(remotePeerId);
+          el.sessionRoleLabel.textContent =
+            role === 'host' ? 'Host · Sharing Desk' : 'Viewer · Remote Desk';
+
+          // Reset session chat/files UI for fresh connection
+          resetSessionWorkspaceContent(perms);
+
+          el.sessionWorkspace.classList.remove('hidden');
+          startSessionTimer();
+          updateViewerStage();
+
+          // Smooth scroll to session workspace on smaller viewports
+          setTimeout(function () {
+            try {
+              el.sessionWorkspace.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            } catch (e) {
+              // ignore
+            }
+          }, 80);
+        }
+
+        function resetSessionWorkspaceContent(perms) {
+          state.unreadChatCount = 0;
+          syncUnreadBadges();
+
+          el.chatMessages.innerHTML = '';
+          el.chatMessages.appendChild(el.chatEmptyState);
+          el.chatEmptyState.classList.remove('hidden');
+
+          el.fileList.innerHTML = '';
+          el.fileList.appendChild(el.fileEmptyState);
+          el.fileEmptyState.classList.remove('hidden');
+          el.fileProgressBox.classList.add('hidden');
+          state.incomingFiles = Object.create(null);
+
+          // Enforce Chat permission
+          var chatAllowed = Boolean(perms.enableChat);
+          el.chatDisabledNotice.classList.toggle('hidden', chatAllowed);
+          el.chatInput.disabled = !chatAllowed;
+          el.chatSendBtn.disabled = !chatAllowed;
+
+          // Enforce File Transfer permission
+          var filesAllowed = Boolean(perms.fileTransfer);
+          el.fileDisabledNotice.classList.toggle('hidden', filesAllowed);
+          el.fileDropZone.classList.toggle('pointer-events-none', !filesAllowed);
+          el.fileDropZone.classList.toggle('opacity-50', !filesAllowed);
+        }
+
+        function updateViewerStage() {
+          var hasRemote = Boolean(el.remoteVideo.srcObject);
+          if (hasRemote) {
+            el.remoteVideo.classList.remove('hidden');
+            el.localPreviewVideo.classList.add('hidden');
+            el.hostPreviewNotice.classList.add('hidden');
+            el.viewerPlaceholder.classList.add('hidden');
+            return;
+          }
+
+          if (state.sessionRole === 'host' && state.localStream) {
+            el.localPreviewVideo.srcObject = state.localStream;
+            el.localPreviewVideo.classList.remove('hidden');
+            el.hostPreviewNotice.classList.remove('hidden');
+            el.viewerPlaceholder.classList.add('hidden');
+            return;
+          }
+
+          el.localPreviewVideo.pause();
+          el.localPreviewVideo.srcObject = null;
+          el.localPreviewVideo.classList.add('hidden');
+          el.hostPreviewNotice.classList.add('hidden');
+          el.viewerPlaceholder.classList.remove('hidden');
+
+          if (state.sessionRole === 'host') {
+            el.viewerPlaceholderTitle.textContent = 'Ready to share your screen';
+            el.viewerPlaceholderDesc.textContent =
+              state.sessionPermissions.viewScreen
+                ? 'Click Start Screen Share to broadcast your desktop, window, or tab to your partner.'
+                : 'Partner connected for Chat and File Transfer only.';
+            el.viewerPlaceholderActions.classList.toggle(
+              'hidden',
+              !state.sessionPermissions.viewScreen
+            );
+          } else {
+            el.viewerPlaceholderActions.classList.add('hidden');
+            if (!state.sessionPermissions.viewScreen) {
+              el.viewerPlaceholderTitle.textContent = 'Screen viewing disabled';
+              el.viewerPlaceholderDesc.textContent =
+                'You joined with Live Chat / File Transfer permissions only.';
+            } else {
+              el.viewerPlaceholderTitle.textContent = 'Waiting for partner to share screen';
+              el.viewerPlaceholderDesc.textContent =
+                'The peer-to-peer connection is active. Screen video will appear here as soon as your partner starts sharing.';
+            }
+          }
+        }
+
+        function startSessionTimer() {
+          stopSessionTimer();
+          state.sessionStartTime = Date.now();
+          el.sessionTimer.textContent = '00:00';
+          state.sessionTimerInterval = setInterval(function () {
+            if (!state.sessionStartTime) return;
+            el.sessionTimer.textContent = formatDuration(Date.now() - state.sessionStartTime);
+          }, 1000);
+        }
+
+        function stopSessionTimer() {
+          if (state.sessionTimerInterval) {
+            clearInterval(state.sessionTimerInterval);
+            state.sessionTimerInterval = null;
+          }
+          state.sessionStartTime = null;
+        }
+
+        function endActiveSession(notifyPeer) {
+          clearConnectTimeout();
+
+          if (notifyPeer && state.activeDataConn && state.activeDataConn.open) {
+            safeSendData(state.activeDataConn, {
+              type: 'session-end',
+              reason: 'Partner ended the session.',
+            });
+          }
+
+          if (state.activeMediaConn) {
+            try {
+              state.activeMediaConn.close();
+            } catch (e) {
+              // ignore
+            }
+            state.activeMediaConn = null;
+          }
+
+          if (state.activeDataConn) {
+            var connToClose = state.activeDataConn;
+            state.activeDataConn = null;
+            setTimeout(function () {
+              try {
+                connToClose.close();
+              } catch (e) {
+                // ignore
+              }
+            }, 120);
+          }
+
+          teardownSessionUI();
+          showToast('Session ended.', 'info');
+        }
+
+        function handleConnectionClosed(conn, noticeMsg) {
+          if (state.activeDataConn !== conn) return;
+          clearConnectTimeout();
+          var wasAccepted = state.sessionAccepted;
+          state.activeDataConn = null;
+
+          if (state.activeMediaConn) {
+            try {
+              state.activeMediaConn.close();
+            } catch (e) {
+              // ignore
+            }
+            state.activeMediaConn = null;
+          }
+
+          teardownSessionUI();
+          if (wasAccepted) {
+            showToast(noticeMsg || 'Partner disconnected.', 'warning');
+          } else {
+            showToast('Connection closed before session started.', 'warning');
+          }
+        }
+
+        function teardownSessionUI() {
+          state.sessionAccepted = false;
+          state.sessionRole = null;
+          stopSessionTimer();
+
+          if (document.fullscreenElement === el.viewerStage) {
+            try {
+              document.exitFullscreen();
+            } catch (e) {
+              // ignore
+            }
+          }
+
+          el.remoteVideo.pause();
+          el.remoteVideo.srcObject = null;
+          el.remoteVideo.classList.add('hidden');
+          el.localPreviewVideo.pause();
+          el.localPreviewVideo.srcObject = null;
+          el.localPreviewVideo.classList.add('hidden');
+          el.hostPreviewNotice.classList.add('hidden');
+
+          el.sessionWorkspace.classList.add('hidden');
+          el.connectBtn.disabled = false;
+          el.connectBtnLabel.textContent = 'Connect';
+          el.disconnectCardBtn.classList.add('hidden');
+          el.disconnectCardBtn.classList.remove('inline-flex');
+          el.regenerateIdBtn.disabled = false;
+
+          setStatusBadge(state.peer && state.peer.open ? 'ready' : 'error');
+        }
+
+        // ---------- Live Chat ----------
+        function appendChatMessage(msg) {
+          el.chatEmptyState.classList.add('hidden');
+
+          var wrapper = document.createElement('div');
+          wrapper.className = 'flex flex-col ' + (msg.isSelf ? 'items-end' : 'items-start');
+
+          var meta = document.createElement('div');
+          meta.className =
+            'text-[11px] text-slate-500 dark:text-slate-400 mb-1 flex items-center gap-1.5 tabular-nums';
+
+          var sender = document.createElement('span');
+          sender.className = 'font-semibold';
+          sender.textContent = msg.senderLabel;
+
+          var dot = document.createElement('span');
+          dot.setAttribute('aria-hidden', 'true');
+          dot.textContent = '·';
+
+          var time = document.createElement('span');
+          time.textContent = formatTime(msg.timestamp);
+
+          meta.appendChild(sender);
+          meta.appendChild(dot);
+          meta.appendChild(time);
+
+          var bubble = document.createElement('div');
+          bubble.className =
+            'max-w-[85%] rounded-xl px-3.5 py-2 text-xs sm:text-sm leading-relaxed break-words ' +
+            (msg.isSelf
+              ? 'bg-[#EF443B] text-white'
+              : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100');
+          bubble.textContent = msg.text;
+
+          wrapper.appendChild(meta);
+          wrapper.appendChild(bubble);
+          el.chatMessages.appendChild(wrapper);
+          el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+        }
+
+        function sendChatMessage(e) {
+          e.preventDefault();
+          if (!state.activeDataConn || !state.activeDataConn.open || !state.sessionAccepted) {
+            showToast('Connect to a partner before sending chat messages.', 'warning');
+            return;
+          }
+          if (!state.sessionPermissions.enableChat) {
+            showToast('Chat is disabled for this session.', 'warning');
+            return;
+          }
+
+          var text = el.chatInput.value.trim();
+          if (!text) return;
+
+          var ts = Date.now();
+          var sent = safeSendData(state.activeDataConn, {
+            type: 'chat-message',
+            text: text,
+            timestamp: ts,
+          });
+
+          if (sent) {
+            appendChatMessage({
+              text: text,
+              senderLabel: 'You',
+              isSelf: true,
+              timestamp: ts,
+            });
+            el.chatInput.value = '';
+          }
+        }
+
+        function syncUnreadBadges() {
+          if (state.unreadChatCount > 0) {
+            el.tabChatBadge.textContent = '(' + state.unreadChatCount + ')';
+            el.tabChatBadge.classList.remove('hidden');
+            el.drawerUnreadCount.textContent = '(' + state.unreadChatCount + ' new)';
+            el.drawerUnreadCount.classList.remove('hidden');
+          } else {
+            el.tabChatBadge.classList.add('hidden');
+            el.drawerUnreadCount.classList.add('hidden');
+          }
+        }
+
+        // ---------- Peer-to-Peer File Transfer (ArrayBuffer Chunked -> Blob) ----------
+        function setFileProgress(visible, fileName, pct, metaText) {
+          if (!visible) {
+            el.fileProgressBox.classList.add('hidden');
+            return;
+          }
+          el.fileProgressBox.classList.remove('hidden');
+          el.fileProgressName.textContent = fileName;
+          var safePct = Math.max(0, Math.min(100, Math.round(pct)));
+          el.fileProgressPct.textContent = safePct + '%';
+          el.fileProgressBar.style.width = safePct + '%';
+          el.fileProgressMeta.textContent = metaText || '';
+        }
+
+        async function sendFileOverDataChannel(file) {
+          if (!file) return;
+          if (!state.activeDataConn || !state.activeDataConn.open || !state.sessionAccepted) {
+            showToast('Connect to a partner before transferring files.', 'warning');
+            return;
+          }
+          if (!state.sessionPermissions.fileTransfer) {
+            showToast('File transfer is disabled for this session.', 'warning');
+            return;
+          }
+          if (file.size > MAX_FILE_BYTES) {
+            showToast('File exceeds the 25 MB peer-to-peer size limit.', 'error');
+            return;
+          }
+          if (state.isTransferringFile) {
+            showToast('Please wait for the current file transfer to finish.', 'warning');
+            return;
+          }
+
+          state.isTransferringFile = true;
+          var fileId = 'file-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+
+          try {
+            var buffer = await file.arrayBuffer();
+            var totalBytes = buffer.byteLength;
+            var totalChunks = Math.max(1, Math.ceil(totalBytes / FILE_CHUNK_SIZE));
+
+            var metaSent = safeSendData(state.activeDataConn, {
+              type: 'file-meta',
+              fileId: fileId,
+              name: file.name,
+              size: totalBytes,
+              mimeType: file.type || 'application/octet-stream',
+              totalChunks: totalChunks,
+            });
+
+            if (!metaSent) {
+              state.isTransferringFile = false;
+              return;
+            }
+
+            setFileProgress(true, file.name, 0, 'Sending 0 / ' + formatBytes(totalBytes));
+
+            for (var idx = 0; idx < totalChunks; idx++) {
+              if (!state.activeDataConn || !state.activeDataConn.open) {
+                throw new Error('Connection closed during file transfer.');
+              }
+
+              // Backpressure guard so large files up to 25MB don't overflow SCTP buffer
+              var dc = state.activeDataConn.dataChannel;
+              if (dc && dc.bufferedAmount > 4 * 1024 * 1024) {
+                await new Promise(function (resolve) {
+                  setTimeout(resolve, 40);
+                });
+              }
+
+              var start = idx * FILE_CHUNK_SIZE;
+              var end = Math.min(totalBytes, start + FILE_CHUNK_SIZE);
+              var chunkSlice = buffer.slice(start, end);
+
+              state.activeDataConn.send({
+                type: 'file-chunk',
+                fileId: fileId,
+                index: idx,
+                data: chunkSlice,
+              });
+
+              var pct = totalBytes === 0 ? 100 : ((end / totalBytes) * 100);
+              setFileProgress(
+                true,
+                file.name,
+                pct,
+                'Sending ' + formatBytes(end) + ' / ' + formatBytes(totalBytes)
+              );
+
+              if (idx % 6 === 5) {
+                await new Promise(function (resolve) {
+                  setTimeout(resolve, 0);
+                });
+              }
+            }
+
+            safeSendData(state.activeDataConn, {
+              type: 'file-complete',
+              fileId: fileId,
+            });
+
+            appendFileEntry({
+              name: file.name,
+              size: totalBytes,
+              direction: 'sent',
+              timestamp: Date.now(),
+              blobUrl: null,
+            });
+
+            showToast('Sent "' + file.name + '" (' + formatBytes(totalBytes) + ').', 'success');
+          } catch (err) {
+            showToast('File transfer failed: ' + (err && err.message ? err.message : err), 'error');
+          } finally {
+            state.isTransferringFile = false;
+            setTimeout(function () {
+              setFileProgress(false);
+            }, 600);
+          }
+        }
+
+        function handleIncomingFileMeta(payload) {
+          var size = Number(payload.size || 0);
+          if (size > MAX_FILE_BYTES) {
+            showToast('Blocked incoming file larger than 25 MB.', 'warning');
+            return;
+          }
+
+          state.incomingFiles[payload.fileId] = {
+            name: String(payload.name || 'shared-file'),
+            size: size,
+            mimeType: String(payload.mimeType || 'application/octet-stream'),
+            totalChunks: Number(payload.totalChunks || 1),
+            receivedBytes: 0,
+            chunks: [],
+          };
+
+          setFileProgress(
+            true,
+            state.incomingFiles[payload.fileId].name,
+            0,
+            'Receiving 0 / ' + formatBytes(size)
+          );
+        }
+
+        function handleIncomingFileChunk(payload) {
+          var entry = state.incomingFiles[payload.fileId];
+          if (!entry) return;
+
+          var chunk = payload.data;
+          var byteLen = 0;
+          if (chunk instanceof ArrayBuffer) {
+            byteLen = chunk.byteLength;
+            entry.chunks[payload.index] = chunk;
+          } else if (ArrayBuffer.isView(chunk)) {
+            byteLen = chunk.byteLength;
+            entry.chunks[payload.index] = chunk.buffer.slice(
+              chunk.byteOffset,
+              chunk.byteOffset + chunk.byteLength
+            );
+          } else {
+            return;
+          }
+
+          entry.receivedBytes += byteLen;
+          var pct = entry.size === 0 ? 100 : (entry.receivedBytes / entry.size) * 100;
+          setFileProgress(
+            true,
+            entry.name,
+            pct,
+            'Receiving ' + formatBytes(entry.receivedBytes) + ' / ' + formatBytes(entry.size)
+          );
+        }
+
+        function handleIncomingFileComplete(payload) {
+          var entry = state.incomingFiles[payload.fileId];
+          if (!entry) return;
+          delete state.incomingFiles[payload.fileId];
+
+          try {
+            var blob = new Blob(entry.chunks, { type: entry.mimeType });
+            var blobUrl = URL.createObjectURL(blob);
+            state.objectUrls.push(blobUrl);
+
+            appendFileEntry({
+              name: entry.name,
+              size: entry.size,
+              direction: 'received',
+              timestamp: Date.now(),
+              blobUrl: blobUrl,
+            });
+
+            if (!state.drawerOpen || state.activeTab !== 'files') {
+              showToast('Received file "' + entry.name + '" in File Transfer tab.', 'success');
+            } else {
+              showToast('Received "' + entry.name + '" (' + formatBytes(entry.size) + ').', 'success');
+            }
+          } catch (err) {
+            showToast('Could not assemble received file: ' + (err.message || err), 'error');
+          } finally {
+            setTimeout(function () {
+              setFileProgress(false);
+            }, 600);
+          }
+        }
+
+        function appendFileEntry(info) {
+          el.fileEmptyState.classList.add('hidden');
+
+          var card = document.createElement('div');
+          card.className =
+            'rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 flex items-center justify-between gap-3';
+
+          var meta = document.createElement('div');
+          meta.className = 'min-w-0';
+
+          var nameEl = document.createElement('div');
+          nameEl.className =
+            'text-xs font-semibold text-slate-900 dark:text-white truncate';
+          nameEl.textContent = info.name;
+
+          var subEl = document.createElement('div');
+          subEl.className =
+            'text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums';
+          subEl.textContent =
+            (info.direction === 'sent' ? 'Sent' : 'Received') +
+            ' · ' +
+            formatBytes(info.size) +
+            ' · ' +
+            formatTime(info.timestamp);
+
+          meta.appendChild(nameEl);
+          meta.appendChild(subEl);
+          card.appendChild(meta);
+
+          if (info.direction === 'received' && info.blobUrl) {
+            var dl = document.createElement('a');
+            dl.href = info.blobUrl;
+            dl.download = info.name;
+            dl.className =
+              'min-h-[36px] px-3 py-1.5 rounded-lg bg-[#EF443B] hover:bg-[#DC2626] text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors';
+            dl.textContent = 'Download';
+            card.appendChild(dl);
+          } else {
+            var badge = document.createElement('span');
+            badge.className =
+              'text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0';
+            badge.textContent = 'Delivered';
+            card.appendChild(badge);
+          }
+
+          el.fileList.insertBefore(card, el.fileList.firstChild);
+        }
+
+        // ---------- Viewer Control Bar Actions ----------
+        function toggleFullscreen() {
+          try {
+            if (!document.fullscreenElement) {
+              if (el.viewerStage.requestFullscreen) {
+                el.viewerStage.requestFullscreen().catch(function (err) {
+                  showToast('Fullscreen blocked: ' + (err.message || err), 'warning');
+                });
+              }
+            } else if (document.exitFullscreen) {
+              document.exitFullscreen().catch(function () {});
+            }
+          } catch (err) {
+            showToast('Fullscreen is not available in this browser view.', 'warning');
+          }
+        }
+
+        function syncMuteButtonUI() {
+          var muted = Boolean(el.remoteVideo.muted);
+          el.iconAudioOn.classList.toggle('hidden', muted);
+          el.iconAudioMuted.classList.toggle('hidden', !muted);
+          el.muteBtnLabel.textContent = muted ? 'Unmute' : 'Mute';
+        }
+
+        function toggleMute() {
+          el.remoteVideo.muted = !el.remoteVideo.muted;
+          syncMuteButtonUI();
+        }
+
+        function captureScreenshot() {
+          var activeVideo = el.remoteVideo.srcObject
+            ? el.remoteVideo
+            : el.localPreviewVideo.srcObject
+            ? el.localPreviewVideo
+            : null;
+
+          if (!activeVideo || !activeVideo.videoWidth || !activeVideo.videoHeight) {
+            showToast('No active screen frame available to capture yet.', 'warning');
+            return;
+          }
+
+          try {
+            var canvas = document.createElement('canvas');
+            canvas.width = activeVideo.videoWidth;
+            canvas.height = activeVideo.videoHeight;
+            var ctx = canvas.getContext('2d');
+            ctx.drawImage(activeVideo, 0, 0, canvas.width, canvas.height);
+
+            var dataUrl = canvas.toDataURL('image/png');
+            var a = document.createElement('a');
+            var stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+            a.href = dataUrl;
+            a.download = 'RemoteDesk-Screenshot-' + stamp + '.png';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            showToast('Screenshot saved as PNG.', 'success');
+          } catch (err) {
+            showToast('Screenshot capture failed: ' + (err.message || err), 'error');
+          }
+        }
+
+        // ---------- Drawer & Tabs ----------
+        function switchTab(tab) {
+          state.activeTab = tab;
+          var isChat = tab === 'chat';
+
+          el.panelChat.classList.toggle('hidden', !isChat);
+          el.panelChat.classList.toggle('flex', isChat);
+          el.panelFiles.classList.toggle('hidden', isChat);
+          el.panelFiles.classList.toggle('flex', !isChat);
+
+          el.tabChatBtn.setAttribute('aria-selected', String(isChat));
+          el.tabFilesBtn.setAttribute('aria-selected', String(!isChat));
+
+          var activeTabCls =
+            'min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm transition-colors whitespace-nowrap';
+          var inactiveTabCls =
+            'min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap';
+
+          el.tabChatBtn.className = isChat ? activeTabCls : inactiveTabCls;
+          el.tabFilesBtn.className = !isChat ? activeTabCls : inactiveTabCls;
+
+          if (isChat) {
+            state.unreadChatCount = 0;
+            syncUnreadBadges();
+          }
+        }
+
+        function toggleDrawer() {
+          state.drawerOpen = !state.drawerOpen;
+          el.sideDrawer.classList.toggle('hidden', !state.drawerOpen);
+          el.toggleDrawerLabel.textContent = state.drawerOpen ? 'Hide Panel' : 'Show Panel';
+          if (state.drawerOpen && state.activeTab === 'chat') {
+            state.unreadChatCount = 0;
+            syncUnreadBadges();
+          }
+        }
+
+        // ---------- Copy Desk ID ----------
+        async function copyDeskId() {
+          var formatted = formatDeskId(state.localDigits);
+          if (!formatted) return;
+
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(formatted);
+            } else {
+              var ta = document.createElement('textarea');
+              ta.value = formatted;
+              ta.style.position = 'fixed';
+              ta.style.opacity = '0';
+              document.body.appendChild(ta);
+              ta.select();
+              document.execCommand('copy');
+              document.body.removeChild(ta);
+            }
+
+            el.copyIcon.classList.add('hidden');
+            el.copiedIcon.classList.remove('hidden');
+            el.copyBtnLabel.textContent = 'Copied!';
+
+            if (state.copyResetTimer) clearTimeout(state.copyResetTimer);
+            state.copyResetTimer = setTimeout(function () {
+              el.copyIcon.classList.remove('hidden');
+              el.copiedIcon.classList.add('hidden');
+              el.copyBtnLabel.textContent = 'Copy ID';
+            }, 2000);
+          } catch (err) {
+            showToast('Clipboard access failed. Select and copy the ID manually.', 'warning');
+          }
+        }
+
+        function syncClearInputButton() {
+          var hasVal = el.remoteIdInput.value.trim().length > 0;
+          el.clearRemoteInputBtn.classList.toggle('hidden', !hasVal);
+          el.clearRemoteInputBtn.classList.toggle('inline-flex', hasVal);
+        }
+
+        // ---------- Event Listeners ----------
+        el.themeToggleBtn.addEventListener('click', toggleTheme);
+        el.copyIdBtn.addEventListener('click', copyDeskId);
+
+        el.regenerateIdBtn.addEventListener('click', function () {
+          if (state.activeDataConn) {
+            showToast('End your active session before generating a new Desk ID.', 'warning');
+            return;
+          }
+          initPeer(generateNineDigits());
+          showToast('Generated a fresh 9-digit Desk ID.', 'info');
+        });
+
+        el.autoAcceptToggle.addEventListener('click', function () {
+          state.autoAccept = !state.autoAccept;
+          saveBoolean(STORAGE_KEYS.AUTO_ACCEPT, state.autoAccept);
+          renderAutoAcceptSwitch();
+        });
+
+        el.screenShareBtn.addEventListener('click', function () {
+          if (state.localStream) {
+            stopScreenShare(false);
+          } else {
+            startOrSwitchScreenShare(false);
+          }
+        });
+
+        el.switchScreenBtn.addEventListener('click', function () {
+          startOrSwitchScreenShare(true);
+        });
+
+        el.workspaceStartShareBtn.addEventListener('click', function () {
+          startOrSwitchScreenShare(false);
+        });
+
+        el.remoteIdInput.addEventListener('input', function (e) {
+          var formatted = formatDeskId(e.target.value);
+          e.target.value = formatted;
+          syncClearInputButton();
+        });
+
+        el.remoteIdInput.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            initiateConnection();
+          }
+        });
+
+        el.clearRemoteInputBtn.addEventListener('click', function () {
+          el.remoteIdInput.value = '';
+          syncClearInputButton();
+          el.remoteIdInput.focus();
+        });
+
+        el.connectBtn.addEventListener('click', initiateConnection);
+        el.disconnectCardBtn.addEventListener('click', function () {
+          endActiveSession(true);
+        });
+        el.btnEndSession.addEventListener('click', function () {
+          endActiveSession(true);
+        });
+
+        el.btnFullscreen.addEventListener('click', toggleFullscreen);
+        document.addEventListener('fullscreenchange', function () {
+          var isFs = document.fullscreenElement === el.viewerStage;
+          el.fullscreenBtnLabel.textContent = isFs ? 'Exit Fullscreen' : 'Fullscreen';
+        });
+
+        el.btnToggleMute.addEventListener('click', toggleMute);
+        el.btnScreenshot.addEventListener('click', captureScreenshot);
+
+        el.toggleDrawerBtn.addEventListener('click', toggleDrawer);
+        el.tabChatBtn.addEventListener('click', function () {
+          switchTab('chat');
+        });
+        el.tabFilesBtn.addEventListener('click', function () {
+          switchTab('files');
+        });
+
+        el.chatForm.addEventListener('submit', sendChatMessage);
+
+        // File Picker & Drag-and-Drop
+        el.fileDropZone.addEventListener('click', function () {
+          el.fileInput.click();
+        });
+        el.fileDropZone.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            el.fileInput.click();
+          }
+        });
+        el.fileInput.addEventListener('change', function (e) {
+          var file = e.target.files && e.target.files[0];
+          if (file) {
+            sendFileOverDataChannel(file);
+          }
+          el.fileInput.value = '';
+        });
+
+        el.fileDropZone.addEventListener('dragover', function (e) {
+          e.preventDefault();
+          el.fileDropZone.classList.add('border-[#EF443B]', 'bg-rose-50/40', 'dark:bg-rose-950/20');
+        });
+        el.fileDropZone.addEventListener('dragleave', function () {
+          el.fileDropZone.classList.remove(
+            'border-[#EF443B]',
+            'bg-rose-50/40',
+            'dark:bg-rose-950/20'
+          );
+        });
+        el.fileDropZone.addEventListener('drop', function (e) {
+          e.preventDefault();
+          el.fileDropZone.classList.remove(
+            'border-[#EF443B]',
+            'bg-rose-50/40',
+            'dark:bg-rose-950/20'
+          );
+          var file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+          if (file) {
+            sendFileOverDataChannel(file);
+          }
+        });
+
+        // Recent Sessions Clear
+        el.clearHistoryBtn.addEventListener('click', function () {
+          try {
+            localStorage.removeItem(STORAGE_KEYS.RECENT_SESSIONS);
+          } catch (e) {
+            // ignore
+          }
+          renderRecentSessions();
+          showToast('Recent sessions history cleared.', 'info');
+        });
+
+        // Incoming Modal Buttons
+        el.acceptIncomingBtn.addEventListener('click', function () {
+          if (state.pendingIncomingConn && state.pendingIncomingPayload) {
+            acceptSessionRequest(
+              state.pendingIncomingConn,
+              state.pendingIncomingPayload.permissions
+            );
+          }
+        });
+        el.declineIncomingBtn.addEventListener('click', declineIncomingRequest);
+        el.incomingModal.addEventListener('click', function (e) {
+          if (e.target === el.incomingModal) {
+            declineIncomingRequest();
+          }
+        });
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape' && !el.incomingModal.classList.contains('hidden')) {
+            declineIncomingRequest();
+          }
+        });
+
+        // Clean shutdown on page unload
+        window.addEventListener('beforeunload', function () {
+          if (state.activeDataConn && state.activeDataConn.open) {
+            try {
+              state.activeDataConn.send({
+                type: 'session-end',
+                reason: 'Partner closed the tab.',
+              });
+            } catch (e) {
+              // ignore
+            }
+          }
+          if (state.localStream) {
+            stopStreamTracksOnly(state.localStream);
+          }
+          state.objectUrls.forEach(function (u) {
+            try {
+              URL.revokeObjectURL(u);
+            } catch (e) {
+              // ignore
+            }
+          });
+        });
+
+        // ---------- Bootstrap App ----------
+        syncThemeLabel();
+        renderAutoAcceptSwitch();
+        renderRecentSessions();
+        syncMuteButtonUI();
+        switchTab('chat');
+        initPeer(generateNineDigits());
+      })();
+    </script>
   </body>
 </html>
