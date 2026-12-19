@@ -27,6 +27,7 @@ import {
 import classicAvatarImg from '../assets/images/avatar_user_profile_1793639705543.webp';
 import cyberCrestAvatarImg from '../assets/images/avatar_gamer_crest_1796489930201.webp';
 import { soundEngine } from '../utils/sound';
+import { RGN_LOGO_URL, resolvePlayerAvatar } from '../services/storage';
 
 export const VIRTUAL_GIFTS: VirtualGift[] = [
   {
@@ -86,6 +87,10 @@ export const VIRTUAL_GIFTS: VirtualGift[] = [
 ];
 
 const AVATAR_PRESETS: { label: string; url: string }[] = [
+  {
+    label: 'RGN Official Logo',
+    url: '/assets/rgn-logo.jpg',
+  },
   {
     label: 'Classic Studio',
     url: classicAvatarImg,
@@ -400,7 +405,7 @@ export const GiftAndProfileModal: React.FC<GiftAndProfileModalProps> = ({
                     onClick={() => {
                       const dataUrl = renderVirtualAvatarDataUrl(studioCfg);
                       onUpdateAvatar(dataUrl, studioCfg);
-                      setAvatarSavedMsg('Virtual Life Avatar applied across ioisplay!');
+                      setAvatarSavedMsg('Virtual Life Avatar applied across RAINAKSH GAMING NETWORK!');
                       soundEngine.playChime();
                     }}
                     className="w-full py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition-colors"
@@ -472,14 +477,14 @@ export const GiftAndProfileModal: React.FC<GiftAndProfileModalProps> = ({
               {/* Current Avatar + Upload */}
               <div className="flex flex-wrap sm:flex-nowrap items-center gap-4 p-4 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
                 <img
-                  src={user.avatarUrl}
+                  src={resolvePlayerAvatar(user.avatarUrl)}
                   alt={user.name}
-                  className="w-16 h-16 rounded-2xl object-cover border-2 border-emerald-500 shadow-sm shrink-0"
+                  className="w-16 h-16 rounded-2xl object-cover bg-slate-950 border-2 border-amber-400 shadow-sm shrink-0"
                 />
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-bold text-slate-900 dark:text-white truncate">{user.name}</div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Upload a custom photo or pick an avatar preset below. Changes sync immediately across your Player ID &amp; Gaming Arena.
+                    Upload your own photo. Default profile picture is the official RGN platform logo.
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
                     <input
@@ -496,6 +501,18 @@ export const GiftAndProfileModal: React.FC<GiftAndProfileModalProps> = ({
                     >
                       <Upload className="w-3.5 h-3.5" />
                       <span>Upload New Photo</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUpdateAvatar('/assets/rgn-logo.jpg');
+                        setAvatarSavedMsg('Official RGN platform logo set as your profile photo!');
+                        soundEngine.playChime();
+                      }}
+                      className="iois-btn bg-amber-100 dark:bg-amber-950/60 hover:bg-amber-200 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200"
+                    >
+                      <img src={RGN_LOGO_URL} alt="RGN" className="w-3.5 h-3.5 rounded-full object-cover" />
+                      <span>Use RGN Logo</span>
                     </button>
                   </div>
                 </div>
@@ -547,7 +564,7 @@ export const GiftAndProfileModal: React.FC<GiftAndProfileModalProps> = ({
                 <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <img
-                      src={recipient.avatarUrl}
+                      src={resolvePlayerAvatar(recipient.avatarUrl)}
                       alt={recipient.name}
                       className="w-11 h-11 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
                     />

@@ -42,7 +42,7 @@ import {
 import { LiveApi } from '../lib/realtimeClient';
 import { auth } from '../lib/firebase';
 import { FirestoreService } from '../services/firestoreService';
-import { xpForNextLevel } from '../services/storage';
+import { RGN_LOGO_URL, resolvePlayerAvatar, xpForNextLevel } from '../services/storage';
 import { getAvatarFrameClass } from '../utils/avatarStudio';
 import { soundEngine } from '../utils/sound';
 import { VIRTUAL_GIFTS } from './GiftAndProfileModal';
@@ -171,7 +171,7 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
     {
       id: 'chat_welcome',
       sender: 'NovaPulse',
-      text: 'Ready for कौन बनेगा IOIS CHAMPION 🏆 or Connect-4 match?',
+      text: 'Ready for कौन बनेगा RGN CHAMPION 🏆 or Connect-4 match?',
       time: 'Now',
     },
   ]);
@@ -397,7 +397,7 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
   return (
     <div
       id="me-profile-section"
-      className={`relative w-full max-w-2xl mx-auto rounded-[28px] overflow-hidden bg-white dark:bg-slate-900 shadow-2xl border border-slate-200/80 dark:border-slate-800 ${
+      className={`rgn-frame-card relative w-full max-w-2xl mx-auto rounded-[28px] overflow-hidden ${
         isFullView ? 'my-1' : ''
       }`}
     >
@@ -405,7 +405,7 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
       {toastMsg && (
         <div
           role="status"
-          className="absolute top-14 left-1/2 -translate-x-1/2 z-40 px-4 py-1.5 rounded-full bg-slate-900/90 text-white text-xs font-bold shadow-lg border border-white/15 whitespace-nowrap"
+          className="fixed bottom-32 left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 z-50 mx-auto w-fit max-w-[calc(100vw-1.5rem)] px-4 py-2 rounded-2xl bg-slate-900/95 text-white text-xs font-bold shadow-lg border border-white/15 text-center"
         >
           {toastMsg}
         </div>
@@ -420,24 +420,45 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
         />
 
         {/* Top Bar Controls: Back Arrow Left · Switch Studio + Settings Hexagon Right */}
-        <div className="absolute top-3.5 inset-x-3.5 z-20 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              if (onClose) {
-                onClose();
-              } else {
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }
-            }}
-            aria-label={onClose ? 'Back to Home Games' : 'Scroll to Top'}
-            className="w-9 h-9 rounded-full bg-slate-900/18 hover:bg-slate-900/30 text-white backdrop-blur-sm flex items-center justify-center transition-colors shadow-xs"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
+        <div className="absolute top-3 inset-x-3 z-20 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                if (onClose) {
+                  onClose();
+                } else {
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+              }}
+              aria-label={onClose ? 'Back to Home Games' : 'Scroll to Top'}
+              className="w-9 h-9 rounded-full bg-slate-900/18 hover:bg-slate-900/30 text-white backdrop-blur-sm flex items-center justify-center transition-colors shadow-xs shrink-0"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
 
-          <div className="flex items-center gap-2">
+            {/* Official RGN Platform Logo Stamp on Profile Card */}
+            <div className="inline-flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-2xl sm:rounded-full bg-[#080d1a]/88 backdrop-blur-md border border-amber-400/50 shadow-md min-w-0 max-w-full overflow-hidden">
+              <img
+                src={RGN_LOGO_URL}
+                alt="RGN - RAINAKSH GAMING NETWORK"
+                referrerPolicy="no-referrer"
+                className="w-6 h-6 rounded-full object-cover border border-amber-300/90 shrink-0 scale-[1.05]"
+              />
+              <div className="flex flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-1.5 min-w-0 overflow-hidden leading-none">
+                <span className="font-display text-[11px] sm:text-[12px] font-black tracking-[-0.01em] bg-gradient-to-r from-white via-[#fef9c3] to-[#facc15] bg-clip-text text-transparent whitespace-nowrap truncate max-w-full">
+                  RainAksh
+                </span>
+                <span className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-[2px] rounded-full bg-[#082536] border border-cyan-400/75 text-[7.5px] sm:text-[9px] font-black leading-none tracking-[0.06em] sm:tracking-[0.1em] uppercase whitespace-nowrap shrink-0">
+                  <span className="text-emerald-300">Gaming</span>
+                  <span className="text-cyan-300">Network</span>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -446,7 +467,7 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
               }}
               aria-label="Customize Avatar & Profile Card"
               title="Customize Avatar Studio"
-              className="w-9 h-9 rounded-full bg-slate-900/18 hover:bg-slate-900/30 text-white backdrop-blur-sm flex items-center justify-center transition-colors shadow-xs"
+              className="w-9 h-9 rounded-full bg-slate-900/18 hover:bg-slate-900/30 text-white backdrop-blur-sm flex items-center justify-center transition-colors shadow-xs shrink-0"
             >
               <Layers className="w-4 h-4" />
             </button>
@@ -459,7 +480,7 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
               }}
               aria-label="Dashboard Settings"
               title="Edit Profile, Privacy & Themes"
-              className="w-9 h-9 rounded-full bg-slate-900/18 hover:bg-slate-900/30 text-white backdrop-blur-sm flex items-center justify-center transition-colors shadow-xs"
+              className="w-9 h-9 rounded-full bg-slate-900/18 hover:bg-slate-900/30 text-white backdrop-blur-sm flex items-center justify-center transition-colors shadow-xs shrink-0"
             >
               <Hexagon className="w-4 h-4" />
             </button>
@@ -476,52 +497,33 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
           aria-label="Edit Player Avatar"
           className="group relative z-10 flex flex-col items-center justify-end h-56 sm:h-64 w-56 sm:w-64 focus-visible:outline-none"
         >
-          {!avatarError && user.avatarUrl ? (
-            <div className="relative mb-5 flex items-center justify-center">
-              <div
-                className={`w-40 h-40 sm:w-44 sm:h-44 rounded-full overflow-hidden border-4 border-white/85 shadow-xl bg-white ${getAvatarFrameClass(
-                  user.avatarFrame
-                )}`}
-              >
-                <img
-                  src={user.avatarUrl}
-                  alt={user.name}
-                  referrerPolicy="no-referrer"
-                  onError={() => setAvatarError(true)}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200 select-none"
-                />
-              </div>
-            </div>
-          ) : (
-            <svg
-              viewBox="0 0 220 230"
-              className="w-48 h-52 sm:w-52 sm:h-56 drop-shadow-md select-none"
-              aria-hidden="true"
+          <div className="relative mb-5 flex items-center justify-center">
+            <div
+              className={`w-40 h-40 sm:w-44 sm:h-44 rounded-full overflow-hidden border-4 border-amber-300/95 shadow-2xl bg-slate-950 ${getAvatarFrameClass(
+                user.avatarFrame
+              )}`}
             >
-              {/* Crisp Studio Bust Illustration */}
-              <path d="M40 230 C45 178, 75 162, 110 162 C145 162, 175 178, 180 230 Z" fill="#4B5563" />
-              <path d="M84 164 L110 198 L136 164 Z" fill="#1F2937" />
-              <rect x="93" y="132" width="34" height="38" rx="14" fill="#F2B892" />
-              <ellipse cx="64" cy="96" rx="10" ry="16" fill="#E8A981" />
-              <ellipse cx="156" cy="96" rx="10" ry="16" fill="#E8A981" />
-              <path
-                d="M66 86 C66 44, 154 44, 154 86 C154 128, 136 148, 110 148 C84 148, 66 128, 66 86 Z"
-                fill="#FAD2B4"
+              <img
+                src={!avatarError ? resolvePlayerAvatar(user.avatarUrl) : RGN_LOGO_URL}
+                alt={user.name}
+                referrerPolicy="no-referrer"
+                onError={() => setAvatarError(true)}
+                className="w-full h-full object-cover scale-[1.04] group-hover:scale-105 transition-transform duration-200 select-none"
               />
-              <path
-                d="M60 80 C58 32, 92 14, 122 18 C154 22, 162 50, 156 82 C150 56, 134 46, 108 46 C84 46, 68 58, 60 80 Z"
-                fill="#4A3222"
+            </div>
+            {/* Official RGN Platform Corner Crest next to User Avatar */}
+            <div
+              title="RAINAKSH GAMING NETWORK Official Member"
+              className="absolute bottom-1 right-1 w-11 h-11 rounded-full overflow-hidden bg-slate-950 border-2 border-amber-400 shadow-lg"
+            >
+              <img
+                src={RGN_LOGO_URL}
+                alt="RGN Official Crest"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover scale-[1.08]"
               />
-              <path d="M76 74 Q88 68 98 74" stroke="#2D1E14" strokeWidth="4" fill="none" strokeLinecap="round" />
-              <path d="M122 74 Q132 68 144 74" stroke="#2D1E14" strokeWidth="4" fill="none" strokeLinecap="round" />
-              <circle cx="88" cy="88" r="7" fill="#FFFFFF" />
-              <circle cx="132" cy="88" r="7" fill="#FFFFFF" />
-              <circle cx="88" cy="88" r="4" fill="#4A2D18" />
-              <circle cx="132" cy="88" r="4" fill="#4A2D18" />
-              <path d="M104 114 Q110 118 116 114" stroke="#D18E68" strokeWidth="2.5" fill="none" strokeLinecap="round" />
-              <path d="M98 128 Q110 133 122 128" stroke="#C57D59" strokeWidth="2.5" fill="none" strokeLinecap="round" />
-            </svg>
-          )}
+            </div>
+          </div>
           <span className="opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-7 px-3 py-1 rounded-full bg-slate-900/75 text-white text-[10px] font-bold">
             Change Avatar
           </span>
@@ -540,7 +542,7 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
               {isVerifiedAccount && (
                 <ShieldCheck
                   className="w-4 h-4 text-emerald-500 shrink-0"
-                  aria-label="Verified IOIS Player"
+                  aria-label="Verified RGN Player"
                 />
               )}
             </div>
@@ -844,7 +846,7 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
             className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-extrabold hover:underline"
           >
             <Gamepad2 className="w-4 h-4" />
-            <span>Launch कौन बनेगा IOIS CHAMPION 🏆</span>
+            <span>Launch कौन बनेगा RGN CHAMPION 🏆</span>
           </button>
           <button
             type="button"

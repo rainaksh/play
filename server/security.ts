@@ -6,8 +6,13 @@ const DEFAULT_ALLOWED_BRIDGE_PATTERNS: RegExp[] = [
   /^https:\/\/[a-z0-9-]+\.run\.app$/i,
   /^https:\/\/[a-z0-9-]+\.onrender\.com$/i,
   /^https:\/\/[a-z0-9-]+\.up\.railway\.app$/i,
-  /^http:\/\/localhost:3000$/i,
-  /^http:\/\/127\.0\.0\.1:3000$/i,
+  /^https:\/\/[a-z0-9-]+\.web\.app$/i,
+  /^https:\/\/[a-z0-9-]+\.firebaseapp\.com$/i,
+  /^https:\/\/[a-z0-9-]+\.pages\.dev$/i,
+  /^https:\/\/[a-z0-9-]+\.netlify\.app$/i,
+  /^https:\/\/[a-z0-9-]+\.vercel\.app$/i,
+  /^http:\/\/localhost:\d{2,5}$/i,
+  /^http:\/\/127\.0\.0\.1:\d{2,5}$/i,
 ];
 
 export function isOriginAllowedForBridge(origin: string | undefined): boolean {
@@ -88,7 +93,10 @@ export function createScopedBridgeCorsMiddleware(bridgePaths: Set<string>) {
       res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Content-Type, Authorization, X-Requested-With'
+      );
       res.setHeader('Access-Control-Max-Age', '86400');
     }
     if (req.method === 'OPTIONS') {

@@ -129,7 +129,7 @@ export const CoinFlipIntroStage: React.FC<CoinFlipIntroStageProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="IOIS Play Welcome Showcase"
+      aria-label="RAINAKSH GAMING NETWORK Welcome Showcase"
       data-skip-coin-seal="true"
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-300"
       onMouseEnter={() => setPaused(true)}
@@ -220,15 +220,18 @@ export const CoinFlipIntroStage: React.FC<CoinFlipIntroStageProps> = ({
                   </div>
                 </div>
 
-                <div className="space-y-2 max-w-sm">
-                  <div className="font-display text-3xl sm:text-4xl font-black tracking-tight flex items-center justify-center gap-2">
-                    <span className="text-white tracking-[0.06em]">IOIS</span>
-                    <span className="bg-gradient-to-r from-amber-300 via-emerald-300 to-sky-300 bg-clip-text text-transparent tracking-[0.08em]">
-                      SYSTEM
+                <div className="space-y-2.5 max-w-sm">
+                  <div className="inline-flex flex-wrap items-center justify-center gap-2 leading-none">
+                    <span className="font-display text-3xl sm:text-4xl font-black tracking-[-0.015em] bg-gradient-to-r from-white via-[#fef9c3] to-[#facc15] bg-clip-text text-transparent">
+                      RainAksh
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#082536] border border-cyan-400/75 text-[10px] sm:text-[11px] font-black tracking-[0.11em] uppercase shadow-[0_0_12px_rgba(34,211,238,0.2)]">
+                      <span className="text-emerald-300">Gaming</span>
+                      <span className="text-cyan-300">Network</span>
                     </span>
                   </div>
                   <p className="text-sm text-slate-300 leading-relaxed">
-                    Live Multiplayer Game Arena &amp; 7-Photo Highlight Showcase
+                    Official RGN Live Multiplayer Gaming Arena &amp; Earning Network
                   </p>
                 </div>
 
@@ -259,7 +262,7 @@ export const CoinFlipIntroStage: React.FC<CoinFlipIntroStageProps> = ({
                       Platform Overview
                     </div>
                     <h2 className="text-lg sm:text-xl font-extrabold text-white leading-tight text-balance">
-                      Everything Inside IOIS System
+                      Everything Inside RAINAKSH GAMING NETWORK
                     </h2>
                   </div>
                 </div>
@@ -285,10 +288,10 @@ export const CoinFlipIntroStage: React.FC<CoinFlipIntroStageProps> = ({
                     </div>
                     <div className="min-w-0">
                       <div className="text-sm font-bold text-white">
-                        7-Photo Showcase Slider &amp; Custom Avatars
+                        Live Voice Rooms &amp; Custom Avatars
                       </div>
                       <p className="text-xs text-slate-300 leading-relaxed mt-0.5">
-                        Browse featured 7-photo highlights, customize avatar frames, and set live sky themes.
+                        Join live voice seats, customize avatar frames, and set animated themes.
                       </p>
                     </div>
                   </div>
@@ -387,7 +390,7 @@ export const CoinFlipIntroStage: React.FC<CoinFlipIntroStageProps> = ({
                       <span>Member Sign In</span>
                     </div>
                     <p className="text-xs text-slate-300 leading-relaxed">
-                      Sign in anytime using your Player ID, @username, Email, or Google account.
+                      Sign in securely anytime using your permanent User ID and private password.
                     </p>
                   </div>
                 </div>

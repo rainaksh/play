@@ -4,22 +4,30 @@ import {
   AlertTriangle,
   ArrowUp,
   Compass,
+  ExternalLink,
   Gamepad2,
-  Image as ImageIcon,
+  Home,
+  LayoutGrid,
+  Lock,
   Megaphone,
+  Mic,
+  Monitor,
   ShieldCheck,
   Sparkles,
   User,
   WifiOff,
+  Zap,
 } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { HomeDashboard } from './components/HomeDashboard';
 import { PlayerProfileDashboard } from './components/PlayerProfileDashboard';
 import { EditProfileView } from './components/EditProfileView';
 import { NotificationCenter } from './components/NotificationCenter';
+import { WorkFromHomeNotice } from './components/WorkFromHomeNotice';
 import { LiveWallpaperLayer } from './components/LiveWallpaperLayer';
 import { CoinFlipIntroStage } from './components/CoinFlipIntroStage';
 import { CoinFlipLogoBurstOverlay, triggerCoinFlipBurst } from './components/CoinFlipLogoBurst';
+import { ControlUnlockModal } from './components/ControlUnlockModal';
 import type { ArenaGameTab } from './components/GamingArena';
 import type { AuthModalTab } from './components/AuthModal';
 import type { MissionClaimPayload } from './components/MissionControl';
@@ -32,6 +40,7 @@ import {
   PendingRegistrationDraft,
   savePendingRegistration,
   savePersistedPlayerSession,
+  subscribeToSessionChanges,
 } from './lib/sessionRecovery';
 import {
   ClientPreferencesState,
@@ -52,6 +61,7 @@ import {
   computePlayerTier,
   createFreshPlayerProfile,
   DEFAULT_AVATAR_URL,
+  resolvePlayerAvatar,
   StorageService,
 } from './services/storage';
 import { FirestoreService } from './services/firestoreService';
@@ -91,6 +101,9 @@ const HomePromoSliderModal = lazy(() =>
 const GoldShopModal = lazy(() =>
   import('./components/GoldShopModal').then((m) => ({ default: m.GoldShopModal }))
 );
+const VoiceRoomSystem = lazy(() =>
+  import('./components/VoiceRoomSystem').then((m) => ({ default: m.VoiceRoomSystem }))
+);
 
 function ModuleLoadingSkeleton() {
   return (
@@ -114,7 +127,7 @@ const DEFAULT_SITE_CONFIG: SiteConfig = {
   maintenanceMode: false,
   xpMultiplier: 1,
   dailyWheelEnabled: false,
-  voice3dEnabled: false,
+  voice3dEnabled: true,
   arenaGamingEnabled: true,
   squadEnabled: false,
   shopEnabled: false,
@@ -131,6 +144,7 @@ export default function App() {
     requestedArenaTab,
     setRequestedArenaTab,
   } = useTabRouter('home');
+  const [requestedVoiceRoomId, setRequestedVoiceRoomId] = useState<string | null>(null);
   const [authInitialTab, setAuthInitialTab] = useState<AuthModalTab | undefined>(undefined);
   const [language, setLanguage] = useState<SupportedLanguage>('hinglish');
 
@@ -140,24 +154,86 @@ export default function App() {
     useState<PrivateCredentialsRecord | null>(null);
 
   // Server SiteConfig & Verified-Account Admin Token (strictly issued on RAINAKSH login/restore)
+  const initialSavedSession = useMemo(() => loadPersistedPlayerSession(), []);
   const [siteConfig, setSiteConfig] = useState<SiteConfig>(DEFAULT_SITE_CONFIG);
   const [adminToken, setAdminToken] = useState<string | null>(null);
-  const [playerToken, setPlayerToken] = useState<string | null>(null);
+  const [playerToken, setPlayerToken] = useState<string | null>(
+    () => initialSavedSession?.token || null
+  );
 
-  // Core Player & Notification States
-  const [user, setUser] = useState<UserProfile>(() => StorageService.getUser());
+  // Core Player & Notification States (hydrated instantly from non-sensitive session snapshot)
+  const [user, setUser] = useState<UserProfile>(() => {
+    const base = StorageService.getUser();
+    const cached = initialSavedSession?.cachedProfile;
+    if (!cached?.uid) return base;
+    return {
+      ...base,
+      id: cached.uid,
+      shortUserId: cached.shortUserId || base.shortUserId,
+      fixedRoomId: cached.fixedRoomId || base.fixedRoomId,
+      fixedGamingId: cached.fixedGamingId || base.fixedGamingId,
+      username: cached.username ?? base.username,
+      name: cached.name || base.name,
+      email: cached.email || base.email,
+      isEmailVerified: true,
+      avatarUrl: resolvePlayerAvatar(cached.avatarUrl || base.avatarUrl || DEFAULT_AVATAR_URL),
+      avatarFrame: cached.avatarFrame || base.avatarFrame,
+      equippedSkin: cached.equippedSkin ?? base.equippedSkin,
+      role: cached.role || base.role,
+      tier: cached.tier || base.tier,
+      joinedDate: cached.joinedDate || base.joinedDate,
+      kycStatus: cached.kycStatus || base.kycStatus,
+      xp: cached.xp ?? base.xp,
+      level: cached.level ?? base.level,
+      charmPoints: cached.charmPoints ?? base.charmPoints,
+      activeness: cached.activeness ?? base.activeness,
+      gamesPlayed: cached.gamesPlayed ?? base.gamesPlayed,
+      gamesWon: cached.gamesWon ?? base.gamesWon,
+      winStreak: cached.winStreak ?? base.winStreak,
+      bestWinStreak: Math.max(cached.bestWinStreak || 0, cached.winStreak || 0),
+      approvalStatus: cached.approvalStatus || base.approvalStatus || 'pending',
+      membershipTier: cached.membershipTier ?? base.membershipTier ?? 'FREE',
+      canAccessControl: Boolean(cached.canAccessControl),
+      hasControlPassword: Boolean(cached.hasControlPassword),
+      isMasterOwner: Boolean(cached.isMasterOwner || cached.uid === 'admin_rainaksh'),
+      equippedTitle: cached.equippedTitle ?? base.equippedTitle,
+      equippedBadge: cached.equippedBadge ?? base.equippedBadge,
+    };
+  });
   const [notifications, setNotifications] = useState<PushNotification[]>(() =>
     StorageService.getNotifications()
   );
 
-  // Dark Mode & Network Status
-  const [darkMode, setDarkMode] = useState<boolean>(false);
+  // Dark Mode defaults to RainAksh Network midnight-navy + gold theme (persisted in localStorage)
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const saved = window.localStorage.getItem('rgn_theme_mode');
+      if (saved === 'light') return false;
+    } catch {
+      // Default to dark theme when storage access is blocked
+    }
+    return true;
+  });
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem('rgn_theme_mode', darkMode ? 'dark' : 'light');
+      } catch {
+        // Ignore storage write errors in restricted contexts
+      }
+    }
+  }, [darkMode]);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
 
   // Player Profile & Cosmetic Inventory States
-  const [coinsBalance, setCoinsBalance] = useState<number>(1500);
+  const [coinsBalance, setCoinsBalance] = useState<number>(() =>
+    typeof initialSavedSession?.cachedProfile?.coinsBalance === 'number'
+      ? initialSavedSession.cachedProfile.coinsBalance
+      : 1500
+  );
   const [equippedRingId, setEquippedRingId] = useState<string | null>('ring_emerald');
   const [ownedFrameIds, setOwnedFrameIds] = useState<string[]>(['frame_none', 'frame_emerald']);
   const [friends, setFriends] = useState<FriendRecord[]>([]);
@@ -198,9 +274,12 @@ export default function App() {
   }));
   const [wallpaperModalOpen, setWallpaperModalOpen] = useState(false);
   const [resolvedSponsorCard, setResolvedSponsorCard] = useState<SponsorResolvedCard | null>(null);
-  const [sessionChecked, setSessionChecked] = useState(false);
+  const [sessionChecked, setSessionChecked] = useState<boolean>(() =>
+    Boolean(initialSavedSession?.token)
+  );
   const [showCoinIntro, setShowCoinIntro] = useState(false);
   const [homeSliderDismissed, setHomeSliderDismissed] = useState(true);
+  const [controlUnlockOpen, setControlUnlockOpen] = useState(false);
 
   // Mandatory First-Login Password Change Pop-Up state
   const [forceCurPw, setForceCurPw] = useState('');
@@ -216,9 +295,18 @@ export default function App() {
   const playerTokenRef = useRef(playerToken);
   playerTokenRef.current = playerToken;
   const lastHydratedUidRef = useRef<string | null>(null);
+  const authEpochRef = useRef(0);
 
   const isPlayerLoggedIn = Boolean(playerToken || firebaseUser);
-  const isAdminAuthorized = Boolean(isPlayerLoggedIn && adminToken && user.role === 'admin');
+  const isMasterOwner = Boolean(
+    isPlayerLoggedIn && (user.isMasterOwner || user.id === 'admin_rainaksh')
+  );
+  const canShowControlButton = Boolean(
+    isPlayerLoggedIn && (isMasterOwner || user.canAccessControl)
+  );
+  const isAdminAuthorized = Boolean(
+    isPlayerLoggedIn && adminToken && (isMasterOwner || user.canAccessControl)
+  );
 
   const activeScreenId: PlatformScreenId = (activeTab as PlatformScreenId) || 'home';
 
@@ -358,18 +446,35 @@ export default function App() {
     }, 4500);
   };
 
-  const applyServerUserRecord = (serverUser: ServerUserRecord, token?: string) => {
-    if (token) {
-      playerTokenRef.current = token;
-      setPlayerToken(token);
+  const applyServerUserRecord = (
+    serverUser: ServerUserRecord,
+    token?: string,
+    options?: { forceTokenUpdate?: boolean }
+  ) => {
+    const tokenToPersist = token || playerTokenRef.current;
+    if (tokenToPersist) {
       savePersistedPlayerSession({
         uid: serverUser.uid,
-        token,
-        expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
+        token: tokenToPersist,
+        expiresAt: Date.now() + 365 * 24 * 60 * 60 * 1000,
         shortUserId: serverUser.shortUserId,
         username: serverUser.username,
         savedAt: new Date().toISOString(),
+        cachedProfile: serverUser,
       });
+    }
+    if (token) {
+      const shouldCommitToken =
+        !playerTokenRef.current ||
+        userIdRef.current !== serverUser.uid ||
+        Boolean(options?.forceTokenUpdate);
+      if (shouldCommitToken) {
+        authEpochRef.current += 1;
+        playerTokenRef.current = token;
+        setPlayerToken(token);
+      } else {
+        playerTokenRef.current = token;
+      }
     }
     setUser((prev) => ({
       ...prev,
@@ -381,7 +486,7 @@ export default function App() {
       name: serverUser.name || prev.name,
       email: serverUser.email || prev.email,
       isEmailVerified: true,
-      avatarUrl: serverUser.avatarUrl || prev.avatarUrl || DEFAULT_AVATAR_URL,
+      avatarUrl: resolvePlayerAvatar(serverUser.avatarUrl || prev.avatarUrl || DEFAULT_AVATAR_URL),
       avatarFrame: serverUser.avatarFrame || prev.avatarFrame,
       equippedSkin: serverUser.equippedSkin ?? prev.equippedSkin,
       role: serverUser.role || prev.role,
@@ -428,7 +533,13 @@ export default function App() {
       firstRechargeClaimed: Boolean(
         serverUser.firstRechargeClaimed ?? prev.firstRechargeClaimed
       ),
+      canAccessControl: Boolean(serverUser.canAccessControl),
+      hasControlPassword: Boolean(serverUser.hasControlPassword),
+      isMasterOwner: Boolean(serverUser.isMasterOwner || serverUser.uid === 'admin_rainaksh'),
     }));
+    if (!serverUser.isMasterOwner && serverUser.uid !== 'admin_rainaksh' && !serverUser.canAccessControl) {
+      setAdminToken(null);
+    }
     if (typeof serverUser.coinsBalance === 'number') {
       setCoinsBalance(serverUser.coinsBalance);
     }
@@ -518,11 +629,23 @@ export default function App() {
     };
   }, []);
 
-  // Restore Session & SiteConfig + Live WebSocket Sync
+  // Restore Session & SiteConfig in parallel for fast startup (never auto-logout on transient network issues)
   useEffect(() => {
     const restoreSessionAndDrafts = async () => {
+      const startEpoch = authEpochRef.current;
       const memoryDraft = loadPendingRegistration();
       const memorySession = loadPersistedPlayerSession();
+
+      const siteConfigPromise = LiveApi.getSiteConfig()
+        .then((res) => {
+          if (res?.siteConfig) {
+            setSiteConfig({
+              ...DEFAULT_SITE_CONFIG,
+              ...res.siteConfig,
+            });
+          }
+        })
+        .catch(() => {});
 
       try {
         const restored = await LiveApi.restoreSession(memorySession?.token || null, true);
@@ -532,56 +655,95 @@ export default function App() {
         }
         clientPrefsHydratedRef.current = true;
 
+        // Ignore stale response only if auth state changed while request was in flight
+        if (authEpochRef.current !== startEpoch) {
+          return;
+        }
+
         const cloudDraft = restored.pendingRegistration || memoryDraft;
         if (restored.ok && restored.user && restored.token) {
           clearPendingRegistration();
           setPendingRegDraft(null);
           applyServerUserRecord(restored.user, restored.token);
           setAdminToken(
-            restored.user.role === 'admin' && restored.adminToken
+            (restored.user.isMasterOwner || restored.user.uid === 'admin_rainaksh') &&
+              restored.adminToken
               ? restored.adminToken
               : null
           );
           realtimeHub.identify(restored.user.uid, restored.token);
           void refreshPlayerNotifications(restored.user.uid);
-        } else {
+        } else if (restored.invalidToken) {
+          // Only clear stored session when server explicitly confirms token is revoked/invalid
+          playerTokenRef.current = null;
+          setPlayerToken(null);
           setAdminToken(null);
           clearPersistedPlayerSession();
           if (cloudDraft && (cloudDraft.syncFailed || memoryDraft)) {
             setPendingRegDraft(cloudDraft);
-            setPendingRetryPassword(memoryDraft?.password || cloudDraft.password || '');
+            setPendingRetryPassword('');
+            setPendingSyncError(cloudDraft.lastError || null);
+          }
+        } else if (!memorySession?.token) {
+          setAdminToken(null);
+          if (cloudDraft && (cloudDraft.syncFailed || memoryDraft)) {
+            setPendingRegDraft(cloudDraft);
+            setPendingRetryPassword('');
             setPendingSyncError(cloudDraft.lastError || null);
           }
         }
-      } catch (err) {
-        setAdminToken(null);
-        clientPrefsHydratedRef.current = true;
-        if (memoryDraft) {
-          setPendingRegDraft(memoryDraft);
-          setPendingRetryPassword(memoryDraft.password || '');
-          setPendingSyncError(memoryDraft.lastError || null);
+      } catch {
+        if (authEpochRef.current !== startEpoch) {
+          return;
         }
-        const msg = err instanceof Error ? err.message : '';
-        if (!/expired|invalid|unauthorized|401/i.test(msg)) {
-          setToastAlert('Could not reach cloud server on startup. Retry connection when online.');
+        clientPrefsHydratedRef.current = true;
+        if (memoryDraft && !memorySession?.token) {
+          setPendingRegDraft(memoryDraft);
+          setPendingRetryPassword('');
+          setPendingSyncError(memoryDraft.lastError || null);
         }
       } finally {
         setSessionChecked(true);
       }
+
+      await siteConfigPromise;
     };
 
     void restoreSessionAndDrafts();
 
-    LiveApi.getSiteConfig()
-      .then((res) => {
-        if (res?.siteConfig) {
-          setSiteConfig({
-            ...DEFAULT_SITE_CONFIG,
-            ...res.siteConfig,
-          });
-        }
-      })
-      .catch(() => {});
+    // Keep multiple browser tabs synced (logout only propagates on explicit user logout)
+    const unsubStorage = subscribeToSessionChanges((next) => {
+      if (!next) {
+        authEpochRef.current += 1;
+        playerTokenRef.current = null;
+        setPlayerToken(null);
+        setAdminToken(null);
+        setControlUnlockOpen(false);
+        setUser(createFreshPlayerProfile());
+        return;
+      }
+      if (next.token !== playerTokenRef.current) {
+        playerTokenRef.current = next.token;
+        setPlayerToken(next.token);
+        void LiveApi.restoreSession(next.token, true)
+          .then((res) => {
+            if (res.ok && res.user && res.token) {
+              applyServerUserRecord(res.user, res.token, { forceTokenUpdate: true });
+            }
+          })
+          .catch(() => {});
+      }
+    });
+
+    // Store cleanup reference alongside WebSocket unmount below
+    void unsubStorage;
+    return () => {
+      unsubStorage();
+    };
+  }, []);
+
+  // Live WebSocket Sync & Referral resolution
+  useEffect(() => {
 
     const unsubWs = realtimeHub.subscribe((msg) => {
       const activeUid = userIdRef.current;
@@ -598,6 +760,7 @@ export default function App() {
         const p = msg.payload as
           | {
               uid?: string;
+              online?: boolean;
               coinsBalance?: number;
               xp?: number;
               level?: number;
@@ -611,6 +774,12 @@ export default function App() {
             }
           | undefined;
         if (p?.uid && p.uid === activeUid) {
+          if (
+            msg.type === 'players:update' &&
+            Object.keys(p).every((k) => k === 'uid' || k === 'online')
+          ) {
+            return;
+          }
           if (typeof p.coinsBalance === 'number') {
             setCoinsBalance(Math.max(0, Math.floor(p.coinsBalance)));
           }
@@ -644,10 +813,13 @@ export default function App() {
             void LiveApi.restoreSession(playerTokenRef.current, true)
               .then((res) => {
                 if (res.ok && res.user) {
-                  applyServerUserRecord(res.user, res.token);
-                  setAdminToken(
-                    res.user.role === 'admin' && res.adminToken ? res.adminToken : null
-                  );
+                  applyServerUserRecord(res.user);
+                  if (
+                    (res.user.isMasterOwner || res.user.uid === 'admin_rainaksh') &&
+                    res.adminToken
+                  ) {
+                    setAdminToken(res.adminToken);
+                  }
                 }
               })
               .catch(() => {});
@@ -695,6 +867,44 @@ export default function App() {
     }
   }, [sessionChecked, user.id, playerToken, firebaseUser]);
 
+  // Silent rolling session keep-alive on interval, app foreground resume & reconnect (never auto-logs out on errors)
+  useEffect(() => {
+    if (!playerToken) return;
+    let lastPingAt = Date.now();
+    const refreshRollingSession = (force = false) => {
+      const tok = playerTokenRef.current;
+      if (!tok) return;
+      if (!force && Date.now() - lastPingAt < 60_000) return;
+      lastPingAt = Date.now();
+      void LiveApi.restoreSession(tok, true)
+        .then((res) => {
+          if (res.ok && res.user) {
+            applyServerUserRecord(res.user, res.token);
+            if (
+              (res.user.isMasterOwner || res.user.uid === 'admin_rainaksh') &&
+              res.adminToken
+            ) {
+              setAdminToken(res.adminToken);
+            }
+          }
+        })
+        .catch(() => {});
+    };
+
+    const interval = window.setInterval(() => refreshRollingSession(true), 15 * 60 * 1000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refreshRollingSession(false);
+    };
+    const onReconnect = () => refreshRollingSession(true);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onReconnect);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onReconnect);
+    };
+  }, [playerToken]);
+
   // Firebase Auth listener for Google Sign-In
   useEffect(() => {
     let unsubProfile: (() => void) | null = null;
@@ -716,7 +926,13 @@ export default function App() {
         return;
       }
 
+      // If another account is already active via password login/restore, never hijack the session
+      if (playerTokenRef.current && userIdRef.current && userIdRef.current !== fbUser.uid) {
+        return;
+      }
+
       try {
+        const fbSyncEpoch = authEpochRef.current;
         const refParam = new URLSearchParams(window.location.search).get('ref') || undefined;
         await FirestoreService.ensureUserProvisioned(fbUser, refParam);
 
@@ -729,14 +945,25 @@ export default function App() {
             })
           )
           .then((sessionRes) => {
+            if (
+              authEpochRef.current !== fbSyncEpoch ||
+              (playerTokenRef.current && userIdRef.current && userIdRef.current !== fbUser.uid)
+            ) {
+              return;
+            }
             if (sessionRes?.ok && sessionRes.user) {
               if (sessionRes.clientPrefs) {
                 hydrateClientPrefs(sessionRes.clientPrefs);
               }
-              playerTokenRef.current = sessionRes.token;
-              setPlayerToken(sessionRes.token);
-              setAdminToken(null);
-              applyServerUserRecord(sessionRes.user, sessionRes.token);
+              applyServerUserRecord(sessionRes.user, sessionRes.token, {
+                forceTokenUpdate: true,
+              });
+              setAdminToken(
+                (sessionRes.user.isMasterOwner || sessionRes.user.uid === 'admin_rainaksh') &&
+                  sessionRes.adminToken
+                  ? sessionRes.adminToken
+                  : null
+              );
               realtimeHub.identify(sessionRes.user.uid, sessionRes.token);
               void refreshPlayerNotifications(sessionRes.user.uid);
             }
@@ -747,6 +974,9 @@ export default function App() {
           fbUser.uid,
           fbUser.email || 'player@ioisplay.gg',
           (profile) => {
+            if (playerTokenRef.current && userIdRef.current !== fbUser.uid) {
+              return;
+            }
             setUser((prev) => ({
               ...profile,
               shortUserId: prev.shortUserId || profile.shortUserId,
@@ -773,14 +1003,14 @@ export default function App() {
             }));
           }
         );
-        unsubCreds = FirestoreService.subscribeToPrivateCredentials(
-          fbUser.uid,
-          setPrivateCredentials
-        );
-        unsubNotifs = FirestoreService.subscribeToNotifications(
-          fbUser.uid,
-          setNotifications
-        );
+        unsubCreds = FirestoreService.subscribeToPrivateCredentials(fbUser.uid, (creds) => {
+          if (userIdRef.current !== fbUser.uid) return;
+          setPrivateCredentials(creds);
+        });
+        unsubNotifs = FirestoreService.subscribeToNotifications(fbUser.uid, (notifs) => {
+          if (userIdRef.current !== fbUser.uid) return;
+          setNotifications(notifs);
+        });
       } catch (err) {
         console.error('Firebase sync initialization failed:', err);
       }
@@ -825,11 +1055,15 @@ export default function App() {
     setShowEditProfile(false);
     setShowProfileDashboard(false);
     if (nextTab === 'admin') {
-      if (!isAdminAuthorized) {
-        setActiveTab('home');
+      if (isAdminAuthorized) {
+        setActiveTab('admin');
         return;
       }
-      setActiveTab('admin');
+      if (canShowControlButton) {
+        setControlUnlockOpen(true);
+        return;
+      }
+      setActiveTab('home');
       return;
     }
     if (!isPlayerLoggedIn && nextTab !== 'home') {
@@ -838,6 +1072,9 @@ export default function App() {
     }
     if (nextTab === 'arena' && arenaSubTab) {
       setRequestedArenaTab(arenaSubTab);
+    }
+    if (nextTab !== 'voice3d') {
+      setRequestedVoiceRoomId(null);
     }
     setActiveTab(nextTab);
     if (isPlayerLoggedIn) {
@@ -991,12 +1228,18 @@ export default function App() {
     setPendingRegDraft(null);
     setRejectionDismissedForSession(false);
     setResolvedSponsorCard(null);
+    if (auth.currentUser && auth.currentUser.uid !== serverUser.uid) {
+      void auth.signOut().catch(() => {});
+    }
     if (clientPrefs) {
       hydrateClientPrefs(clientPrefs);
     }
-    applyServerUserRecord(serverUser, token);
+    applyServerUserRecord(serverUser, token, { forceTokenUpdate: true });
+    setControlUnlockOpen(false);
     setAdminToken(
-      serverUser.role === 'admin' && nextAdminToken ? nextAdminToken : null
+      (serverUser.isMasterOwner || serverUser.uid === 'admin_rainaksh') && nextAdminToken
+        ? nextAdminToken
+        : null
     );
     realtimeHub.identify(serverUser.uid, token);
     void refreshPlayerNotifications(serverUser.uid);
@@ -1038,7 +1281,10 @@ export default function App() {
       });
       if (res.user) {
         applyServerUserRecord(res.user, res.token);
-        if (res.user.role === 'admin' && res.adminToken) {
+        if (
+          (res.user.isMasterOwner || res.user.uid === 'admin_rainaksh') &&
+          res.adminToken
+        ) {
           setAdminToken(res.adminToken);
         }
         if (res.token) {
@@ -1089,7 +1335,7 @@ export default function App() {
       setPendingSyncError(msg);
       savePendingRegistration({
         ...pendingRegDraft,
-        password: pendingRetryPassword || pendingRegDraft.password,
+        password: undefined,
         syncFailed: true,
         lastError: msg,
         attempts: (pendingRegDraft.attempts || 1) + 1,
@@ -1100,12 +1346,14 @@ export default function App() {
   };
 
   const handlePlayerLogout = async () => {
+    authEpochRef.current += 1;
     const activeToken = playerTokenRef.current;
     playerTokenRef.current = null;
     realtimeHub.clearIdentity();
     clearPersistedPlayerSession();
     setPlayerToken(null);
     setAdminToken(null);
+    setControlUnlockOpen(false);
     setRejectionDismissedForSession(false);
     if (activeToken) {
       void LiveApi.logoutAccount(activeToken).catch(() => {});
@@ -1200,21 +1448,30 @@ export default function App() {
 
   const unreadNotifsCount = notifications.filter((n) => !n.read).length;
 
-  const mobileBottomTabs = [
-    { id: 'top', label: 'Back to top', icon: ArrowUp },
-    { id: 'arena', label: 'Arena', icon: Gamepad2 },
-    { id: 'slider', label: 'Slider', icon: ImageIcon },
-    { id: 'explore', label: 'Explore', icon: Compass },
-    ...(isAdminAuthorized ? [{ id: 'admin', label: 'Admin', icon: ShieldCheck }] : []),
-    { id: 'me', label: 'Me', icon: User },
+  // Attractive 5-Slot Footer Dock (NO login/register buttons in footer — pure gaming navigation)
+  const unifiedBottomTabs = [
+    { id: 'home', label: 'Home', icon: Home, accent: 'text-amber-300', activeBg: 'from-amber-400/25 to-amber-500/10', isCenter: false },
+    { id: 'arena', label: 'Arena', icon: Gamepad2, accent: 'text-cyan-300', activeBg: 'from-cyan-400/25 to-sky-500/10', isCenter: false },
+    {
+      id: 'voice3d',
+      label: 'Voice',
+      icon: Mic,
+      accent: 'text-white',
+      activeBg: '',
+      isCenter: true,
+    },
+    { id: 'remotedesk', label: 'RGN Desk', icon: Monitor, accent: 'text-emerald-300', activeBg: 'from-emerald-400/25 to-teal-500/10', isCenter: false },
+    isPlayerLoggedIn
+      ? { id: 'control', label: 'Profile', icon: User, accent: 'text-violet-300', activeBg: 'from-violet-400/25 to-fuchsia-500/10', isCenter: false }
+      : { id: 'menu', label: 'Menu', icon: LayoutGrid, accent: 'text-amber-300', activeBg: 'from-amber-400/25 to-orange-500/10', isCenter: false },
   ];
 
   return (
     <div
-      className={`min-h-dvh overflow-x-hidden relative text-slate-900 dark:text-slate-100 flex flex-col antialiased selection:bg-emerald-500 selection:text-white ${
+      className={`min-h-dvh overflow-x-hidden relative text-slate-900 dark:text-slate-100 flex flex-col antialiased selection:bg-amber-400 selection:text-slate-950 ${
         activeWallpaper.enabled
           ? 'bg-transparent'
-          : 'bg-slate-50 dark:bg-slate-950 page-atmosphere'
+          : 'bg-slate-50 dark:bg-[#050a14] page-atmosphere'
       }`}
     >
       {/* Full-Viewport Live Animated Wallpaper Engine */}
@@ -1228,13 +1485,13 @@ export default function App() {
         </div>
       )}
 
-      {/* Top Floating Push Toast */}
+      {/* Floating Push Toast (positioned cleanly above bottom link bar + footer dock) */}
       {toastAlert && (
-        <div className="fixed top-16 sm:top-18 right-3 sm:right-4 z-50 max-w-xs sm:max-w-sm bg-slate-900 text-white rounded-xl p-3.5 shadow-2xl border border-slate-700 flex items-start gap-3 animate-in slide-in-from-top-4 duration-200">
+        <div className="fixed bottom-32 left-3 right-3 sm:left-auto sm:right-4 z-50 max-w-sm mx-auto sm:mx-0 bg-slate-900/95 backdrop-blur-md text-white rounded-xl p-3.5 shadow-2xl border border-amber-400/35 flex items-start gap-3 animate-in slide-in-from-bottom-4 duration-200">
           <Sparkles className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-          <div className="text-xs">
+          <div className="text-xs min-w-0">
             <span className="font-semibold block text-emerald-300">Live Gaming Alert</span>
-            <span className="text-slate-200">{toastAlert}</span>
+            <span className="text-slate-200 break-words">{toastAlert}</span>
           </div>
         </div>
       )}
@@ -1277,12 +1534,13 @@ export default function App() {
           setWallpaperModalOpen(true);
         }}
         hasLiveWallpaper={activeWallpaper.enabled}
-        onOpenSliderPopup={() => {
-          if (!isPlayerLoggedIn) {
-            handleOpenAuth('login');
-            return;
+        canShowControlButton={canShowControlButton}
+        onOpenControlGate={() => {
+          if (isAdminAuthorized) {
+            handleTabSwitch('admin');
+          } else if (canShowControlButton) {
+            setControlUnlockOpen(true);
           }
-          setHomeSliderDismissed(false);
         }}
         onOpenGoldShop={() => {
           if (!isPlayerLoggedIn) {
@@ -1292,10 +1550,8 @@ export default function App() {
           setIsGoldShopOpen(true);
         }}
         onNavigateArenaSubTab={(subTab) => handleTabSwitch('arena', subTab)}
-        menuOpen={isPlayerLoggedIn ? isMenuOpen : false}
-        onMenuOpenChange={(open) => {
-          if (isPlayerLoggedIn) setIsMenuOpen(open);
-        }}
+        menuOpen={isMenuOpen}
+        onMenuOpenChange={(open) => setIsMenuOpen(open)}
       />
 
       {/* Page Transition Glow Sweep Bar */}
@@ -1308,7 +1564,7 @@ export default function App() {
       )}
 
       {/* Main Content Viewport */}
-      <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-5 flex flex-col pb-20 lg:pb-8">
+      <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-3.5 sm:py-5 flex flex-col rgn-main-pad">
         {!isOnline && (
           <div className="mb-3 shrink-0 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 flex items-center gap-2">
             <WifiOff className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
@@ -1444,7 +1700,6 @@ export default function App() {
                     }}
                     onPlayerAuthenticated={handlePlayerAuthenticated}
                     onOpenWallpaperStudio={() => setWallpaperModalOpen(true)}
-                    onOpenSliderPopup={() => setHomeSliderDismissed(false)}
                     onOpenMenu={() => {
                       if (isPlayerLoggedIn) setIsMenuOpen(true);
                     }}
@@ -1455,6 +1710,14 @@ export default function App() {
                         return;
                       }
                       setIsNotificationOpen(true);
+                    }}
+                    onOpenVoiceRoom={(roomId) => {
+                      if (!isPlayerLoggedIn) {
+                        handleOpenAuth('login');
+                        return;
+                      }
+                      setRequestedVoiceRoomId(roomId || null);
+                      handleTabSwitch('voice3d');
                     }}
                     onReplayIntro={() => {
                       triggerCoinFlipBurst('intro');
@@ -1467,6 +1730,18 @@ export default function App() {
               {isPlayerLoggedIn && activeTab !== 'home' && (
                 <div className="flex-1 min-w-0 flex flex-col">
                   <Suspense fallback={<ModuleLoadingSkeleton />}>
+                    {activeTab === 'voice3d' && siteConfig.voice3dEnabled && (
+                      <VoiceRoomSystem
+                        user={user}
+                        coinsBalance={coinsBalance}
+                        playerToken={playerToken}
+                        initialRoomId={requestedVoiceRoomId}
+                        onApplyServerUser={applyServerUserRecord}
+                        onNotify={triggerNotification}
+                        onOpenGoldShop={() => setIsGoldShopOpen(true)}
+                      />
+                    )}
+
                     {activeTab === 'arena' && siteConfig.arenaGamingEnabled && (
                       <GamingArena
                         user={user}
@@ -1478,6 +1753,39 @@ export default function App() {
                       />
                     )}
 
+                    {activeTab === 'remotedesk' && (
+                      <section className="rgn-frame-card rounded-[24px] overflow-hidden flex flex-col">
+                        <div className="px-3.5 sm:px-4 py-3 border-b border-amber-400/25 flex flex-wrap items-center justify-between gap-3 bg-[#0a1222]">
+                          <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
+                            <Monitor className="w-5 h-5 text-amber-300 shrink-0 mt-0.5 sm:mt-0" />
+                            <div className="min-w-0">
+                              <h2 className="text-sm font-black text-white leading-snug break-words">
+                                Rainaksh Desk System · Screen Sharing System
+                              </h2>
+                              <p className="text-[11px] text-cyan-300/90 leading-snug break-words">
+                                Full Window Screen Share, Remote Control, Live Chat &amp; Desktop/Tablet Install
+                              </p>
+                            </div>
+                          </div>
+                          <a
+                            href="./remote-desk.html"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="rgn-action-gradient min-h-[40px] px-4 py-2 rounded-xl text-xs font-black inline-flex items-center justify-center gap-1.5 transition-all w-full sm:w-auto shrink-0"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                            <span>Open Full App / Install</span>
+                          </a>
+                        </div>
+                        <iframe
+                          src="./remote-desk.html"
+                          title="Rainaksh Desk System - Screen Sharing System"
+                          allow="display-capture *; microphone *; clipboard-write *; fullscreen *"
+                          className="w-full h-[calc(100dvh-16rem)] min-h-[420px] max-h-[860px] border-0 bg-[#050a14]"
+                        />
+                      </section>
+                    )}
+
                     {activeTab === 'admin' && isAdminAuthorized && (
                       <AdminPanel
                         language={language}
@@ -1486,6 +1794,8 @@ export default function App() {
                         adminToken={adminToken}
                         siteConfig={siteConfig}
                         onSiteConfigUpdated={setSiteConfig}
+                        onPreviewSlider={() => setHomeSliderDismissed(false)}
+                        isMasterOwner={isMasterOwner}
                       />
                     )}
                   </Suspense>
@@ -1496,37 +1806,35 @@ export default function App() {
         </div>
       </main>
 
-      {/* Mobile Bottom Navigation matching screenshot (Strict Login Gate on options, Admin strictly for RAINAKSH) */}
-      <nav
-        aria-label="Mobile Navigation"
-        className={`lg:hidden fixed bottom-0 inset-x-0 z-30 h-16 pb-[env(safe-area-inset-bottom)] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-1.5 grid ${
-          isAdminAuthorized ? 'grid-cols-6' : 'grid-cols-5'
-        } items-center shadow-lg`}
-      >
-        {mobileBottomTabs.map((item) => {
-          const Icon = item.icon;
-          const isActive =
-            item.id === 'top'
-              ? activeTab === 'home' &&
-                !showProfileDashboard &&
-                !showEditProfile &&
-                !isMenuOpen &&
-                homeSliderDismissed
-              : item.id === 'slider'
-              ? !homeSliderDismissed
-              : item.id === 'me'
-              ? ((showProfileDashboard || showEditProfile) && activeTab === 'home') || isMenuOpen
-              : activeTab === item.id && !isMenuOpen;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
+      {/* Unified Bottom Dock: Single-Line rainaksh.github.io Portal Strip + Upgraded Attractive Footer Navigation (Zero Login/Register Buttons) */}
+      <footer className="fixed bottom-0 inset-x-0 z-30 pb-[env(safe-area-inset-bottom)] rgn-footer-dock">
+        {/* Single-line LIVE link bar moved cleanly to the bottom */}
+        <WorkFromHomeNotice variant="ticker" />
+
+        <nav aria-label="Primary Bottom Navigation" className="relative w-full">
+          <div className="max-w-3xl mx-auto px-1 min-[380px]:px-2 sm:px-5 min-h-[68px] py-1.5 grid grid-cols-5 items-center gap-1 sm:gap-2.5">
+            {unifiedBottomTabs.map((item) => {
+              const Icon = item.icon;
+              const isActive =
+                item.id === 'home'
+                  ? activeTab === 'home' && !showProfileDashboard && !showEditProfile && !isMenuOpen
+                  : item.id === 'control'
+                  ? isPlayerLoggedIn && (showProfileDashboard || showEditProfile) && activeTab === 'home'
+                  : item.id === 'menu'
+                  ? isMenuOpen
+                  : activeTab === item.id && !isMenuOpen;
+
+              const handleNavClick = () => {
                 soundEngine.playClick();
-                if (item.id === 'top') {
+                if (item.id === 'menu') {
+                  setIsMenuOpen((prev) => !prev);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                  return;
+                }
+                setIsMenuOpen(false);
+                if (item.id === 'home') {
                   setShowEditProfile(false);
                   setShowProfileDashboard(false);
-                  setIsMenuOpen(false);
                   setActiveTab('home');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                   return;
@@ -1535,45 +1843,67 @@ export default function App() {
                   handleOpenAuth('login');
                   return;
                 }
-                if (item.id === 'arena') {
-                  handleTabSwitch('arena');
-                } else if (item.id === 'slider') {
-                  setHomeSliderDismissed(false);
-                } else if (item.id === 'explore') {
-                  setShowEditProfile(false);
-                  setShowProfileDashboard(false);
-                  setIsMenuOpen(false);
-                  setActiveTab('home');
-                  window.setTimeout(() => {
-                    document
-                      .getElementById('explore-section')
-                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  }, 60);
-                } else if (item.id === 'me') {
-                  setIsMenuOpen(false);
+                if (item.id === 'control') {
                   setShowEditProfile(false);
                   setActiveTab('home');
                   setShowProfileDashboard(true);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
-                } else {
-                  handleTabSwitch(item.id);
+                  return;
                 }
-              }}
-              className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[10px] font-bold transition-colors min-h-[44px] ${
-                isActive
-                  ? 'text-emerald-600 dark:text-emerald-400'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Icon className="w-5 h-5" />
-              <span className="leading-none truncate max-w-full">{item.label}</span>
-              {isActive && (
-                <span className="w-1 h-1 rounded-full bg-emerald-500 mt-0.5" aria-hidden="true" />
-              )}
-            </button>
-          );
-        })}
-      </nav>
+                handleTabSwitch(item.id);
+              };
+
+              if (item.isCenter) {
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={handleNavClick}
+                    className="relative flex flex-col items-center justify-center min-w-0 min-h-[56px] gap-1 px-0.5 group focus-visible:outline-none"
+                  >
+                    <span className="rgn-bottom-center-fab -mt-3.5 w-11 h-11 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center text-white shrink-0 transition-opacity duration-150 group-hover:brightness-110">
+                      <Icon className="w-5 h-5 sm:w-6 sm:h-6" />
+                    </span>
+                    <span className="text-[9.5px] min-[380px]:text-[10.5px] sm:text-[11px] font-black text-amber-300 leading-tight text-center tracking-tight break-words">
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              }
+
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={handleNavClick}
+                  className={`relative flex flex-col items-center justify-center gap-1 min-w-0 min-h-[54px] overflow-hidden rounded-2xl px-0.5 min-[380px]:px-1.5 py-1.5 transition-colors focus-visible:outline-none border ${
+                    isActive
+                      ? 'rgn-bottom-active-card text-[#facc15]'
+                      : 'border-white/5 bg-white/[0.03] text-slate-200 hover:text-white hover:bg-white/[0.08] hover:border-amber-400/35'
+                  }`}
+                >
+                  <span
+                    className={`flex items-center justify-center w-6 h-6 rounded-lg shrink-0 ${
+                      isActive ? 'bg-amber-400/20 text-[#facc15]' : item.accent
+                    }`}
+                  >
+                    <Icon className="w-[18px] h-[18px]" />
+                  </span>
+                  <span className="text-[9.5px] min-[380px]:text-[10px] sm:text-[11px] font-extrabold leading-tight text-center tracking-tight max-w-full">
+                    {item.label}
+                  </span>
+                  {isActive && (
+                    <span
+                      className="w-4 h-[2.5px] rounded-full bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-300 shrink-0 shadow-[0_0_8px_rgba(250,204,21,0.85)]"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      </footer>
 
       {/* Notifications Drawer */}
       <NotificationCenter
@@ -1626,12 +1956,15 @@ export default function App() {
             onBonusAwarded={handleBonusAwarded}
             playerToken={playerToken}
             isPlayerLoggedIn={isPlayerLoggedIn}
-            onPlayerAuthenticated={(srvUser, tok, nextAdminToken) =>
-              handlePlayerAuthenticated(srvUser, tok, undefined, nextAdminToken)
+            onPlayerAuthenticated={(srvUser, tok, nextAdminToken, prefs) =>
+              handlePlayerAuthenticated(srvUser, tok, prefs, nextAdminToken)
             }
             onPasswordChanged={(srvUser, rotatedToken, rotatedAdminToken) => {
-              applyServerUserRecord(srvUser, rotatedToken);
-              if (srvUser.role === 'admin' && rotatedAdminToken) {
+              applyServerUserRecord(srvUser, rotatedToken, { forceTokenUpdate: true });
+              if (
+                (srvUser.isMasterOwner || srvUser.uid === 'admin_rainaksh') &&
+                rotatedAdminToken
+              ) {
                 setAdminToken(rotatedAdminToken);
               }
             }}
@@ -1675,11 +2008,11 @@ export default function App() {
           />
         )}
 
-        {(siteConfig.homeSliderPhotos?.length || 0) > 0 && (
+        {isAdminAuthorized && (siteConfig.homeSliderPhotos?.length || 0) > 0 && (
           <HomePromoSliderModal
             photos={siteConfig.homeSliderPhotos || []}
             isOpen={
-              activeTab === 'home' &&
+              activeTab === 'admin' &&
               !showCoinIntro &&
               !isAuthModalOpen &&
               !homeSliderDismissed
@@ -1718,6 +2051,21 @@ export default function App() {
       />
 
       <CoinFlipLogoBurstOverlay />
+
+      {controlUnlockOpen && canShowControlButton && (
+        <ControlUnlockModal
+          isOpen={controlUnlockOpen}
+          onClose={() => setControlUnlockOpen(false)}
+          playerToken={playerToken}
+          userShortId={user.shortUserId}
+          onUnlocked={({ adminToken: tok, user: srv }) => {
+            setAdminToken(tok);
+            applyServerUserRecord(srv);
+            setControlUnlockOpen(false);
+            setActiveTab('admin');
+          }}
+        />
+      )}
 
       {/* Incomplete Registration Cloud Sync Recovery Modal */}
       {pendingRegDraft && (
@@ -1873,21 +2221,22 @@ export default function App() {
               </div>
             )}
 
-            <form onSubmit={handleForcedPasswordUpdate} className="space-y-3 text-xs">
-              <div>
+            <form onSubmit={handleForcedPasswordUpdate} autoComplete="off" className="space-y-3 text-xs">
+              <div className="min-w-0">
                 <label className="block font-semibold text-slate-700 dark:text-slate-200 mb-1">
                   Temporary Password:
                 </label>
                 <input
                   type="password"
                   required
+                  autoComplete="current-password"
                   value={forceCurPw}
                   onChange={(e) => setForceCurPw(e.target.value)}
                   placeholder="Enter current temporary password"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block font-semibold text-slate-700 dark:text-slate-200 mb-1">
                   New Private Password (min 6 chars):
                 </label>
@@ -1895,13 +2244,14 @@ export default function App() {
                   type="password"
                   required
                   minLength={6}
+                  autoComplete="new-password"
                   value={forceNewPw}
                   onChange={(e) => setForceNewPw(e.target.value)}
                   placeholder="Choose a unique new password"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block font-semibold text-slate-700 dark:text-slate-200 mb-1">
                   Confirm New Password:
                 </label>
@@ -1909,16 +2259,17 @@ export default function App() {
                   type="password"
                   required
                   minLength={6}
+                  autoComplete="new-password"
                   value={forceConfirmPw}
                   onChange={(e) => setForceConfirmPw(e.target.value)}
                   placeholder="Re-enter new password"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
                 />
               </div>
               <button
                 type="submit"
                 disabled={forcePwBusy}
-                className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold transition-colors disabled:opacity-60"
+                className="w-full min-h-[46px] py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-extrabold transition-colors disabled:opacity-60"
               >
                 {forcePwBusy ? 'Locking Your New Password...' : 'Save Private Password & Unlock'}
               </button>

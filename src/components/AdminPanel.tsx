@@ -45,6 +45,8 @@ interface AdminPanelProps {
   adminToken: string | null;
   siteConfig: SiteConfig;
   onSiteConfigUpdated: (next: SiteConfig) => void;
+  onPreviewSlider?: () => void;
+  isMasterOwner?: boolean;
 }
 
 interface EditUserDraft {
@@ -64,6 +66,9 @@ interface EditUserDraft {
   xp: number;
   charmPoints: number;
   newPassword: string;
+  canAccessControl: boolean;
+  controlPassword: string;
+  clearControlPassword: boolean;
 }
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({
@@ -72,6 +77,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   adminToken,
   siteConfig,
   onSiteConfigUpdated,
+  onPreviewSlider,
+  isMasterOwner = false,
 }) => {
   const [activeTab, setActiveTab] = useState<
     'slider_gaming' | 'users' | 'payments_desk' | 'activity'
@@ -374,6 +381,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       xp: rec.xp,
       charmPoints: rec.charmPoints,
       newPassword: '',
+      canAccessControl: Boolean(rec.canAccessControl),
+      controlPassword: '',
+      clearControlPassword: false,
     });
   };
 
@@ -403,14 +413,37 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       if (editDraft.newPassword.trim()) {
         payload.newPassword = editDraft.newPassword.trim();
       }
+      if (isMasterOwner && editingUser.uid !== 'admin_rainaksh') {
+        payload.canAccessControl = Boolean(editDraft.canAccessControl);
+        if (editDraft.clearControlPassword) {
+          payload.clearControlPassword = true;
+        } else if (editDraft.controlPassword.trim()) {
+          payload.controlPassword = editDraft.controlPassword.trim();
+        }
+      }
       const res = await LiveApi.adminUpdateUser(adminToken, editingUser.uid, payload);
       setServerUsers((prev) => prev.map((u) => (u.uid === res.user.uid ? res.user : u)));
+      const didResetPw = Boolean(editDraft.newPassword.trim());
+      const didSetControlKey = Boolean(
+        isMasterOwner &&
+          editingUser.uid !== 'admin_rainaksh' &&
+          !editDraft.clearControlPassword &&
+          editDraft.controlPassword.trim()
+      );
+      const didClearControlKey = Boolean(
+        isMasterOwner && editingUser.uid !== 'admin_rainaksh' && editDraft.clearControlPassword
+      );
       setEditingUser(null);
       setEditDraft(null);
       soundEngine.playChime();
+      const notes = [
+        didResetPw ? 'password reset' : null,
+        didSetControlKey ? 'control key updated' : null,
+        didClearControlKey ? 'control key removed' : null,
+      ].filter(Boolean);
       setUserNotice(
         `Updated ${res.user.name} (${res.user.shortUserId})${
-          editDraft.newPassword.trim() ? ' & reset password cleanly' : ''
+          notes.length > 0 ? ` — ${notes.join(', ')}` : ''
         }.`
       );
     } catch (err) {
@@ -745,19 +778,31 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Left: 7-Photo Home Slider Manager */}
           <div className="lg:col-span-7 iois-card p-5 space-y-4">
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div className="min-w-0">
                 <h2 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                  <ImageIcon className="w-4 h-4 text-emerald-600" />
+                  <ImageIcon className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>7-Photo Highlight Slider Manager</span>
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Upload up to 7 gaming banners or promo slides — automatically visible on Home &amp; full-screen Popup.
+                  Admin-only 7-slide system — other players cannot open or use the slider.
                 </p>
               </div>
-              <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                {sliderPhotos.length}/7
-              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                {onPreviewSlider && sliderPhotos.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={onPreviewSlider}
+                    className="iois-btn bg-sky-600 hover:bg-sky-500 text-white"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Preview Slider</span>
+                  </button>
+                )}
+                <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                  {sliderPhotos.length}/7
+                </span>
+              </div>
             </div>
 
             {sliderErr && (
@@ -1113,13 +1158,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <div className="flex items-start gap-3 min-w-0">
                     <img
                       src={
-                        rec.avatarUrl ||
-                        `https://api.dicebear.com/9.x/thumbs/svg?seed=${encodeURIComponent(
-                          rec.shortUserId || rec.name
-                        )}`
+                        rec.avatarUrl && !rec.avatarUrl.startsWith('data:image/svg+xml')
+                          ? rec.avatarUrl
+                          : '/assets/rgn-logo.jpg'
                       }
                       alt={rec.name}
-                      className="w-11 h-11 rounded-xl object-cover bg-slate-200 dark:bg-slate-700 shrink-0"
+                      className="w-11 h-11 rounded-xl object-cover bg-slate-950 border border-amber-400/50 shrink-0"
                     />
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -1150,6 +1194,24 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-teal-100 text-teal-800 dark:bg-teal-950/80 dark:text-teal-300 inline-flex items-center gap-1">
                             <CheckCircle2 className="w-3 h-3" />
                             <span>Verified ID</span>
+                          </span>
+                        )}
+                        {(rec.isMasterOwner || rec.uid === 'admin_rainaksh') && (
+                          <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 inline-flex items-center gap-1">
+                            <ShieldCheck className="w-3 h-3" />
+                            <span>MASTER OWNER</span>
+                          </span>
+                        )}
+                        {rec.uid !== 'admin_rainaksh' && rec.canAccessControl && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-cyan-100 text-cyan-800 dark:bg-cyan-950/80 dark:text-cyan-300 inline-flex items-center gap-1">
+                            <ShieldCheck className="w-3 h-3" />
+                            <span>CONTROL ON</span>
+                          </span>
+                        )}
+                        {rec.uid !== 'admin_rainaksh' && rec.hasControlPassword && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-violet-100 text-violet-800 dark:bg-violet-950/80 dark:text-violet-300 inline-flex items-center gap-1">
+                            <KeyRound className="w-3 h-3" />
+                            <span>KEY SET</span>
                           </span>
                         )}
                       </div>
@@ -1817,6 +1879,82 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
                 />
               </div>
+
+              {isMasterOwner && editingUser.uid !== 'admin_rainaksh' && (
+                <div className="sm:col-span-2 p-3.5 rounded-2xl border border-amber-400/40 bg-amber-50/70 dark:bg-amber-950/25 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 font-extrabold text-xs text-amber-800 dark:text-amber-300">
+                      <ShieldCheck className="w-4 h-4 shrink-0" />
+                      <span>Control Button &amp; Per-User Security Key (Owner Only)</span>
+                    </div>
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                        editDraft.canAccessControl
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {editDraft.canAccessControl ? 'CONTROL VISIBLE' : 'HIDDEN'}
+                    </span>
+                  </div>
+
+                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={editDraft.canAccessControl}
+                      onChange={(e) =>
+                        setEditDraft({ ...editDraft, canAccessControl: e.target.checked })
+                      }
+                      className="mt-0.5 w-4 h-4 rounded accent-emerald-600"
+                    />
+                    <span className="text-[11px] leading-snug text-slate-700 dark:text-slate-200">
+                      <strong className="block">Show Control Button to this user</strong>
+                      <span>
+                        Turn off anytime to hide the Control button and immediately revoke active Control Panel sessions.
+                      </span>
+                    </span>
+                  </label>
+
+                  <div>
+                    <label className="block text-[11px] font-bold mb-1 text-slate-700 dark:text-slate-200">
+                      Set Individual Control Password{' '}
+                      <span className="font-normal text-slate-500 dark:text-slate-400">
+                        ({editingUser.hasControlPassword ? 'Active key saved on server — enter new to replace' : 'Not set yet'})
+                      </span>
+                    </label>
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      minLength={4}
+                      disabled={editDraft.clearControlPassword}
+                      value={editDraft.controlPassword}
+                      onChange={(e) =>
+                        setEditDraft({ ...editDraft, controlPassword: e.target.value })
+                      }
+                      placeholder="New Control Password (min 4 chars, never shown after save)"
+                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-300/60 dark:border-amber-500/40 disabled:opacity-50"
+                    />
+                  </div>
+
+                  {editingUser.hasControlPassword && (
+                    <label className="flex items-center gap-2 cursor-pointer select-none text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                      <input
+                        type="checkbox"
+                        checked={editDraft.clearControlPassword}
+                        onChange={(e) =>
+                          setEditDraft({
+                            ...editDraft,
+                            clearControlPassword: e.target.checked,
+                            controlPassword: e.target.checked ? '' : editDraft.controlPassword,
+                          })
+                        }
+                        className="w-4 h-4 rounded accent-rose-600"
+                      />
+                      <span>Remove Control Password &amp; revoke Control access</span>
+                    </label>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="flex justify-end gap-2 pt-2">

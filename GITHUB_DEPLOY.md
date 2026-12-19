@@ -1,24 +1,23 @@
-# RemoteDesk Live — GitHub Pages & Live Deployment Guide
+# IOIS SYSTEM + RemoteDesk Live — GitHub Auto-Deploy & Live Guide
 
-**RemoteDesk Live** ek 100% client-side single-page app hai (`index.html`), isliye ise bina kisi backend, API key ya database ke kahin bhi instant live kiya ja sakta hai.
-
----
-
-## 1. AI Studio Public Live URL (`ais-pre-...run.app`)
-
-Agar `https://ais-pre-...run.app` par **404** aa raha hai, toh iska matlab app abhi **Publish** nahi hua hai. Niche diye **Publish** button par click karke app ko publish karte hi public share URL turant live ho jayega.
+Is repository me ab **dono systems** ready hain:
+1. **Main Site (`/`):** **IOIS SYSTEM** (Real Gold Coins Wallet, Gold Shop + UPI `8877490845@spicepay`, KBC IOIS Champion, Gaming Arena, 7-Photo Slider, Voice Rooms, aur `RAINAKSH` Admin Panel).
+2. **RemoteDesk Live (`/remote-desk.html` & Navbar `RemoteDesk` tab):** AnyDesk-inspired 100% client-side PeerJS P2P Screen Sharing, Live Chat, aur 25MB File Transfer.
 
 ---
 
-## 2. GitHub Pages Auto-Deploy (100% Free & Instant)
+## 1. GitHub Pages (`https://rainaksh.github.io/play/`) Par Live Karne Ke Steps
 
-1. Apne GitHub repository me is project ko `main` ya `master` branch me push karein (ya sirf `index.html` aur `.github/workflows/deploy.yml` push karein).
-2. GitHub Repo ke **Settings -> Pages -> Build and deployment -> Source** me **`GitHub Actions`** select karein.
-3. `.github/workflows/deploy.yml` automatic chalega aur `https://<your-username>.github.io/<repo-name>/` par **RemoteDesk Live** bina kisi build error ke live ho jayega.
+> **Important (White Screen Fix):** Screenshot me `rainaksh.github.io/play/` white screen isliye aa rahi thi kyunki GitHub Pages me **Source = Branch** set tha (jisse browser bina Vite build ke raw `src/main.tsx` load karne ki koshish kar raha tha).
+
+1. Apne GitHub repo (`rainaksh/play`) me **Settings -> Pages -> Build and deployment -> Source** ko **`GitHub Actions`** par set karein (Sirf 1 baar).
+2. AI Studio se latest project ko apne `rainaksh/play` repository ke `main` branch me push karein.
+3. `.github/workflows/deploy.yml` automatic `npm run build` chalakar `dist/` (`index.html` + `remote-desk.html`) ko `https://rainaksh.github.io/play/` par live kar dega:
+   - Gaming System: `https://rainaksh.github.io/play/`
+   - RemoteDesk Live: `https://rainaksh.github.io/play/remote-desk.html`
 
 ---
 
-## 3. Netlify / Vercel / Cloudflare Pages / Local
+## 2. AI Studio Cloud Run Publish (`ais-pre-...run.app`)
 
-- **Netlify Drop / Cloudflare Pages / Vercel:** Bas `index.html` upload ya deploy karein — turant HTTPS ke saath live ho jayega (WebRTC screen sharing ke liye HTTPS zaroori hota hai).
-- **Docker / Cloud Run / Render:** Maujooda `Dockerfile` (`PORT=3000`, `npm run start`) se bhi deploy ho jata hai.
+AI Studio chat me diye **Publish** button par click karke deployment complete karein taaki full-stack Express backend (`server.ts`, WebSockets, Gold Shop APIs, Admin Desk) aur frontend dono `https://ais-pre-...run.app` par sabhi users ke liye live ho jayein.

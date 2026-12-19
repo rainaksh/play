@@ -5,7 +5,6 @@ import {
   Brain,
   Check,
   CheckCircle2,
-  ChevronLeft,
   ChevronRight,
   ClipboardCheck,
   Coins,
@@ -13,13 +12,14 @@ import {
   Crown,
   Dice5,
   DoorOpen,
-  ExternalLink,
+  Eye,
+  EyeOff,
   Gamepad2,
   Grid,
-  Image as ImageIcon,
   Lock,
   LogIn,
   MapPin,
+  Mic,
   Palette,
   Plus,
   RefreshCw,
@@ -56,7 +56,7 @@ import {
   UserProfile,
 } from '../types';
 import { LiveApi } from '../lib/realtimeClient';
-import { xpForNextLevel } from '../services/storage';
+import { RGN_LOGO_URL, resolvePlayerAvatar, xpForNextLevel } from '../services/storage';
 import { getAvatarFrameClass } from '../utils/avatarStudio';
 import { soundEngine } from '../utils/sound';
 import { BrandLogo } from './BrandLogo';
@@ -104,7 +104,6 @@ interface HomeDashboardProps {
     adminToken?: string | null
   ) => void;
   onOpenWallpaperStudio?: () => void;
-  onOpenSliderPopup?: () => void;
   onOpenMenu?: () => void;
   unreadNotifsCount?: number;
   onOpenNotifications?: () => void;
@@ -112,6 +111,7 @@ interface HomeDashboardProps {
   onOpenPlayerDashboard?: () => void;
   onOpenEditProfile?: () => void;
   onOpenGoldShop?: () => void;
+  onOpenVoiceRoom?: (roomId?: string) => void;
 }
 
 type VisitorTab = 'login' | 'register';
@@ -150,7 +150,7 @@ interface ExplorePlayerRow {
 const FEATURED_WIDE_TILES: GameLobbyTile[] = [
   {
     id: 'kbc_iois_champion',
-    title: 'कौन बनेगा IOIS CHAMPION 🏆',
+    title: 'कौन बनेगा RGN CHAMPION 🏆',
     subtitle: 'Live KBC Hotseat · GK + Math Test · Win Coins',
     arenaTab: 'kbc',
     frameRim: 'bg-gradient-to-b from-amber-200 via-orange-300 to-amber-600',
@@ -330,7 +330,7 @@ const FICTIONAL_EXPLORE_PLAYERS: ExplorePlayerRow[] = [
     id: 'exp_novapulse',
     handle: 'NovaPulse',
     shortUserId: 'IOIS-4019',
-    status: 'Warming up in कौन बनेगा IOIS CHAMPION 🏆 hotseat!',
+    status: 'Warming up in कौन बनेगा RGN CHAMPION 🏆 hotseat!',
     roomLabel: 'In KBC Hotseat',
     arenaTab: 'kbc',
     avatarGradient: 'from-rose-400 via-fuchsia-500 to-purple-600',
@@ -513,7 +513,6 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onOpenProfileEditor,
   onPlayerAuthenticated,
   onOpenWallpaperStudio,
-  onOpenSliderPopup,
   onOpenMenu,
   unreadNotifsCount = 0,
   onOpenNotifications,
@@ -521,6 +520,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onOpenPlayerDashboard,
   onOpenEditProfile,
   onOpenGoldShop,
+  onOpenVoiceRoom,
 }) => {
   const [copiedIdKey, setCopiedIdKey] = useState<string | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
@@ -541,21 +541,16 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
 
-  // Slider state
-  const sliderPhotos = Array.isArray(siteConfig.homeSliderPhotos)
-    ? siteConfig.homeSliderPhotos
-    : [];
-  const [slideIdx, setSlideIdx] = useState(0);
-
   // Logged-out inline auth card state
   const [visitorTab, setVisitorTab] = useState<VisitorTab>('login');
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [showInlineLoginPw, setShowInlineLoginPw] = useState(false);
   const [regName, setRegName] = useState('');
   const [regUsername, setRegUsername] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
-  const [regCity, setRegCity] = useState('');
+  const [showInlineRegPw, setShowInlineRegPw] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [usernameStatus, setUsernameStatus] = useState<{
@@ -569,20 +564,6 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
-
-  useEffect(() => {
-    if (slideIdx >= sliderPhotos.length && sliderPhotos.length > 0) {
-      setSlideIdx(0);
-    }
-  }, [sliderPhotos.length, slideIdx]);
-
-  useEffect(() => {
-    if (sliderPhotos.length <= 1) return;
-    const timer = window.setInterval(() => {
-      setSlideIdx((prev) => (prev + 1) % sliderPhotos.length);
-    }, 5200);
-    return () => window.clearInterval(timer);
-  }, [sliderPhotos.length]);
 
   useEffect(() => {
     setAvatarError(false);
@@ -723,8 +704,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         username: cleanUser,
         email: cleanEmail,
         password: regPassword,
-        city: regCity.trim() || undefined,
       });
+      setRegPassword('');
+      setShowInlineRegPw(false);
       soundEngine.playCashSound();
       onPlayerAuthenticated(res.user, res.token, res.clientPrefs, null);
     } catch (err) {
@@ -737,24 +719,29 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
-    if (!loginIdentifier.trim() || loginPassword.length < 4) {
-      setAuthError('Enter your User ID / @username / email and password.');
+    const cleanedUserId = loginIdentifier.trim().toUpperCase().replace(/^@/, '');
+    if (!cleanedUserId || !loginPassword) {
+      setAuthError('Enter both your User ID and password.');
       return;
     }
     setAuthBusy(true);
     try {
       const res = await LiveApi.loginAccount({
-        identifier: loginIdentifier.trim(),
+        identifier: cleanedUserId,
         password: loginPassword,
       });
       if (!res.ok) {
-        onOpenAuth('login');
+        setLoginPassword('');
+        setAuthError(res.error || 'Invalid User ID or password.');
         return;
       }
+      setLoginPassword('');
+      setShowInlineLoginPw(false);
       soundEngine.playChime();
       onPlayerAuthenticated(res.user, res.token, res.clientPrefs, res.adminToken);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Invalid login credentials.');
+      setLoginPassword('');
+      setAuthError(err instanceof Error ? err.message : 'Invalid User ID or password.');
     } finally {
       setAuthBusy(false);
     }
@@ -763,8 +750,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const xpProgressPct = xpForNextLevel(user.xp).progressPct;
   const isVerifiedAccount =
     user.approvalStatus === 'approved' || user.kycStatus === 'verified' || user.role === 'admin';
-  // Admin access strictly hidden unless logged in as RAINAKSH admin
-  const showAdminEntry = Boolean(isPlayerLoggedIn && isAdminAuthorized && user.role === 'admin');
+  // Control Panel entry visible only when unlocked for Master Owner or approved Control user
+  const showAdminEntry = Boolean(
+    isPlayerLoggedIn && isAdminAuthorized && (user.isMasterOwner || user.id === 'admin_rainaksh' || user.canAccessControl)
+  );
 
   // Merged fictional + live sanitized leaderboard rows for Explore directory
   const explorePlayers = useMemo(() => {
@@ -777,12 +766,12 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           : entry.userName || `Player_${entry.shortUserId}`;
         const games: ArenaGameTab[] = ['kbc', 'connect4', 'ludo', 'trivia', 'highlow', 'reflex'];
         const statuses = [
-          'Active in कौन बनेगा IOIS CHAMPION 🏆 Arena',
+          'Active in कौन बनेगा RGN CHAMPION 🏆 Arena',
           'Open for ranked Connect-4 or Ludo challenge',
           'Boosting XP & IOIS Coins in Live Arena',
           'Playing high-streak Brain Trivia & Oh My Card',
         ];
-        const roomLabels = ['In Game Room', 'In KBC Hotseat', 'In Ludo Match', 'Online Lobby'];
+        const roomLabels = ['In Voice Room', 'In Game Room', 'In KBC Hotseat', 'In Voice Room'];
         return {
           id: `live_${entry.userId}`,
           handle: cleanHandle,
@@ -858,6 +847,24 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             })),
           ]
         : []),
+      ...(siteConfig.voice3dEnabled
+        ? [
+            {
+              id: 'mod_voiceroom',
+              title: 'WePlay Voice Room (9 Mics · KTV · Draw)',
+              subtitle: isPlayerLoggedIn ? 'Join live party mics & send gifts' : 'Login to join Voice Room',
+              icon: Mic,
+              onSelect: () =>
+                requireLogin(() => {
+                  if (onOpenVoiceRoom) {
+                    onOpenVoiceRoom('GLOBAL');
+                  } else {
+                    onNavigateTab('voice3d');
+                  }
+                }, 'Voice Room'),
+            },
+          ]
+        : []),
       {
         id: 'mod_ranking',
         title: 'Global Ranking & Leaderboard',
@@ -883,17 +890,6 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         icon: Star,
         onSelect: () => requireLogin(() => setActiveModal('events'), 'Events'),
       },
-      ...(onOpenSliderPopup
-        ? [
-            {
-              id: 'mod_slider',
-              title: '7-Photo Showcase Slider',
-              subtitle: `${sliderPhotos.length}/7 live slides`,
-              icon: ImageIcon,
-              onSelect: () => requireLogin(() => onOpenSliderPopup(), 'Slider'),
-            },
-          ]
-        : []),
       ...(onOpenWallpaperStudio
         ? [
             {
@@ -928,8 +924,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         ? [
             {
               id: 'mod_admin',
-              title: 'Admin Panel',
-              subtitle: '7-Photo Slider, Gaming & Players',
+              title: 'Control Panel',
+              subtitle: 'Control Access, Gaming & Players',
               icon: Shield,
               onSelect: () => onNavigateTab('admin'),
             },
@@ -940,11 +936,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   }, [
     isPlayerLoggedIn,
     onNavigateTab,
-    onOpenSliderPopup,
     onOpenWallpaperStudio,
     showAdminEntry,
     siteConfig.arenaGamingEnabled,
-    sliderPhotos.length,
     user.shortUserId,
   ]);
 
@@ -972,157 +966,6 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       setSearchQuery('');
       setSearchFocused(false);
     }
-  };
-
-  // Inline 7-Photo Showcase Slider Card
-  const renderHomeSliderShowcase = () => {
-    const currentSlide = sliderPhotos[slideIdx] || sliderPhotos[0];
-    if (!currentSlide) {
-      return (
-        <section className="iois-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-sky-100 dark:bg-sky-950/60 text-sky-600 dark:text-sky-300 flex items-center justify-center shrink-0">
-              <ImageIcon className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                7-Photo Highlight Slider
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Tournament highlights &amp; featured event banners appear here once uploaded.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            {onOpenSliderPopup && (
-              <button
-                type="button"
-                onClick={() => requireLogin(() => onOpenSliderPopup(), '7-Photo Slider')}
-                className="iois-btn bg-sky-500 hover:bg-sky-400 text-white"
-              >
-                <ImageIcon className="w-4 h-4" />
-                <span>Open Slider</span>
-              </button>
-            )}
-            {showAdminEntry && (
-              <button
-                type="button"
-                onClick={() => onNavigateTab('admin')}
-                className="iois-btn bg-amber-500 hover:bg-amber-400 text-slate-950"
-              >
-                <Shield className="w-4 h-4" />
-                <span>Upload Slider Photos</span>
-              </button>
-            )}
-          </div>
-        </section>
-      );
-    }
-
-    return (
-      <section className="iois-card overflow-hidden">
-        <div className="relative bg-slate-950 flex items-center justify-center max-h-[300px] sm:max-h-[340px] overflow-hidden">
-          <img
-            src={currentSlide.imageUrl}
-            alt={currentSlide.title || `Slide ${slideIdx + 1}`}
-            referrerPolicy="no-referrer"
-            className="w-full h-[200px] sm:h-[280px] object-cover select-none"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/15 to-transparent pointer-events-none" />
-
-          {sliderPhotos.length > 1 && (
-            <>
-              <button
-                type="button"
-                onClick={() =>
-                  requireLogin(
-                    () =>
-                      setSlideIdx(
-                        (prev) => (prev - 1 + sliderPhotos.length) % sliderPhotos.length
-                      ),
-                    'Slider'
-                  )
-                }
-                aria-label="Previous slide"
-                className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-slate-950/75 hover:bg-emerald-600 text-white border border-white/20 flex items-center justify-center shadow"
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  requireLogin(
-                    () => setSlideIdx((prev) => (prev + 1) % sliderPhotos.length),
-                    'Slider'
-                  )
-                }
-                aria-label="Next slide"
-                className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-slate-950/75 hover:bg-emerald-600 text-white border border-white/20 flex items-center justify-center shadow"
-              >
-                <ChevronRight className="w-5 h-5" />
-              </button>
-            </>
-          )}
-
-          <div className="absolute inset-x-0 bottom-0 p-4 flex flex-wrap items-end justify-between gap-3 text-white">
-            <div className="min-w-0">
-              <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-300">
-                7-Photo Slider · {slideIdx + 1} / {sliderPhotos.length}
-              </div>
-              <h3 className="text-sm sm:text-base font-extrabold truncate">
-                {currentSlide.title || `Slide ${slideIdx + 1}`}
-              </h3>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              {currentSlide.linkUrl && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    requireLogin(() => {
-                      window.open(currentSlide.linkUrl, '_blank', 'noopener,noreferrer');
-                    }, 'Event Link')
-                  }
-                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap"
-                >
-                  <span>Open</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </button>
-              )}
-              {onOpenSliderPopup && (
-                <button
-                  type="button"
-                  onClick={() => requireLogin(() => onOpenSliderPopup(), 'Slider')}
-                  className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-md text-white text-xs font-bold border border-white/20 whitespace-nowrap"
-                >
-                  Full View
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {sliderPhotos.length > 1 && (
-          <div className="px-4 py-2.5 bg-slate-900/95 border-t border-slate-800 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-1.5">
-              {sliderPhotos.map((p, idx) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => requireLogin(() => setSlideIdx(idx), 'Slider')}
-                  aria-label={`Select slide ${idx + 1}`}
-                  className={`h-2 rounded-full transition-all ${
-                    idx === slideIdx ? 'w-6 bg-emerald-400' : 'w-2 bg-slate-600 hover:bg-slate-400'
-                  }`}
-                />
-              ))}
-            </div>
-            <span className="text-[11px] font-mono text-slate-400 tabular-nums">
-              {sliderPhotos.length}/7 Slides Live
-            </span>
-          </div>
-        )}
-      </section>
-    );
   };
 
   // Render Beveled Arcade Game Banner Card matching the screenshot
@@ -1236,15 +1079,17 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       onClick: () => requireLogin(() => setActiveModal('friends'), 'Friends'),
     },
     {
-      id: 'slider',
-      label: 'Slider',
-      icon: ImageIcon,
-      orbClass: 'from-amber-400 via-orange-500 to-rose-500 ring-amber-200 dark:ring-amber-700 text-white',
-      badgeDot: sliderPhotos.length > 0,
+      id: 'voice',
+      label: 'Voice',
+      icon: Mic,
+      orbClass: 'from-fuchsia-500 via-violet-600 to-blue-600 ring-violet-200 dark:ring-violet-700 text-white',
+      badgeDot: false,
       onClick: () =>
         requireLogin(() => {
-          onOpenSliderPopup?.();
-        }, '7-Photo Slider'),
+          soundEngine.playClick();
+          if (onOpenVoiceRoom) onOpenVoiceRoom();
+          else onNavigateTab('voice3d');
+        }, 'Voice Room'),
     },
     ...(showAdminEntry
       ? [
@@ -1305,8 +1150,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       )}
 
       {/* 1. Screenshot-Matched Top Header Strip: Avatar + Coin Pill (+) on Left · Events Star on Right */}
-      <section className="iois-card px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <section className="iois-card px-3 sm:px-4 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 overflow-hidden">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
           {/* Player Circular Avatar */}
           <button
             type="button"
@@ -1317,23 +1162,21 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               )
             }
             aria-label={isPlayerLoggedIn ? 'Open My Player Dashboard' : 'Sign In to Open Dashboard'}
-            className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden bg-gradient-to-br from-emerald-500 to-teal-700 border-2 border-amber-400 shrink-0 flex items-center justify-center shadow-sm ${
+            className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden bg-slate-950 border-2 border-amber-400 shrink-0 flex items-center justify-center shadow-sm ${
               isPlayerLoggedIn ? getAvatarFrameClass(user.avatarFrame) : ''
             }`}
           >
-            {isPlayerLoggedIn && !avatarError && user.avatarUrl ? (
-              <img
-                src={user.avatarUrl}
-                alt={user.name}
-                referrerPolicy="no-referrer"
-                onError={() => setAvatarError(true)}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <span className="text-sm font-black text-white">
-                {isPlayerLoggedIn ? user.name.charAt(0).toUpperCase() : <Gamepad2 className="w-5 h-5" />}
-              </span>
-            )}
+            <img
+              src={
+                isPlayerLoggedIn && !avatarError
+                  ? resolvePlayerAvatar(user.avatarUrl)
+                  : RGN_LOGO_URL
+              }
+              alt={isPlayerLoggedIn ? user.name : 'RGN Logo'}
+              referrerPolicy="no-referrer"
+              onError={() => setAvatarError(true)}
+              className="w-full h-full object-cover scale-[1.06]"
+            />
           </button>
 
           {/* Screenshot-Matched Coin Balance Pill with "+" button (3D) */}
@@ -1348,19 +1191,19 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
             className="btn-3d btn-3d-amber inline-flex items-center gap-1.5 pl-2 pr-1.5 py-1 rounded-full bg-gradient-to-b from-amber-100 to-amber-200 dark:from-amber-900/90 dark:to-amber-950/90 border border-amber-300 dark:border-amber-600 shrink-0"
             title="Open Gold Shop & Recharge Coins"
           >
-            <span className="w-5 h-5 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 flex items-center justify-center shadow-inner">
+            <span className="w-5 h-5 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 flex items-center justify-center shadow-inner shrink-0">
               <Coins className="w-3 h-3" />
             </span>
             <span className="text-xs sm:text-sm font-mono font-extrabold text-slate-900 dark:text-amber-100 tabular-nums">
               {coinsBalance.toLocaleString()}
             </span>
-            <span className="w-4 h-4 rounded-full bg-amber-500/25 text-amber-800 dark:text-amber-200 flex items-center justify-center">
+            <span className="w-4 h-4 rounded-full bg-amber-500/25 text-amber-800 dark:text-amber-200 flex items-center justify-center shrink-0">
               <Plus className="w-3 h-3" />
             </span>
           </button>
 
           {/* Identity Tag / Brand Crest */}
-          <div className="hidden sm:flex items-center gap-2 min-w-0 pl-1">
+          <div className="hidden sm:flex items-center gap-2 min-w-0 pl-1 overflow-hidden">
             {isPlayerLoggedIn ? (
               <div className="min-w-0">
                 <div className="flex items-center gap-1 text-xs font-extrabold text-slate-900 dark:text-white truncate">
@@ -1380,14 +1223,14 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         </div>
 
         {/* Right Controls: Sign In indicator when logged out + Events Star Button (3D) */}
-        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 ml-auto">
           {!isPlayerLoggedIn && (
             <button
               type="button"
               onClick={() => onOpenAuth('login')}
               className="btn-3d btn-3d-emerald inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-b from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-white text-[11px] font-extrabold whitespace-nowrap"
             >
-              <LogIn className="w-3 h-3" />
+              <LogIn className="w-3 h-3 shrink-0" />
               <span>Login</span>
             </button>
           )}
@@ -1397,13 +1240,13 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               type="button"
               onClick={onOpenNotifications}
               aria-label="Notifications"
-              className="btn-3d btn-3d-light relative flex flex-col items-center p-1 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+              className="btn-3d btn-3d-light relative flex flex-col items-center p-1 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 overflow-hidden shrink-0"
             >
               <span className="w-7 h-7 rounded-full bg-gradient-to-b from-amber-100 to-amber-200 dark:from-amber-900/70 dark:to-amber-950 text-amber-600 dark:text-amber-400 flex items-center justify-center">
                 <Bell className="w-3.5 h-3.5" />
               </span>
               {unreadNotifsCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 border border-white dark:border-slate-900" />
+                <span className="pointer-events-none absolute top-1 right-1 w-2 h-2 rounded-full bg-rose-500 border border-white dark:border-slate-900" />
               )}
             </button>
           )}
@@ -1411,24 +1254,24 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           <button
             type="button"
             onClick={() => requireLogin(() => setActiveModal('events'), 'Events')}
-            className="btn-3d btn-3d-sky flex flex-col items-center px-2.5 py-1 rounded-2xl bg-gradient-to-b from-sky-50 to-sky-100 dark:from-sky-950/90 dark:to-slate-900 border border-sky-200 dark:border-sky-700 text-[10px] font-extrabold text-sky-800 dark:text-sky-200"
+            className="btn-3d btn-3d-sky flex flex-col items-center px-2.5 py-1 rounded-2xl bg-gradient-to-b from-sky-50 to-sky-100 dark:from-sky-950/90 dark:to-slate-900 border border-sky-200 dark:border-sky-700 text-[10px] font-extrabold text-sky-800 dark:text-sky-200 shrink-0"
           >
             <span className="w-6 h-6 rounded-full bg-gradient-to-b from-sky-400 to-blue-600 text-white flex items-center justify-center shadow-inner">
               <Star className="w-3.5 h-3.5 fill-current" />
             </span>
-            <span className="mt-0.5 leading-none">Events</span>
+            <span className="mt-1 leading-none">Events</span>
           </button>
 
           {showAdminEntry && (
             <button
               type="button"
               onClick={() => onNavigateTab('admin')}
-              className="btn-3d btn-3d-amber flex flex-col items-center px-2.5 py-1 rounded-2xl bg-gradient-to-b from-amber-300 to-amber-400 border border-amber-500 text-[10px] font-extrabold text-slate-950"
+              className="btn-3d btn-3d-amber flex flex-col items-center px-2.5 py-1 rounded-2xl bg-gradient-to-b from-amber-300 to-amber-400 border border-amber-500 text-[10px] font-extrabold text-slate-950 shrink-0"
             >
               <span className="w-6 h-6 rounded-full bg-slate-950/15 text-slate-950 flex items-center justify-center">
                 <Shield className="w-3.5 h-3.5" />
               </span>
-              <span className="mt-0.5 leading-none">Admin</span>
+              <span className="mt-1 leading-none">Admin</span>
             </button>
           )}
         </div>
@@ -1437,11 +1280,13 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       {/* 2. Screenshot-Matched Circular Orbs Row (3D Option Buttons + High-Contrast Labels over Background) */}
       <section
         aria-label="Quick Lobby Shortcuts"
-        className="iois-card px-2.5 sm:px-4 py-3"
+        className="iois-card px-2 sm:px-4 py-3 overflow-hidden"
       >
         <div
           className={`grid ${
-            showAdminEntry ? 'grid-cols-5' : 'grid-cols-4'
+            showAdminEntry
+              ? 'grid-cols-3 min-[430px]:grid-cols-5'
+              : 'grid-cols-2 min-[360px]:grid-cols-4'
           } gap-2 sm:gap-3.5 max-w-2xl mx-auto`}
         >
           {circularShortcuts.map((item) => {
@@ -1451,26 +1296,26 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 key={item.id}
                 type="button"
                 onClick={item.onClick}
-                className="group option-tile-3d relative rounded-2xl px-1.5 py-2.5 sm:py-3 flex flex-col items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                className="group option-tile-3d relative min-w-0 overflow-hidden rounded-2xl px-1.5 sm:px-2 py-2.5 sm:py-3 flex flex-col items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
               >
-                <div className="relative">
+                <div className="relative shrink-0">
                   <div
-                    className={`orb-3d w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-b ${item.orbClass} border-2 border-white/60 dark:border-white/25 flex items-center justify-center`}
+                    className={`orb-3d w-11 h-11 sm:w-14 sm:h-14 rounded-full bg-gradient-to-b ${item.orbClass} border-2 border-white/60 dark:border-white/25 flex items-center justify-center`}
                   >
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute top-1 left-2 right-2 h-3 rounded-full bg-white/35 blur-[1px]"
+                      className="pointer-events-none absolute top-1 left-2 right-2 h-2.5 rounded-full bg-white/30 blur-[1px]"
                     />
                     <Icon className="relative z-10 w-5 h-5 sm:w-6 sm:h-6 drop-shadow-sm" />
                   </div>
                   {item.badgeDot && (
                     <span
                       aria-hidden="true"
-                      className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-rose-500 border-2 border-white dark:border-slate-900 shadow-xs"
+                      className="pointer-events-none absolute top-0 right-0 w-3 h-3 rounded-full bg-rose-500 border-2 border-white dark:border-slate-900 shadow-xs"
                     />
                   )}
                 </div>
-                <span className="text-[11px] sm:text-xs font-extrabold text-slate-900 dark:text-white tracking-tight whitespace-nowrap truncate max-w-full">
+                <span className="text-[10.5px] sm:text-xs font-extrabold leading-tight text-center text-slate-900 dark:text-white tracking-tight break-words max-w-full">
                   {item.label}
                 </span>
               </button>
@@ -1482,8 +1327,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       {/* 3. Screenshot-Matched "Games" Section: Header + Game Room + 2 Wide Banners + 4x2 Grid */}
       <section className="iois-card p-3.5 sm:p-5 space-y-3.5">
         {/* Header Row: "Games" + Game Room */}
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white">
               Games
             </h1>
@@ -1491,23 +1336,43 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenAuth('login')}
-                className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-amber-300 hover:underline"
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-amber-300 hover:underline whitespace-nowrap"
               >
-                <Lock className="w-3 h-3" />
+                <Lock className="w-3 h-3 shrink-0" />
                 <span>Sign in required</span>
               </button>
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => launchGameMode('tournaments', 'Game Room')}
-            className="btn-3d btn-3d-light inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-b from-white to-slate-100 dark:from-slate-800 dark:to-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-extrabold text-slate-900 dark:text-white whitespace-nowrap shrink-0"
-          >
-            <DoorOpen className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            <span>Game Room</span>
-            <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {siteConfig.voice3dEnabled && (
+              <button
+                type="button"
+                onClick={() =>
+                  requireLogin(() => {
+                    if (onOpenVoiceRoom) {
+                      onOpenVoiceRoom('GLOBAL');
+                    } else {
+                      onNavigateTab('voice3d');
+                    }
+                  }, 'Voice Room')
+                }
+                className="btn-3d btn-3d-sky inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-b from-sky-400 to-sky-600 text-white text-xs font-extrabold whitespace-nowrap shrink-0"
+              >
+                <Mic className="w-3.5 h-3.5" />
+                <span>Voice Room</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => launchGameMode('tournaments', 'Game Room')}
+              className="btn-3d btn-3d-light inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-b from-white to-slate-100 dark:from-slate-800 dark:to-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-extrabold text-slate-900 dark:text-white whitespace-nowrap shrink-0"
+            >
+              <DoorOpen className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              <span>Game Room</span>
+              <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+            </button>
+          </div>
         </div>
 
         {/* Recently Played Mini Strip (3D Option Chips) */}
@@ -1667,25 +1532,25 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   />
                 </div>
 
-                {/* Handle + 1-line status */}
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                {/* Handle + status */}
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                    <span className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white break-words">
                       {player.handle}
                     </span>
                     <span className="text-[10px] font-mono text-slate-400 shrink-0">
                       Lv.{player.level}
                     </span>
                   </div>
-                  <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate max-w-[200px] sm:max-w-md">
+                  <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 leading-snug break-words">
                     {player.status}
                   </p>
                 </div>
               </div>
 
               {/* Right Mint-Green Live Room Status Pill matching screenshot */}
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200/80 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold whitespace-nowrap shrink-0">
-                <Signal className="w-3 h-3 text-emerald-500" />
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200/80 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[10.5px] sm:text-[11px] font-bold whitespace-nowrap shrink-0">
+                <Signal className="w-3 h-3 text-emerald-500 shrink-0" />
                 <span>{player.roomLabel}</span>
               </span>
             </button>
@@ -1706,280 +1571,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         </div>
       </section>
 
-      {/* 5. Inline 7-Photo Highlight Slider */}
-      {renderHomeSliderShowcase()}
-
-      {/* 6. Visitor Auth Card OR Logged-In Verified Profile / Edit / Privacy / Themes Hub */}
-      {!isPlayerLoggedIn ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <div
-            key={visitorTab}
-            className="coin-flip-tab-settle lg:col-span-7 iois-card p-5 sm:p-6 space-y-5"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                  {visitorTab === 'login' ? 'Sign In to Play' : 'Create Free Player ID'}
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Login or Register to unlock every Home game, ranking &amp; room
-                </p>
-              </div>
-
-              <div className="iois-tab-strip-light scrollbar-none">
-                {[
-                  { id: 'login', label: 'Sign In' },
-                  { id: 'register', label: 'New Player ID' },
-                ].map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => {
-                      setVisitorTab(tab.id as VisitorTab);
-                      setAuthError(null);
-                    }}
-                    className={`iois-tab-btn ${
-                      visitorTab === tab.id
-                        ? 'bg-emerald-600 text-white'
-                        : 'text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {authError && (
-              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-700 text-rose-700 dark:text-rose-200 text-xs font-semibold">
-                {authError}
-              </div>
-            )}
-
-            {visitorTab === 'login' ? (
-              <form onSubmit={handleSignIn} className="space-y-3.5 text-sm">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">
-                    User ID, @username, or Email
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={loginIdentifier}
-                    onChange={(e) => setLoginIdentifier(e.target.value)}
-                    placeholder="User ID, @username or email"
-                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">
-                    Password
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    value={loginPassword}
-                    onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="Enter your password"
-                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-sm"
-                  />
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="submit"
-                    disabled={authBusy}
-                    className="flex-1 min-h-[46px] rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-md transition-colors"
-                  >
-                    <LogIn className="w-4 h-4" />
-                    <span>{authBusy ? 'Signing In...' : 'Sign In & Unlock Games'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenAuth('login')}
-                    className="min-h-[46px] px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-xs"
-                  >
-                    Open Popup
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <form onSubmit={handleDirectRegister} className="space-y-3.5 text-sm">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">
-                      Full Name
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={regName}
-                      onChange={(e) => setRegName(e.target.value)}
-                      placeholder="Your display name"
-                      className="w-full min-h-[44px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">
-                      Unique @username
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={regUsername}
-                      onChange={(e) => setRegUsername(e.target.value)}
-                      placeholder="Choose unique handle"
-                      className="w-full min-h-[44px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono text-sm"
-                    />
-                    {regUsername.trim().length >= 3 && (
-                      <div className="mt-1 text-[11px] font-semibold">
-                        {usernameStatus.checking ? (
-                          <span className="text-slate-500">Checking uniqueness...</span>
-                        ) : usernameStatus.available === true ? (
-                          <span className="text-emerald-600 dark:text-emerald-400">Available</span>
-                        ) : usernameStatus.available === false ? (
-                          <span className="text-rose-600 dark:text-rose-400">
-                            {usernameStatus.reason || 'Already taken'}
-                          </span>
-                        ) : null}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">
-                      Email
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      value={regEmail}
-                      onChange={(e) => setRegEmail(e.target.value)}
-                      placeholder="you@example.com"
-                      className="w-full min-h-[44px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">
-                      Password
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      minLength={6}
-                      value={regPassword}
-                      onChange={(e) => setRegPassword(e.target.value)}
-                      placeholder="6+ characters"
-                      className="w-full min-h-[44px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-sm"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">
-                    City (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={regCity}
-                    onChange={(e) => setRegCity(e.target.value)}
-                    placeholder="e.g. New Delhi"
-                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-sm"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={authBusy}
-                  className="w-full min-h-[46px] rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-md transition-colors"
-                >
-                  <UserPlus className="w-4 h-4" />
-                  <span>{authBusy ? 'Creating ID...' : 'Create Free ID & Unlock Games'}</span>
-                </button>
-              </form>
-            )}
-          </div>
-
-          <div className="lg:col-span-5 iois-card p-5 sm:p-6 space-y-4">
-            <div>
-              <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
-                Player Hub &amp; Highlights
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Every option above opens immediately once you sign in
-              </p>
-            </div>
-
-            <div className="divide-y divide-slate-100 dark:divide-slate-800">
-              <button
-                type="button"
-                onClick={() => onOpenAuth('login')}
-                className="w-full py-3.5 flex items-center justify-between gap-3 text-left hover:opacity-85 transition-opacity min-h-[54px]"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                    <Gamepad2 className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-sm font-bold text-slate-900 dark:text-white">
-                      Unlock All 10 Live Games
-                    </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                      IOIS Champion, Connect-4, Oh My Card, Jackpot Dice &amp; Ludo
-                    </div>
-                  </div>
-                </div>
-                <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onOpenAuth('register')}
-                className="w-full py-3.5 flex items-center justify-between gap-3 text-left hover:opacity-85 transition-opacity min-h-[54px]"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
-                    <UserPlus className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-sm font-bold text-slate-900 dark:text-white">
-                      Register Free Verified Player ID
-                    </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                      Save Coins, Rank &amp; Friends across every device
-                    </div>
-                  </div>
-                </div>
-                <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
-              </button>
-
-              {onReplayIntro && (
-                <button
-                  type="button"
-                  onClick={() => requireLogin(() => onReplayIntro(), '3D Coin Intro')}
-                  className="w-full py-3.5 flex items-center justify-between gap-3 text-left hover:opacity-85 transition-opacity min-h-[54px]"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                      <RotateCw className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold text-slate-900 dark:text-white">
-                        3D Coin Welcome Showcase
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                        Preview animated coin intro stage
-                      </div>
-                    </div>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      ) : (
+      {/* 5. Logged-In Verified Profile / Edit / Privacy / Themes Hub (Bottom login/register removed as requested) */}
+      {isPlayerLoggedIn && (
         <PlayerProfileDashboard
           user={user}
           coinsBalance={coinsBalance}
@@ -2016,7 +1609,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 <div>
                   <h3 className="text-base font-black">Global Arena Ranking</h3>
                   <p className="text-[11px] text-purple-100">
-                    Top IOIS players ranked by wins, XP &amp; Coins score
+                    Top RGN players ranked by wins, XP &amp; Coins score
                   </p>
                 </div>
               </div>
@@ -2114,7 +1707,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 <div>
                   <h3 className="text-base font-black">Friends &amp; Gaming Squad</h3>
                   <p className="text-[11px] text-emerald-50">
-                    Share your Gaming ID or invite active IOIS players
+                    Share your Gaming ID or invite active RGN players
                   </p>
                 </div>
               </div>
@@ -2154,7 +1747,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
               <div className="space-y-2">
                 <div className="text-xs font-extrabold text-slate-700 dark:text-slate-300">
-                  Active IOIS Players Online ({friends.length + FICTIONAL_EXPLORE_PLAYERS.slice(0, 5).length})
+                  Active RGN Players Online ({friends.length + FICTIONAL_EXPLORE_PLAYERS.slice(0, 5).length})
                 </div>
                 {friends.map((fr) => (
                   <div
@@ -2228,7 +1821,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               <div className="flex items-center gap-2.5">
                 <Coins className="w-6 h-6" />
                 <div>
-                  <h3 className="text-base font-black">IOIS Coins Vault</h3>
+                  <h3 className="text-base font-black">RGN Coins Vault</h3>
                   <p className="text-[11px] font-bold opacity-85">
                     Play games &amp; KBC Hotseat to win free Coins
                   </p>
@@ -2277,7 +1870,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 </div>
                 {[
                   {
-                    title: 'कौन बनेगा IOIS CHAMPION 🏆',
+                    title: 'कौन बनेगा RGN CHAMPION 🏆',
                     reward: 'Win up to 10,000 Coins',
                     tab: 'kbc' as ArenaGameTab,
                   },
@@ -2333,7 +1926,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 <div>
                   <h3 className="text-base font-black">Live Arena Events</h3>
                   <p className="text-[11px] text-sky-100">
-                    Special cups, 7-Photo Slider highlights &amp; bonus rewards
+                    Special cups, daily challenges &amp; bonus rewards
                   </p>
                 </div>
               </div>
@@ -2360,7 +1953,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   <div className="text-[10px] font-black uppercase tracking-wider text-amber-200">
                     Featured Show Event
                   </div>
-                  <div className="text-sm font-black">कौन बनेगा IOIS CHAMPION 🏆</div>
+                  <div className="text-sm font-black">कौन बनेगा RGN CHAMPION 🏆</div>
                   <div className="text-[11px] text-white/90">Live API GK + Math Hotseat Test</div>
                 </div>
                 <Crown className="w-7 h-7 text-amber-300 shrink-0" />
@@ -2384,27 +1977,6 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 </div>
                 <ArrowRight className="w-4 h-4 text-emerald-500 shrink-0" />
               </button>
-
-              {onOpenSliderPopup && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveModal(null);
-                    onOpenSliderPopup();
-                  }}
-                  className="w-full p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-left flex items-center justify-between gap-3 hover:border-sky-400"
-                >
-                  <div>
-                    <div className="text-xs font-extrabold text-slate-900 dark:text-white">
-                      7-Photo Event Gallery ({sliderPhotos.length}/7 Live)
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Open full-screen showcase banners
-                    </div>
-                  </div>
-                  <ImageIcon className="w-4 h-4 text-sky-500 shrink-0" />
-                </button>
-              )}
             </div>
           </div>
         </div>
@@ -2451,7 +2023,24 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {siteConfig.voice3dEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedExplorePlayer(null);
+                      if (onOpenVoiceRoom) {
+                        onOpenVoiceRoom('GLOBAL');
+                      } else {
+                        onNavigateTab('voice3d');
+                      }
+                    }}
+                    className="flex-1 min-w-[120px] min-h-[44px] px-3 rounded-2xl bg-sky-500 hover:bg-sky-400 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-md"
+                  >
+                    <Mic className="w-4 h-4 shrink-0" />
+                    <span>Join Voice Room</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -2459,10 +2048,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     setSelectedExplorePlayer(null);
                     onNavigateTab('arena', targetTab);
                   }}
-                  className="flex-1 min-h-[44px] rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-md"
+                  className="flex-1 min-w-[110px] min-h-[44px] px-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-md"
                 >
-                  <Gamepad2 className="w-4 h-4" />
-                  <span>Join Active Game Mode</span>
+                  <Gamepad2 className="w-4 h-4 shrink-0" />
+                  <span>Play Game</span>
                 </button>
                 <button
                   type="button"
@@ -2470,7 +2059,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     setSelectedExplorePlayer(null);
                     setActiveModal('friends');
                   }}
-                  className="min-h-[44px] px-3.5 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-xs"
+                  className="flex-1 sm:flex-none min-w-[100px] min-h-[44px] px-3.5 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-xs"
                 >
                   Add Squad
                 </button>

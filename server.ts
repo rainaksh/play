@@ -128,6 +128,10 @@ export interface ServerUserRecord {
   enrolledByUid?: string;
   mustChangePassword?: boolean;
   tokenVersion?: number;
+  controlTokenVersion?: number;
+  canAccessControl?: boolean;
+  hasControlPassword?: boolean;
+  isMasterOwner?: boolean;
   privacyPrefs?: ServerPrivacyPrefs;
   joinedDate: string;
   lastActiveAt: string;
@@ -490,6 +494,7 @@ interface PersistedState {
   siteConfig: SiteConfig;
   users: Record<string, ServerUserRecord>;
   userPasswords: Record<string, { salt: string; hash: string }>;
+  userControlPasswords: Record<string, { salt: string; hash: string }>;
   shortIdIndex: Record<string, string>;
   fixedRoomIndex: Record<string, string>;
   fixedGamingIndex: Record<string, string>;
@@ -563,6 +568,7 @@ function loadState(): PersistedState {
       const rawUsers = parsed.users || {};
       const users: Record<string, ServerUserRecord> = {};
       const userPasswords = { ...(parsed.userPasswords || {}) };
+      const userControlPasswords = { ...(parsed.userControlPasswords || {}) };
       const notifications = { ...(parsed.notifications || {}) };
       const friendships = { ...(parsed.friendships || {}) };
       const friendRequests = { ...(parsed.friendRequests || {}) };
@@ -580,6 +586,7 @@ function loadState(): PersistedState {
         const legacyFlag = (rec as ServerUserRecord & { isSeededDemo?: boolean }).isSeededDemo;
         if (/^usr_demo_/i.test(uid) || legacyFlag || uid === 'usr_88291') {
           delete userPasswords[uid];
+          delete userControlPasswords[uid];
           delete notifications[uid];
           delete friendships[uid];
           delete friendRequests[uid];
@@ -689,12 +696,17 @@ function loadState(): PersistedState {
       const loaded: PersistedState = {
         adminPasswordHash: parsed.adminPasswordHash ?? null,
         adminSessionSecret:
-          parsed.adminSessionSecret || crypto.randomBytes(32).toString('hex'),
+          (process.env.ADMIN_SESSION_SECRET || '').trim() ||
+          parsed.adminSessionSecret ||
+          crypto.randomBytes(32).toString('hex'),
         playerSessionSecret:
-          parsed.playerSessionSecret || crypto.randomBytes(32).toString('hex'),
+          (process.env.PLAYER_SESSION_SECRET || '').trim() ||
+          parsed.playerSessionSecret ||
+          crypto.randomBytes(32).toString('hex'),
         siteConfig: { ...DEFAULT_SITE_CONFIG, ...(parsed.siteConfig || {}) },
         users,
         userPasswords,
+        userControlPasswords,
         shortIdIndex,
         fixedRoomIndex,
         fixedGamingIndex,
@@ -736,7 +748,11 @@ function loadState(): PersistedState {
             : {},
         contactMessages: Array.isArray(parsed.contactMessages) ? parsed.contactMessages : [],
       };
-      if (purgedDemoRecords) {
+      if (
+        purgedDemoRecords ||
+        !parsed.adminSessionSecret ||
+        !parsed.playerSessionSecret
+      ) {
         saveState(loaded);
       }
       return loaded;
@@ -747,11 +763,16 @@ function loadState(): PersistedState {
 
   const initial: PersistedState = {
     adminPasswordHash: null,
-    adminSessionSecret: crypto.randomBytes(32).toString('hex'),
-    playerSessionSecret: crypto.randomBytes(32).toString('hex'),
+    adminSessionSecret:
+      (process.env.ADMIN_SESSION_SECRET || '').trim() ||
+      crypto.randomBytes(32).toString('hex'),
+    playerSessionSecret:
+      (process.env.PLAYER_SESSION_SECRET || '').trim() ||
+      crypto.randomBytes(32).toString('hex'),
     siteConfig: { ...DEFAULT_SITE_CONFIG },
     users: {},
     userPasswords: {},
+    userControlPasswords: {},
     shortIdIndex: {},
     fixedRoomIndex: {},
     fixedGamingIndex: {},
@@ -842,13 +863,37 @@ function normalizePrivacyPrefs(raw?: Partial<ServerPrivacyPrefs> | null): Server
   };
 }
 
+function resolveServerAvatar(url?: string | null): string {
+  if (!url || !url.trim()) return '/assets/rgn-logo.jpg';
+  const trimmed = url.trim();
+  if (trimmed.startsWith('data:image/svg+xml')) return '/assets/rgn-logo.jpg';
+  return trimmed;
+}
+
 function toPublicUserRecord(rec: ServerUserRecord): ServerUserRecord {
+  const safeCopy = { ...rec } as ServerUserRecord & Record<string, unknown>;
+  delete safeCopy.password;
+  delete safeCopy.passwordHash;
+  delete safeCopy.passwordSalt;
+  delete safeCopy.controlPassword;
+  delete safeCopy.controlPasswordHash;
+  delete safeCopy.controlPasswordSalt;
+  delete safeCopy.pinHash;
+  delete safeCopy.pinSalt;
+  delete safeCopy.salt;
+  delete safeCopy.hash;
+  const isOwner = rec.uid === 'admin_rainaksh';
   return {
-    ...rec,
+    ...safeCopy,
+    avatarUrl: resolveServerAvatar(rec.avatarUrl),
     privacyPrefs: normalizePrivacyPrefs(rec.privacyPrefs),
     mustChangePassword: Boolean(rec.mustChangePassword),
     tokenVersion: rec.tokenVersion ?? 1,
+    controlTokenVersion: rec.controlTokenVersion ?? 1,
     hasPassword: Boolean(state.userPasswords[rec.uid]),
+    canAccessControl: isOwner || Boolean(rec.canAccessControl),
+    hasControlPassword: Boolean(state.userControlPasswords[rec.uid]),
+    isMasterOwner: isOwner,
   };
 }
 
@@ -1121,9 +1166,12 @@ function verifyPasscodeTimingSafe(input: string): boolean {
 }
 
 function issueAdminToken(subject: string): { token: string; expiresAt: number } {
-  const expiresAt = Date.now() + 4 * 60 * 60 * 1000;
+  const isOwner = subject === 'admin_rainaksh';
+  const ttlMs = isOwner ? 365 * 24 * 60 * 60 * 1000 : 30 * 24 * 60 * 60 * 1000;
+  const expiresAt = Date.now() + ttlMs;
+  const cver = state.users[subject]?.controlTokenVersion ?? 1;
   const payload = Buffer.from(
-    JSON.stringify({ sub: subject, role: 'admin', exp: expiresAt })
+    JSON.stringify({ sub: subject, role: 'admin', owner: isOwner, cver, exp: expiresAt })
   ).toString('base64url');
   const sig = crypto
     .createHmac('sha256', state.adminSessionSecret)
@@ -1169,7 +1217,7 @@ function ensurePrimaryAdminAccount(): void {
         username: 'rainaksh',
         name: 'Admin RAINAKSH',
         email: 'rainaksh@ioisplay.gg',
-        avatarUrl: makeSvgAvatar('AR', '#059669', '#0f172a'),
+        avatarUrl: '/assets/rgn-logo.jpg',
         avatarFrame: 'frame_gold',
         activeness: 100,
         claimedActivenessChests: [],
@@ -1221,11 +1269,13 @@ function ensurePrimaryAdminAccount(): void {
 
 ensurePrimaryAdminAccount();
 
-function verifyAdminToken(authHeader?: string): boolean {
-  if (!authHeader || !authHeader.startsWith('Bearer ')) return false;
+function verifyAdminSession(
+  authHeader?: string
+): { uid: string; isMasterOwner: boolean } | null {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
   const token = authHeader.slice(7).trim();
   const parts = token.split('.');
-  if (parts.length !== 2) return false;
+  if (parts.length !== 2) return null;
   const [payload, sig] = parts;
   const expectedSig = crypto
     .createHmac('sha256', state.adminSessionSecret)
@@ -1233,20 +1283,43 @@ function verifyAdminToken(authHeader?: string): boolean {
     .digest('base64url');
   const a = Buffer.from(sig);
   const b = Buffer.from(expectedSig);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   try {
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+      sub?: string;
       role?: string;
+      owner?: boolean;
+      cver?: number;
       exp?: number;
     };
-    return parsed.role === 'admin' && typeof parsed.exp === 'number' && parsed.exp > Date.now();
+    if (parsed.role !== 'admin' || typeof parsed.exp !== 'number' || parsed.exp <= Date.now()) {
+      return null;
+    }
+    const sub = String(parsed.sub || '');
+    if (!sub) return null;
+    if (sub === 'admin_rainaksh') {
+      return { uid: sub, isMasterOwner: true };
+    }
+    const rec = state.users[sub];
+    if (!rec || !rec.canAccessControl || !state.userControlPasswords[sub]) {
+      return null;
+    }
+    const expectedCver = rec.controlTokenVersion ?? 1;
+    if ((parsed.cver ?? 1) !== expectedCver) {
+      return null;
+    }
+    return { uid: sub, isMasterOwner: false };
   } catch {
-    return false;
+    return null;
   }
 }
 
+function verifyAdminToken(authHeader?: string): boolean {
+  return Boolean(verifyAdminSession(authHeader));
+}
+
 function issuePlayerToken(uid: string, tokenVersion?: number): { token: string; expiresAt: number } {
-  const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
+  const expiresAt = Date.now() + 365 * 24 * 60 * 60 * 1000;
   const ver = tokenVersion ?? state.users[uid]?.tokenVersion ?? 1;
   const payload = Buffer.from(
     JSON.stringify({ sub: uid, role: 'player', ver, exp: expiresAt })
@@ -1336,14 +1409,31 @@ function buildCookieString(
   maxAgeSec: number,
   req: express.Request
 ): string {
-  const proto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
-  const isHttps = req.secure || proto === 'https';
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '')
+    .split(',')
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean);
+  const forwardedSsl = String(req.headers['x-forwarded-ssl'] || '').toLowerCase();
+  const originHeader = String(req.headers.origin || req.headers.referer || '').toLowerCase();
+  const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase();
+  const isLocalPlainHttp =
+    !req.secure &&
+    forwardedProto.length === 0 &&
+    !originHeader.startsWith('https://') &&
+    (hostHeader.startsWith('localhost') || hostHeader.startsWith('127.0.0.1'));
+  const isHttps =
+    !isLocalPlainHttp &&
+    (req.secure ||
+      req.protocol === 'https' ||
+      forwardedProto.includes('https') ||
+      forwardedSsl === 'on' ||
+      originHeader.startsWith('https://'));
   const sameSite = isHttps ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax';
   return `${name}=${encodeURIComponent(value)}; HttpOnly; Path=/; Max-Age=${maxAgeSec}; ${sameSite}`;
 }
 
 function setPlayerSessionCookie(res: express.Response, req: express.Request, token: string) {
-  appendCookieHeader(res, buildCookieString(PLAYER_COOKIE_NAME, token, 7 * 24 * 60 * 60, req));
+  appendCookieHeader(res, buildCookieString(PLAYER_COOKIE_NAME, token, 365 * 24 * 60 * 60, req));
 }
 
 function clearPlayerSessionCookie(res: express.Response, req: express.Request) {
@@ -1623,11 +1713,11 @@ const LUDO_COLORS = ['#10b981', '#e11d48', '#2563eb', '#f59e0b'];
 
 async function startServer() {
   const app = express();
-  app.set('trust proxy', 1);
+  app.set('trust proxy', true);
   app.use(applySecurityHeaders);
   app.use(express.json({ limit: '4mb' }));
 
-  const DEFAULT_SERVER_AVATAR_SVG = makeSvgAvatar('IP', '#059669', '#0f172a');
+  const DEFAULT_SERVER_AVATAR_SVG = '/assets/rgn-logo.jpg';
 
   // Scoped CORS exclusively for public external registration bridge endpoints (e.g. rainaksh.github.io)
   const EXTERNAL_REG_PATHS = new Set([
@@ -1638,6 +1728,38 @@ async function startServer() {
   ]);
   app.use(createScopedBridgeCorsMiddleware(EXTERNAL_REG_PATHS));
   app.use('/api', createApiCorsMiddleware());
+
+  // Enforce Origin / Host / X-Requested-With check on cookie-authenticated mutations
+  app.use('/api', (req, res, next) => {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+      return next();
+    }
+    const authHeader = String(req.headers.authorization || '');
+    const cookieToken = parseCookies(req.headers.cookie)[PLAYER_COOKIE_NAME];
+    if (!cookieToken || authHeader.startsWith('Bearer ')) {
+      return next();
+    }
+    if (req.headers['x-requested-with']) {
+      return next();
+    }
+    const rawOrigin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+    const forwardedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    if (rawOrigin) {
+      try {
+        const originHost = new URL(rawOrigin).host.toLowerCase();
+        if (forwardedHost && originHost === forwardedHost) {
+          return next();
+        }
+      } catch {
+        // Fall through to rejection
+      }
+      return res.status(403).json({ error: 'Cross-site request blocked.' });
+    }
+    return next();
+  });
 
   // Async gzip compression for /api JSON responses >= 1KB
   app.use('/api', (req, res, next) => {
@@ -1670,6 +1792,15 @@ async function startServer() {
     next();
   });
 
+  app.use(['/api/auth', '/api/admin'], (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    next();
+  });
+
+  const dummyPasswordHash = hashPasscodeScrypt(crypto.randomBytes(24).toString('hex'));
+
   const authRateLimiter = createRateLimiter({
     windowMs: 60_000,
     maxRequests: 25,
@@ -1695,6 +1826,7 @@ async function startServer() {
     'Rainbow', 'Trophy', 'Anchor', 'Pyramid', 'Microscope', 'Snowman', 'Balloon', 'Waterfall',
   ];
   const onlineUidSet = new Set<string>();
+  const onlineSocketCounts = new Map<string, number>();
   let latestBroadcastWs: ((message: { type: string; payload: unknown }) => void) | null = null;
 
   function pushUserNotification(
@@ -2118,11 +2250,13 @@ async function startServer() {
       const deviceId = ensureDeviceIdCookie(req, res);
       const session = issuePlayerToken(cleanUid, userRec.tokenVersion);
       setPlayerSessionCookie(res, req, session.token);
+      statePersistence.flushSync(state);
       return res.json({
         ok: true,
         user: toPublicUserRecord(userRec),
         token: session.token,
         expiresAt: session.expiresAt,
+        ...(userRec.uid === 'admin_rainaksh' ? { adminToken: issueAdminToken(userRec.uid).token } : {}),
         clientPrefs: getMergedClientPrefs(deviceId, cleanUid),
       });
     } catch {
@@ -2233,12 +2367,12 @@ async function startServer() {
       username: cleanUsername,
       name: cleanName,
       email: cleanEmail,
-      avatarUrl: makeSvgAvatar(initials, '#059669', '#0f172a'),
+      avatarUrl: '/assets/rgn-logo.jpg',
       avatarFrame: 'frame_none',
       activeness: 20,
       claimedActivenessChests: [],
       completedTaskIds: [],
-      bio: typeof bio === 'string' && bio.trim() ? bio.trim().slice(0, 200) : 'ioisplay Party Competitor',
+      bio: typeof bio === 'string' && bio.trim() ? bio.trim().slice(0, 200) : 'RAINAKSH GAMING NETWORK Player',
       city: typeof city === 'string' && city.trim() ? city.trim().slice(0, 80) : 'India',
       coverGradient: 'from-slate-900 via-emerald-900 to-slate-900',
       freeFireUid: typeof freeFireUid === 'string' ? freeFireUid.trim().slice(0, 32) : undefined,
@@ -2323,6 +2457,7 @@ async function startServer() {
       state.deviceClientPrefs[deviceId].pendingRegistration = null;
       saveState(state);
     }
+    statePersistence.flushSync(state);
     setPlayerSessionCookie(res, req, session.token);
     void sendTelegramNotification(
       `🆕 IOIS New Registration\nName: ${newUser.name}\nUser ID: ${shortUserId} (@${cleanUsername})\nEmail: ${cleanEmail}\nPayout UPI: ${newUser.payoutUpiId || 'Not entered'}\nSponsor: ${referredByCode || 'Direct'}`
@@ -2386,7 +2521,7 @@ async function startServer() {
       username: cleanUsername,
       name: cleanName,
       email: cleanEmail,
-      avatarUrl: makeSvgAvatar(initials || cleanName.slice(0, 2), '#059669', '#0f172a'),
+      avatarUrl: '/assets/rgn-logo.jpg',
       avatarFrame: 'frame_none',
       activeness: 20,
       claimedActivenessChests: [],
@@ -2475,26 +2610,40 @@ async function startServer() {
   app.post('/api/auth/restore', (req, res) => {
     const deviceId = ensureDeviceIdCookie(req, res);
     const softCheck = Boolean(req.body?.softCheck);
+    const hadCookieToken = Boolean(parseCookies(req.headers.cookie)[PLAYER_COOKIE_NAME]);
+    const hadBearerToken = Boolean(
+      (req.headers.authorization || '').startsWith('Bearer ') ||
+        (typeof req.body?.token === 'string' && req.body.token.trim())
+    );
+    const hadAnyToken = hadCookieToken || hadBearerToken;
     const verifiedUid = extractPlayerUid(req);
     if (!verifiedUid || !state.users[verifiedUid]) {
-      clearPlayerSessionCookie(res, req);
+      if (hadAnyToken && hadCookieToken && !softCheck) {
+        clearPlayerSessionCookie(res, req);
+      }
       const clientPrefs = getMergedClientPrefs(deviceId, null);
       if (softCheck) {
         return res.json({
           ok: false,
           authenticated: false,
+          invalidToken: hadAnyToken,
           pendingRegistration: clientPrefs.pendingRegistration || null,
           clientPrefs,
         });
       }
       return res.status(401).json({
         error: 'Session expired or invalid. Please sign in again.',
+        invalidToken: true,
         pendingRegistration: clientPrefs.pendingRegistration || null,
       });
     }
     const rec = state.users[verifiedUid];
-    rec.lastActiveAt = new Date().toISOString();
-    saveState(state);
+    const nowMs = Date.now();
+    const prevMs = rec.lastActiveAt ? Date.parse(rec.lastActiveAt) : 0;
+    if (!Number.isFinite(prevMs) || nowMs - prevMs >= 30_000) {
+      rec.lastActiveAt = new Date(nowMs).toISOString();
+      saveState(state);
+    }
     const refreshed = issuePlayerToken(verifiedUid, rec.tokenVersion);
     setPlayerSessionCookie(res, req, refreshed.token);
     const clientPrefs = getMergedClientPrefs(deviceId, verifiedUid);
@@ -2504,7 +2653,7 @@ async function startServer() {
       user: toPublicUserRecord(rec),
       token: refreshed.token,
       expiresAt: refreshed.expiresAt,
-      ...(rec.role === 'admin' ? { adminToken: issueAdminToken(rec.uid).token } : {}),
+      ...(rec.uid === 'admin_rainaksh' ? { adminToken: issueAdminToken(rec.uid).token } : {}),
       pendingRegistration: clientPrefs.pendingRegistration || null,
       clientPrefs,
     });
@@ -2584,50 +2733,28 @@ async function startServer() {
   });
 
   app.post('/api/auth/login', authRateLimiter, (req, res) => {
-    const { identifier, password, claimInitialPassword } = req.body || {};
-    const rawId = String(identifier || '').trim();
-    const rawPass = String(password || '');
+    const body = (req.body || {}) as Record<string, unknown>;
+    const rawId = String(body.userId ?? body.identifier ?? '').trim().replace(/^@/, '');
+    const rawPass = typeof body.password === 'string' ? body.password : '';
 
-    if (!rawId) {
-      return res.status(400).json({ error: 'Enter your Email, @username, or Fixed User ID (PLAYERRK01).' });
+    if (!rawId || !rawPass) {
+      return res.status(400).json({ error: 'Enter both your User ID and password.' });
     }
 
+    // Strict User ID + Password login only (no email or @username login bypass)
     const upper = rawId.toUpperCase();
-    const lower = rawId.toLowerCase().replace(/^@/, '');
-    let targetUid =
-      state.shortIdIndex[upper] ||
-      state.usernameIndex[lower] ||
-      Object.values(state.users).find((u) => u.email.toLowerCase() === lower)?.uid;
+    const targetUid = /^[A-Z0-9_-]{3,24}$/.test(upper) ? state.shortIdIndex[upper] : undefined;
+    const userRec = targetUid ? state.users[targetUid] : undefined;
+    const storedHash = targetUid ? state.userPasswords[targetUid] : undefined;
 
-    if (!targetUid || !state.users[targetUid]) {
-      return res.status(401).json({ error: 'No registered player account found for that identifier.' });
+    if (!targetUid || !userRec || !storedHash) {
+      // Equalize verification time so Inspect/Network timing cannot reveal valid User IDs
+      verifyScryptHash(rawPass, dummyPasswordHash);
+      return res.status(401).json({ error: 'Invalid User ID or password.' });
     }
 
-    const userRec = state.users[targetUid];
-    const storedHash = state.userPasswords[targetUid];
-
-    if (!storedHash) {
-      if (claimInitialPassword === true) {
-        if (rawPass.length < 6) {
-          return res.status(400).json({ error: 'Choose an initial password of at least 6 characters.' });
-        }
-        state.userPasswords[targetUid] = hashPasscodeScrypt(rawPass);
-        saveState(state);
-      } else {
-        return res.status(428).json({
-          requiresInitialPassword: true,
-          error: `First-time setup for ${userRec.name} (${userRec.shortUserId}): choose a password (or set one in Admin Panel).`,
-          userPreview: {
-            shortUserId: userRec.shortUserId,
-            fixedRoomId: userRec.fixedRoomId,
-            fixedGamingId: userRec.fixedGamingId,
-            username: userRec.username,
-            name: userRec.name,
-          },
-        });
-      }
-    } else if (!rawPass || !verifyScryptHash(rawPass, storedHash)) {
-      return res.status(401).json({ error: 'Incorrect password. Please try again or reset via Admin Panel.' });
+    if (!verifyScryptHash(rawPass, storedHash)) {
+      return res.status(401).json({ error: 'Invalid User ID or password.' });
     }
 
     userRec.lastActiveAt = new Date().toISOString();
@@ -2644,11 +2771,12 @@ async function startServer() {
     const deviceId = ensureDeviceIdCookie(req, res);
     const session = issuePlayerToken(userRec.uid, userRec.tokenVersion);
     setPlayerSessionCookie(res, req, session.token);
+    statePersistence.flushSync(state);
     return res.json({
       user: toPublicUserRecord(userRec),
       token: session.token,
       expiresAt: session.expiresAt,
-      ...(userRec.role === 'admin' ? { adminToken: issueAdminToken(userRec.uid).token } : {}),
+      ...(userRec.uid === 'admin_rainaksh' ? { adminToken: issueAdminToken(userRec.uid).token } : {}),
       clientPrefs: getMergedClientPrefs(deviceId, userRec.uid),
     });
   });
@@ -3140,6 +3268,7 @@ async function startServer() {
     order.fulfilledRewardsSummary = rewardsParts.join(' · ');
 
     saveState(state);
+    statePersistence.flushSync(state);
 
     pushUserNotification(order.uid, {
       title: `Payment Verified · ${plan.title}`,
@@ -3362,7 +3491,7 @@ async function startServer() {
     rec.mustChangePassword = false;
     rec.tokenVersion = (rec.tokenVersion || 1) + 1;
     rec.lastActiveAt = new Date().toISOString();
-    saveState(state);
+    statePersistence.flushSync(state);
 
     const refreshed = issuePlayerToken(rec.uid, rec.tokenVersion);
     setPlayerSessionCookie(res, req, refreshed.token);
@@ -3381,7 +3510,7 @@ async function startServer() {
       user: toPublicUserRecord(rec),
       token: refreshed.token,
       expiresAt: refreshed.expiresAt,
-      ...(rec.role === 'admin' ? { adminToken: issueAdminToken(rec.uid).token } : {}),
+      ...(rec.uid === 'admin_rainaksh' ? { adminToken: issueAdminToken(rec.uid).token } : {}),
     });
   });
 
@@ -5099,6 +5228,51 @@ async function startServer() {
     });
   });
 
+  // 11b. Verify Per-User Control Password (strictly server-side hashed check, never exposed to client)
+  app.post('/api/control/verify-key', authRateLimiter, (req, res) => {
+    const uid = extractPlayerUid(req);
+    if (!uid || !state.users[uid]) {
+      return res.status(401).json({ error: 'Please sign in first.' });
+    }
+    const rec = state.users[uid];
+    if (uid === 'admin_rainaksh') {
+      const issued = issueAdminToken(uid);
+      return res.json({
+        ok: true,
+        adminToken: issued.token,
+        expiresAt: issued.expiresAt,
+        isMasterOwner: true,
+        user: toPublicUserRecord(rec),
+      });
+    }
+    const rawKey = typeof req.body?.controlPassword === 'string' ? req.body.controlPassword : '';
+    const storedHash = state.userControlPasswords[uid];
+    if (!rec.canAccessControl || !storedHash || !rawKey) {
+      verifyScryptHash(rawKey || 'invalid', dummyPasswordHash);
+      return res.status(403).json({ error: 'Invalid Control Key or access not granted.' });
+    }
+    if (!verifyScryptHash(rawKey, storedHash)) {
+      return res.status(403).json({ error: 'Invalid Control Key.' });
+    }
+    const issued = issueAdminToken(uid);
+    appendActivity({
+      userId: rec.uid,
+      shortUserId: rec.shortUserId,
+      username: rec.username,
+      userName: rec.name,
+      module: 'admin_control',
+      action: 'Control Panel Unlocked',
+      details: `${rec.shortUserId} unlocked delegated Control Panel with personal key`,
+    });
+    return res.json({
+      ok: true,
+      adminToken: issued.token,
+      expiresAt: issued.expiresAt,
+      isMasterOwner: false,
+      user: toPublicUserRecord(rec),
+    });
+  });
+
   // 12. Protected Admin Control Panel APIs
   app.get('/api/admin/dashboard', (req, res) => {
     if (!verifyAdminToken(req.headers.authorization)) {
@@ -5309,12 +5483,12 @@ async function startServer() {
       username: cleanUsername,
       name: cleanName,
       email: cleanEmail,
-      avatarUrl: makeSvgAvatar(initials, '#059669', '#0f172a'),
+      avatarUrl: '/assets/rgn-logo.jpg',
       avatarFrame: 'frame_none',
       activeness: 15,
       claimedActivenessChests: [],
       completedTaskIds: [],
-      bio: typeof bio === 'string' ? bio.slice(0, 220) : 'ioisplay Registered Player',
+      bio: typeof bio === 'string' ? bio.slice(0, 220) : 'RAINAKSH GAMING NETWORK Player',
       city: typeof city === 'string' ? city.slice(0, 80) : 'India',
       coverGradient: 'from-slate-900 via-emerald-900 to-slate-900',
       freeFireUid: typeof freeFireUid === 'string' ? freeFireUid.trim().slice(0, 32) : undefined,
@@ -5351,6 +5525,7 @@ async function startServer() {
     state.fixedRoomIndex[fixedRoomId] = uid;
     state.fixedGamingIndex[fixedGamingId] = uid;
     state.usernameIndex[cleanUsername] = uid;
+    ensureUserVault(uid);
 
     appendActivity({
       userId: uid,
@@ -5361,19 +5536,24 @@ async function startServer() {
       action: 'Admin Created Player',
       details: `Provisioned ${shortUserId} · Room ${fixedRoomId} · Gaming ${fixedGamingId}`,
     });
+    statePersistence.flushSync(state);
     latestBroadcastWs?.({ type: 'players:update', payload: { uid } });
 
     return res.json({ user: toPublicUserRecord(rec) });
   });
 
   app.patch('/api/admin/users/:uid', (req, res) => {
-    if (!verifyAdminToken(req.headers.authorization)) {
+    const adminSession = verifyAdminSession(req.headers.authorization);
+    if (!adminSession) {
       return res.status(401).json({ error: 'Admin authorization required.' });
     }
     const targetUid = String(req.params.uid || '').trim();
     const userRec = state.users[targetUid];
     if (!userRec) {
       return res.status(404).json({ error: 'User not found.' });
+    }
+    if (targetUid === 'admin_rainaksh' && !adminSession.isMasterOwner) {
+      return res.status(403).json({ error: 'Only Master Owner RAINAKSH can edit this account.' });
     }
 
     const {
@@ -5393,8 +5573,23 @@ async function startServer() {
       charmPoints,
       role,
       newPassword,
+      canAccessControl,
+      controlPassword,
+      clearControlPassword,
       payoutUpiId,
     } = req.body || {};
+
+    if (
+      !adminSession.isMasterOwner &&
+      (role !== undefined ||
+        canAccessControl !== undefined ||
+        controlPassword !== undefined ||
+        clearControlPassword !== undefined)
+    ) {
+      return res.status(403).json({
+        error: 'Only Master Owner RAINAKSH can manage Control Panel permissions & passwords.',
+      });
+    }
 
     const prevName = userRec.name;
     const prevUsername = userRec.username;
@@ -5452,7 +5647,7 @@ async function startServer() {
     if (['unverified', 'pending', 'verified'].includes(kycStatus)) {
       userRec.kycStatus = kycStatus;
     }
-    if (['user', 'admin'].includes(role)) {
+    if (adminSession.isMasterOwner && ['user', 'admin'].includes(role) && targetUid !== 'admin_rainaksh') {
       userRec.role = role;
     }
     if (typeof coinsBalance === 'number' && Number.isFinite(coinsBalance) && coinsBalance >= 0) {
@@ -5491,17 +5686,45 @@ async function startServer() {
       passwordUpdated = true;
     }
 
+    let controlUpdated = false;
+    if (adminSession.isMasterOwner && targetUid !== 'admin_rainaksh') {
+      if (typeof canAccessControl === 'boolean') {
+        userRec.canAccessControl = canAccessControl;
+        if (!canAccessControl) {
+          userRec.controlTokenVersion = (userRec.controlTokenVersion ?? 1) + 1;
+        }
+        controlUpdated = true;
+      }
+      if (clearControlPassword === true) {
+        delete state.userControlPasswords[targetUid];
+        userRec.controlTokenVersion = (userRec.controlTokenVersion ?? 1) + 1;
+        controlUpdated = true;
+      } else if (typeof controlPassword === 'string' && controlPassword.length > 0) {
+        if (controlPassword.length < 4) {
+          return res.status(400).json({ error: 'Control password must be at least 4 characters.' });
+        }
+        state.userControlPasswords[targetUid] = hashPasscodeScrypt(controlPassword);
+        userRec.controlTokenVersion = (userRec.controlTokenVersion ?? 1) + 1;
+        controlUpdated = true;
+      }
+    }
+
     appendActivity({
       userId: userRec.uid,
       shortUserId: userRec.shortUserId,
       username: userRec.username,
       userName: userRec.name,
       module: 'admin_control',
-      action: passwordUpdated ? 'Admin Profile & Password Update' : 'Admin Player Edit',
+      action: passwordUpdated
+        ? 'Admin Profile & Password Update'
+        : controlUpdated
+        ? 'Control Access Updated'
+        : 'Admin Player Edit',
       details: `Updated ${userRec.shortUserId} (Lvl ${userRec.level}, coins=${userRec.coinsBalance}${
         passwordUpdated ? ', password reset' : ''
-      })`,
+      }${controlUpdated ? ', control access updated' : ''})`,
     });
+    statePersistence.flushSync(state);
     latestBroadcastWs?.({ type: 'players:update', payload: { uid: targetUid } });
 
     return res.json({ user: toPublicUserRecord(userRec) });
@@ -5555,6 +5778,7 @@ async function startServer() {
       action: `Admin Marked ${approvalStatus.toUpperCase()}`,
       details: approvalStatus === 'rejected' ? `Reason: ${cleanReason}` : `Approved in User Details Sheet`,
     });
+    statePersistence.flushSync(state);
     latestBroadcastWs?.({
       type: 'players:update',
       payload: {
@@ -5691,7 +5915,7 @@ async function startServer() {
         username: finalUsername,
         name: cleanName,
         email: cleanEmail || `${shortUserId.toLowerCase()}@ioisplay.gg`,
-        avatarUrl: makeSvgAvatar(cleanName.slice(0, 2), '#059669', '#0f172a'),
+        avatarUrl: '/assets/rgn-logo.jpg',
         avatarFrame: 'frame_none',
         activeness: 15,
         claimedActivenessChests: [],
@@ -5846,6 +6070,312 @@ async function startServer() {
   // 12h. Kaun Banega IOIS Champion (Live KBC GK + Math Test) Routes
   registerKbcRoutes(app);
 
+  // 12i. Voice Room Directory & Live Party Stage State
+  type VoiceRoomCategory =
+    | 'Party Chat'
+    | 'KTV Music'
+    | 'Gaming Squad'
+    | 'PK & Gifts'
+    | 'Draw & Guess';
+  type VoiceRoomTheme = 'sky' | 'sunset' | 'emerald' | 'midnight';
+
+  interface LiveRoomSeat {
+    seatNumber: number;
+    userId: string;
+    shortUserId: string;
+    username?: string;
+    occupantName: string;
+    avatarUrl?: string;
+    avatarFrame?: string;
+    micMuted: boolean;
+    speaking?: boolean;
+    isHost?: boolean;
+    membershipTier?: 'FREE' | 'VIP' | 'PREMIUM';
+    ringName?: string;
+    level?: number;
+    charmPoints?: number;
+  }
+
+  interface RoomChatMsg {
+    id: string;
+    sender: string;
+    shortUserId?: string;
+    text: string;
+    timestamp: string;
+    kind?: 'chat' | 'system' | 'gift';
+  }
+
+  interface VoiceRoomBucket {
+    roomId: string;
+    title: string;
+    category: VoiceRoomCategory;
+    announcement: string;
+    hostUid: string;
+    hostName: string;
+    theme: VoiceRoomTheme;
+    lockedSeats: number[];
+    isOfficial?: boolean;
+    seats: Record<number, LiveRoomSeat>;
+    chatMessages: RoomChatMsg[];
+  }
+
+  const VALID_VOICE_CATEGORIES = new Set<VoiceRoomCategory>([
+    'Party Chat',
+    'KTV Music',
+    'Gaming Squad',
+    'PK & Gifts',
+    'Draw & Guess',
+  ]);
+  const VALID_VOICE_THEMES = new Set<VoiceRoomTheme>(['sky', 'sunset', 'emerald', 'midnight']);
+
+  const DEFAULT_VOICE_ROOMS: Array<{
+    roomId: string;
+    title: string;
+    category: VoiceRoomCategory;
+    announcement: string;
+    theme: VoiceRoomTheme;
+  }> = [
+    {
+      roomId: 'GLOBAL',
+      title: 'Global Party Lounge',
+      category: 'Party Chat',
+      announcement: 'Welcome to the Global WePlay Party Room! Hop on any open mic seat (0–8) or send gifts.',
+      theme: 'sky',
+    },
+    {
+      roomId: 'KTV01',
+      title: 'KTV Music & Singing Party',
+      category: 'KTV Music',
+      announcement: 'Search songs in the Music tab, take a party mic, and enjoy live DJ vibes!',
+      theme: 'sunset',
+    },
+    {
+      roomId: 'GAME01',
+      title: 'Arena & Squad Voice Lobby',
+      category: 'Gaming Squad',
+      announcement: 'Team up for Ludo, Connect-4, and IOIS Champion KBC matches right here.',
+      theme: 'emerald',
+    },
+    {
+      roomId: 'DRAW01',
+      title: 'Draw & Guess Stage',
+      category: 'Draw & Guess',
+      announcement: 'Pick a prompt word, sketch live on the shared board, and guess in room chat!',
+      theme: 'midnight',
+    },
+  ];
+
+  const voiceRooms = new Map<string, VoiceRoomBucket>();
+
+  function getOrCreateVoiceRoom(
+    rawRoomId?: unknown,
+    defaults?: Partial<{
+      title: string;
+      category: VoiceRoomCategory;
+      announcement: string;
+      hostUid: string;
+      hostName: string;
+      theme: VoiceRoomTheme;
+    }>
+  ): VoiceRoomBucket {
+    const cleanRoomId =
+      typeof rawRoomId === 'string' && /^[A-Z0-9]{2,12}$/.test(rawRoomId.trim().toUpperCase())
+        ? rawRoomId.trim().toUpperCase()
+        : 'GLOBAL';
+    let bucket = voiceRooms.get(cleanRoomId);
+    if (!bucket) {
+      const preset = DEFAULT_VOICE_ROOMS.find((d) => d.roomId === cleanRoomId);
+      const ownerRec = defaults?.hostUid ? state.users[defaults.hostUid] : undefined;
+      bucket = {
+        roomId: cleanRoomId,
+        title:
+          defaults?.title?.trim().slice(0, 60) ||
+          preset?.title ||
+          (ownerRec ? `${ownerRec.name}'s Voice Party` : `Voice Room ${cleanRoomId}`),
+        category:
+          defaults?.category && VALID_VOICE_CATEGORIES.has(defaults.category)
+            ? defaults.category
+            : preset?.category || 'Party Chat',
+        announcement:
+          defaults?.announcement?.trim().slice(0, 180) ||
+          preset?.announcement ||
+          `Welcome to Room ${cleanRoomId}! Claim a mic seat (0–8), send reactions, or jam together.`,
+        hostUid: defaults?.hostUid || ownerRec?.uid || 'system',
+        hostName: defaults?.hostName || ownerRec?.name || 'IOIS Host',
+        theme:
+          defaults?.theme && VALID_VOICE_THEMES.has(defaults.theme)
+            ? defaults.theme
+            : preset?.theme || 'sky',
+        lockedSeats: [],
+        isOfficial: Boolean(preset),
+        seats: {},
+        chatMessages: [
+          {
+            id: `ws_welcome_${cleanRoomId}`,
+            sender: 'Party Host',
+            text:
+              preset?.announcement ||
+              `Welcome to Voice Room ${cleanRoomId}! Tap any open mic seat to join on stage.`,
+            timestamp: new Date().toISOString(),
+            kind: 'system',
+          },
+        ],
+      };
+      voiceRooms.set(cleanRoomId, bucket);
+    }
+    return bucket;
+  }
+
+  for (const preset of DEFAULT_VOICE_ROOMS) {
+    getOrCreateVoiceRoom(preset.roomId);
+  }
+
+  const httpServer = http.createServer(app);
+  const wss = new WebSocketServer({ noServer: true });
+
+  const clientMeta = new WeakMap<
+    WebSocket,
+    { userId?: string; verifiedUid?: string | null; seatNumber?: number; voiceRoomId?: string }
+  >();
+
+  function countListenersInRoom(roomId: string): number {
+    let count = 0;
+    for (const client of wss.clients) {
+      if (client.readyState === WebSocket.OPEN) {
+        const meta = clientMeta.get(client);
+        if ((meta?.voiceRoomId || 'GLOBAL') === roomId) {
+          count += 1;
+        }
+      }
+    }
+    return count;
+  }
+
+  function getVoiceRoomSummaries() {
+    return Array.from(voiceRooms.values())
+      .map((b) => ({
+        roomId: b.roomId,
+        title: b.title,
+        category: b.category,
+        announcement: b.announcement,
+        hostUid: b.hostUid,
+        hostName: b.hostName,
+        theme: b.theme,
+        occupiedSeats: Object.keys(b.seats).length,
+        maxSeats: 9,
+        listenerCount: countListenersInRoom(b.roomId),
+        lockedSeats: [...b.lockedSeats],
+        isOfficial: Boolean(b.isOfficial),
+      }))
+      .sort((a, b) => {
+        if (b.occupiedSeats !== a.occupiedSeats) return b.occupiedSeats - a.occupiedSeats;
+        if (b.listenerCount !== a.listenerCount) return b.listenerCount - a.listenerCount;
+        if (a.roomId === 'GLOBAL') return -1;
+        if (b.roomId === 'GLOBAL') return 1;
+        return a.title.localeCompare(b.title);
+      });
+  }
+
+  function broadcastWs(message: { type: string; payload: unknown }) {
+    const encoded = JSON.stringify(message);
+    for (const client of wss.clients) {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(encoded);
+      }
+    }
+  }
+  latestBroadcastWs = broadcastWs;
+
+  function broadcastRoomSnapshot(targetRoomId = 'GLOBAL') {
+    const bucket = getOrCreateVoiceRoom(targetRoomId);
+    const listenerCount = countListenersInRoom(bucket.roomId);
+    broadcastWs({
+      type: 'room:state',
+      payload: {
+        roomId: bucket.roomId,
+        title: bucket.title,
+        category: bucket.category,
+        announcement: bucket.announcement,
+        hostUid: bucket.hostUid,
+        hostName: bucket.hostName,
+        theme: bucket.theme,
+        lockedSeats: [...bucket.lockedSeats],
+        listenerCount,
+        seats: Object.values(bucket.seats),
+        chatMessages: bucket.chatMessages.slice(-40),
+        onlineUsers: wss.clients.size,
+        leaderboard: Object.values(state.arenaLeaderboard)
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 15),
+        gameRooms: getRoomSummaries(),
+      },
+    });
+  }
+
+  function broadcastVoiceRoomList() {
+    broadcastWs({
+      type: 'room:list',
+      payload: { rooms: getVoiceRoomSummaries() },
+    });
+  }
+
+  app.get('/api/voice-rooms', (_req, res) => {
+    return res.json({ rooms: getVoiceRoomSummaries() });
+  });
+
+  app.post('/api/voice-rooms', (req, res) => {
+    const actorUid = extractPlayerUid(req);
+    const body = (req.body || {}) as Record<string, unknown>;
+    if (!actorUid || !state.users[actorUid]) {
+      return res.status(401).json({ error: 'Please sign in to create or host a Voice Room.' });
+    }
+    const actor = state.users[actorUid];
+    const requestedRoomId =
+      typeof body.roomId === 'string' && /^[A-Z0-9]{2,12}$/.test(body.roomId.trim().toUpperCase())
+        ? body.roomId.trim().toUpperCase()
+        : actor.fixedRoomId || `RM${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+
+    const cleanCategory = VALID_VOICE_CATEGORIES.has(body.category as VoiceRoomCategory)
+      ? (body.category as VoiceRoomCategory)
+      : 'Party Chat';
+    const cleanTheme = VALID_VOICE_THEMES.has(body.theme as VoiceRoomTheme)
+      ? (body.theme as VoiceRoomTheme)
+      : 'sky';
+
+    const bucket = getOrCreateVoiceRoom(requestedRoomId, {
+      title: typeof body.title === 'string' ? body.title : `${actor.name}'s Voice Party`,
+      category: cleanCategory,
+      announcement: typeof body.announcement === 'string' ? body.announcement : undefined,
+      hostUid: actor.uid,
+      hostName: actor.name,
+      theme: cleanTheme,
+    });
+
+    if (bucket.hostUid === 'system' || bucket.hostUid === actor.uid || actor.role === 'admin') {
+      if (typeof body.title === 'string' && body.title.trim()) {
+        bucket.title = body.title.trim().slice(0, 60);
+      }
+      bucket.category = cleanCategory;
+      if (typeof body.announcement === 'string' && body.announcement.trim()) {
+        bucket.announcement = body.announcement.trim().slice(0, 180);
+      }
+      bucket.theme = cleanTheme;
+      if (bucket.hostUid === 'system') {
+        bucket.hostUid = actor.uid;
+        bucket.hostName = actor.name;
+      }
+    }
+
+    broadcastRoomSnapshot(bucket.roomId);
+    broadcastVoiceRoomList();
+
+    return res.json({
+      ok: true,
+      room: getVoiceRoomSummaries().find((r) => r.roomId === bucket.roomId),
+      rooms: getVoiceRoomSummaries(),
+    });
+  });
+
   // Frontend Vite / Static Integration
   if (!IS_PROD) {
     const { createServer } = await import('vite');
@@ -5878,100 +6408,6 @@ async function startServer() {
     });
   }
 
-  const httpServer = http.createServer(app);
-  const wss = new WebSocketServer({ noServer: true });
-
-  interface LiveRoomSeat {
-    seatNumber: number;
-    userId: string;
-    shortUserId: string;
-    username?: string;
-    occupantName: string;
-    avatarUrl?: string;
-    micMuted: boolean;
-    ringName?: string;
-    level?: number;
-    charmPoints?: number;
-  }
-
-  interface RoomChatMsg {
-    id: string;
-    sender: string;
-    shortUserId?: string;
-    text: string;
-    timestamp: string;
-  }
-
-  interface VoiceRoomBucket {
-    roomId: string;
-    seats: Record<number, LiveRoomSeat>;
-    chatMessages: RoomChatMsg[];
-  }
-
-  const voiceRooms = new Map<string, VoiceRoomBucket>();
-
-  function getOrCreateVoiceRoom(rawRoomId?: unknown): VoiceRoomBucket {
-    const cleanRoomId =
-      typeof rawRoomId === 'string' && /^[A-Z0-9]{2,12}$/.test(rawRoomId.trim().toUpperCase())
-        ? rawRoomId.trim().toUpperCase()
-        : 'GLOBAL';
-    let bucket = voiceRooms.get(cleanRoomId);
-    if (!bucket) {
-      bucket = {
-        roomId: cleanRoomId,
-        seats: {},
-        chatMessages: [
-          {
-            id: `ws_welcome_${cleanRoomId}`,
-            sender: 'ioisplay Host',
-            text:
-              cleanRoomId === 'GLOBAL'
-                ? 'Welcome to the Global 3D Party Stage & Multiplayer Arena! Claim a seat or enter any Fixed Room ID.'
-                : `Welcome to Fixed Voice Room ${cleanRoomId}! Claim a 3D seat, send emotes, or chat live.`,
-            timestamp: new Date().toISOString(),
-          },
-        ],
-      };
-      voiceRooms.set(cleanRoomId, bucket);
-    }
-    return bucket;
-  }
-
-  getOrCreateVoiceRoom('GLOBAL');
-
-  // Server-authoritative WebSocket multiplayer & 3D voice lounge transport
-  const clientMeta = new WeakMap<
-    WebSocket,
-    { userId?: string; verifiedUid?: string | null; seatNumber?: number; voiceRoomId?: string }
-  >();
-
-  function broadcastWs(message: { type: string; payload: unknown }) {
-    const encoded = JSON.stringify(message);
-    for (const client of wss.clients) {
-      if (client.readyState === WebSocket.OPEN) {
-        client.send(encoded);
-      }
-    }
-  }
-  latestBroadcastWs = broadcastWs;
-
-  function broadcastRoomSnapshot(targetRoomId = 'GLOBAL') {
-    const bucket = getOrCreateVoiceRoom(targetRoomId);
-    broadcastWs({
-      type: 'room:state',
-      payload: {
-        roomId: bucket.roomId,
-        seats: Object.values(bucket.seats),
-        chatMessages: bucket.chatMessages.slice(-30),
-        onlineUsers: wss.clients.size,
-        leaderboard: Object.values(state.arenaLeaderboard)
-          .sort((a, b) => b.score - a.score)
-          .slice(0, 15),
-        gameRooms: getRoomSummaries(),
-      },
-    });
-  }
-
   function resolveWsVerifiedUid(
     meta: { userId?: string; verifiedUid?: string | null; seatNumber?: number; voiceRoomId?: string },
     payloadToken?: unknown
@@ -6000,6 +6436,15 @@ async function startServer() {
     return true;
   }
 
+  function canModerateVoiceRoom(bucket: VoiceRoomBucket, uid: string): boolean {
+    const rec = state.users[uid];
+    if (!rec) return false;
+    if (rec.role === 'admin') return true;
+    if (bucket.hostUid === uid) return true;
+    if (rec.fixedRoomId && rec.fixedRoomId.toUpperCase() === bucket.roomId) return true;
+    return false;
+  }
+
   wss.on('connection', (ws, request) => {
     const upgradeReq = request as http.IncomingMessage & { verifiedPlayerUid?: string | null };
     const initialVerifiedUid =
@@ -6022,23 +6467,52 @@ async function startServer() {
         if (msg.type === 'user:online') {
           const uid = String(p.userId || '').trim();
           if (uid && isWsActorAuthorized(meta, uid, p.token)) {
-            meta.userId = uid;
-            clientMeta.set(ws, meta);
-            onlineUidSet.add(uid);
-            broadcastWs({ type: 'players:update', payload: { uid, online: true } });
+            if (meta.userId !== uid) {
+              if (meta.userId) {
+                const prevCount = Math.max(0, (onlineSocketCounts.get(meta.userId) || 1) - 1);
+                if (prevCount === 0) {
+                  onlineSocketCounts.delete(meta.userId);
+                  onlineUidSet.delete(meta.userId);
+                  broadcastWs({ type: 'players:update', payload: { uid: meta.userId, online: false } });
+                } else {
+                  onlineSocketCounts.set(meta.userId, prevCount);
+                }
+              }
+              meta.userId = uid;
+              clientMeta.set(ws, meta);
+              const nextCount = (onlineSocketCounts.get(uid) || 0) + 1;
+              onlineSocketCounts.set(uid, nextCount);
+              onlineUidSet.add(uid);
+              if (nextCount === 1) {
+                broadcastWs({ type: 'players:update', payload: { uid, online: true } });
+              }
+            }
           }
         } else if (msg.type === 'user:offline') {
           if (meta.userId) {
-            onlineUidSet.delete(meta.userId);
-            broadcastWs({ type: 'players:update', payload: { uid: meta.userId, online: false } });
+            const nextCount = Math.max(0, (onlineSocketCounts.get(meta.userId) || 1) - 1);
+            if (nextCount === 0) {
+              onlineSocketCounts.delete(meta.userId);
+              onlineUidSet.delete(meta.userId);
+              broadcastWs({ type: 'players:update', payload: { uid: meta.userId, online: false } });
+            } else {
+              onlineSocketCounts.set(meta.userId, nextCount);
+            }
             meta.userId = undefined;
           }
           meta.verifiedUid = null;
           clientMeta.set(ws, meta);
         } else if (msg.type === 'room:join') {
           const prevRoomId = meta.voiceRoomId || 'GLOBAL';
-          const nextBucket = getOrCreateVoiceRoom(p.roomId);
-          if (prevRoomId !== nextBucket.roomId && meta.seatNumber) {
+          const nextBucket = getOrCreateVoiceRoom(p.roomId, {
+            title: typeof p.title === 'string' ? p.title : undefined,
+            category: VALID_VOICE_CATEGORIES.has(p.category as VoiceRoomCategory)
+              ? (p.category as VoiceRoomCategory)
+              : undefined,
+            hostUid: typeof p.hostUid === 'string' ? p.hostUid : undefined,
+            hostName: typeof p.hostName === 'string' ? p.hostName : undefined,
+          });
+          if (prevRoomId !== nextBucket.roomId && meta.seatNumber !== undefined) {
             const prevBucket = voiceRooms.get(prevRoomId);
             if (prevBucket && prevBucket.seats[meta.seatNumber]?.userId === meta.userId) {
               delete prevBucket.seats[meta.seatNumber];
@@ -6049,26 +6523,55 @@ async function startServer() {
           meta.voiceRoomId = nextBucket.roomId;
           clientMeta.set(ws, meta);
           broadcastRoomSnapshot(nextBucket.roomId);
+          broadcastVoiceRoomList();
         } else if (msg.type === 'room:seat_claim') {
           const bucket = getOrCreateVoiceRoom(p.roomId || meta.voiceRoomId);
           const seatNum = Number(p.seatNumber);
           const uid = String(p.userId || 'guest').trim();
-          if (seatNum >= 1 && seatNum <= 6 && isWsActorAuthorized(meta, uid, p.token)) {
-            if (meta.voiceRoomId && meta.voiceRoomId !== bucket.roomId && meta.seatNumber) {
+          const isValidSeat = Number.isInteger(seatNum) && seatNum >= 0 && seatNum <= 8;
+          if (isValidSeat && isWsActorAuthorized(meta, uid, p.token)) {
+            if (bucket.lockedSeats.includes(seatNum) && !canModerateVoiceRoom(bucket, uid)) {
+              ws.send(
+                JSON.stringify({
+                  type: 'room:error',
+                  payload: { error: `Seat #${seatNum} is locked by the room host.` },
+                })
+              );
+              return;
+            }
+            const currentOccupant = bucket.seats[seatNum];
+            if (currentOccupant && currentOccupant.userId !== uid) {
+              ws.send(
+                JSON.stringify({
+                  type: 'room:error',
+                  payload: { error: `Seat #${seatNum} is occupied by ${currentOccupant.occupantName}.` },
+                })
+              );
+              return;
+            }
+
+            if (meta.voiceRoomId && meta.voiceRoomId !== bucket.roomId && meta.seatNumber !== undefined) {
               const oldBucket = voiceRooms.get(meta.voiceRoomId);
               if (oldBucket && oldBucket.seats[meta.seatNumber]?.userId === uid) {
                 delete oldBucket.seats[meta.seatNumber];
                 broadcastRoomSnapshot(meta.voiceRoomId);
               }
             }
-            if (meta.seatNumber && bucket.seats[meta.seatNumber]?.userId === uid) {
-              delete bucket.seats[meta.seatNumber];
+            for (const [existingSeatStr, seatRec] of Object.entries(bucket.seats)) {
+              if (seatRec.userId === uid) {
+                delete bucket.seats[Number(existingSeatStr)];
+              }
             }
             const verifiedRec = state.users[uid];
             meta.userId = uid;
             meta.seatNumber = seatNum;
             meta.voiceRoomId = bucket.roomId;
             clientMeta.set(ws, meta);
+
+            if (seatNum === 0 && bucket.hostUid === 'system' && verifiedRec) {
+              bucket.hostUid = verifiedRec.uid;
+              bucket.hostName = verifiedRec.name;
+            }
 
             const safeAvatar =
               typeof p.avatarUrl === 'string' && isSafeHttpOrMediaUrl(p.avatarUrl, { allowRelativeAsset: true })
@@ -6082,12 +6585,37 @@ async function startServer() {
               username: verifiedRec?.username || (typeof p.username === 'string' ? p.username : undefined),
               occupantName: verifiedRec?.name || String(p.occupantName || 'Player').slice(0, 40),
               avatarUrl: verifiedRec?.avatarUrl || safeAvatar,
+              avatarFrame: verifiedRec?.avatarFrame || (typeof p.avatarFrame === 'string' ? p.avatarFrame : undefined),
               micMuted: Boolean(p.micMuted),
+              speaking: false,
+              isHost: seatNum === 0 || bucket.hostUid === uid,
+              membershipTier: verifiedRec?.membershipTier || 'FREE',
               ringName: typeof p.ringName === 'string' ? p.ringName : undefined,
               level: verifiedRec?.level ?? (typeof p.level === 'number' ? p.level : undefined),
               charmPoints: verifiedRec?.charmPoints ?? (typeof p.charmPoints === 'number' ? p.charmPoints : undefined),
             };
             broadcastRoomSnapshot(bucket.roomId);
+            broadcastVoiceRoomList();
+          }
+        } else if (msg.type === 'room:seat_leave') {
+          const bucket = getOrCreateVoiceRoom(p.roomId || meta.voiceRoomId);
+          const uid = String(p.userId || meta.userId || '').trim();
+          if (uid && isWsActorAuthorized(meta, uid, p.token)) {
+            let removed = false;
+            for (const [seatStr, seatRec] of Object.entries(bucket.seats)) {
+              if (seatRec.userId === uid) {
+                delete bucket.seats[Number(seatStr)];
+                removed = true;
+              }
+            }
+            if (meta.seatNumber !== undefined) {
+              meta.seatNumber = undefined;
+              clientMeta.set(ws, meta);
+            }
+            if (removed) {
+              broadcastRoomSnapshot(bucket.roomId);
+              broadcastVoiceRoomList();
+            }
           }
         } else if (msg.type === 'room:seat_mic') {
           const bucket = getOrCreateVoiceRoom(p.roomId || meta.voiceRoomId);
@@ -6099,6 +6627,131 @@ async function startServer() {
             bucket.seats[seatNum].userId === uid
           ) {
             bucket.seats[seatNum].micMuted = Boolean(p.micMuted);
+            if (bucket.seats[seatNum].micMuted) {
+              bucket.seats[seatNum].speaking = false;
+            }
+            broadcastRoomSnapshot(bucket.roomId);
+          }
+        } else if (msg.type === 'room:seat_speaking') {
+          const bucket = getOrCreateVoiceRoom(p.roomId || meta.voiceRoomId);
+          const seatNum = Number(p.seatNumber);
+          const uid = String(p.userId || '').trim();
+          if (
+            isWsActorAuthorized(meta, uid, p.token) &&
+            bucket.seats[seatNum] &&
+            bucket.seats[seatNum].userId === uid
+          ) {
+            const nextSpeaking = !bucket.seats[seatNum].micMuted && Boolean(p.speaking);
+            if (Boolean(bucket.seats[seatNum].speaking) !== nextSpeaking) {
+              bucket.seats[seatNum].speaking = nextSpeaking;
+              broadcastRoomSnapshot(bucket.roomId);
+            }
+          }
+        } else if (msg.type === 'room:lock_seat') {
+          const bucket = getOrCreateVoiceRoom(p.roomId || meta.voiceRoomId);
+          const seatNum = Number(p.seatNumber);
+          const uid = String(p.userId || '').trim();
+          if (
+            Number.isInteger(seatNum) &&
+            seatNum >= 0 &&
+            seatNum <= 8 &&
+            isWsActorAuthorized(meta, uid, p.token) &&
+            canModerateVoiceRoom(bucket, uid)
+          ) {
+            const lock = Boolean(p.locked);
+            const hasLock = bucket.lockedSeats.includes(seatNum);
+            if (lock && !hasLock) {
+              bucket.lockedSeats.push(seatNum);
+              if (bucket.seats[seatNum] && bucket.seats[seatNum].userId !== uid) {
+                delete bucket.seats[seatNum];
+              }
+            } else if (!lock && hasLock) {
+              bucket.lockedSeats = bucket.lockedSeats.filter((n) => n !== seatNum);
+            }
+            broadcastRoomSnapshot(bucket.roomId);
+            broadcastVoiceRoomList();
+          }
+        } else if (msg.type === 'room:kick_seat') {
+          const bucket = getOrCreateVoiceRoom(p.roomId || meta.voiceRoomId);
+          const seatNum = Number(p.seatNumber);
+          const uid = String(p.userId || '').trim();
+          if (
+            Number.isInteger(seatNum) &&
+            seatNum >= 0 &&
+            seatNum <= 8 &&
+            isWsActorAuthorized(meta, uid, p.token) &&
+            canModerateVoiceRoom(bucket, uid) &&
+            bucket.seats[seatNum]
+          ) {
+            const removedName = bucket.seats[seatNum].occupantName;
+            delete bucket.seats[seatNum];
+            bucket.chatMessages.push({
+              id: `sys_${crypto.randomBytes(4).toString('hex')}`,
+              sender: 'Host',
+              text: `${removedName} stepped down from Mic #${seatNum}.`,
+              timestamp: new Date().toISOString(),
+              kind: 'system',
+            });
+            broadcastRoomSnapshot(bucket.roomId);
+            broadcastVoiceRoomList();
+          }
+        } else if (msg.type === 'room:update_meta') {
+          const bucket = getOrCreateVoiceRoom(p.roomId || meta.voiceRoomId);
+          const uid = String(p.userId || '').trim();
+          if (isWsActorAuthorized(meta, uid, p.token) && canModerateVoiceRoom(bucket, uid)) {
+            if (typeof p.title === 'string' && p.title.trim()) {
+              bucket.title = p.title.trim().slice(0, 60);
+            }
+            if (typeof p.announcement === 'string' && p.announcement.trim()) {
+              bucket.announcement = p.announcement.trim().slice(0, 180);
+            }
+            if (VALID_VOICE_CATEGORIES.has(p.category as VoiceRoomCategory)) {
+              bucket.category = p.category as VoiceRoomCategory;
+            }
+            if (VALID_VOICE_THEMES.has(p.theme as VoiceRoomTheme)) {
+              bucket.theme = p.theme as VoiceRoomTheme;
+            }
+            broadcastRoomSnapshot(bucket.roomId);
+            broadcastVoiceRoomList();
+          }
+        } else if (msg.type === 'room:gift_event') {
+          const bucket = getOrCreateVoiceRoom(p.roomId || meta.voiceRoomId);
+          const uid = String(p.fromUid || meta.userId || '').trim();
+          if (uid && isWsActorAuthorized(meta, uid, p.token)) {
+            const fromRec = state.users[uid];
+            const fromName = fromRec?.name || String(p.fromName || 'Player').slice(0, 40);
+            const toName = String(p.toName || 'Room Stage').slice(0, 40);
+            const giftName = String(p.giftName || 'Gift').slice(0, 32);
+            const giftIcon = String(p.giftIcon || '🎁').slice(0, 8);
+            const comboCount = Math.max(1, Math.min(99, Number(p.comboCount || 1)));
+            const costCoins = Math.max(0, Number(p.costCoins || 0));
+
+            const giftEvent = {
+              id: `gf_${crypto.randomBytes(5).toString('hex')}`,
+              roomId: bucket.roomId,
+              fromUid: uid,
+              fromName,
+              toUid: typeof p.toUid === 'string' ? p.toUid : undefined,
+              toName,
+              giftId: String(p.giftId || 'gift'),
+              giftName,
+              giftIcon,
+              costCoins,
+              comboCount,
+              timestamp: new Date().toISOString(),
+            };
+            bucket.chatMessages.push({
+              id: `chat_${crypto.randomBytes(5).toString('hex')}`,
+              sender: fromName,
+              shortUserId: fromRec?.shortUserId,
+              text: `sent ${giftIcon} ${giftName}${comboCount > 1 ? ` ×${comboCount}` : ''} to ${toName}!`,
+              timestamp: new Date().toISOString(),
+              kind: 'gift',
+            });
+            if (bucket.chatMessages.length > 40) {
+              bucket.chatMessages = bucket.chatMessages.slice(-40);
+            }
+            broadcastWs({ type: 'room:gift_event', payload: giftEvent });
             broadcastRoomSnapshot(bucket.roomId);
           }
         } else if (msg.type === 'room:chat') {
@@ -6111,6 +6764,7 @@ async function startServer() {
               shortUserId: typeof p.shortUserId === 'string' ? p.shortUserId : undefined,
               text,
               timestamp: new Date().toISOString(),
+              kind: 'chat',
             });
             if (bucket.chatMessages.length > 40) {
               bucket.chatMessages = bucket.chatMessages.slice(-40);
@@ -6140,9 +6794,14 @@ async function startServer() {
           msg.type === 'sketch:stroke' ||
           msg.type === 'sketch:clear'
         ) {
+          const targetRoom = typeof p.roomId === 'string' ? p.roomId.trim().toUpperCase() : undefined;
           const encoded = JSON.stringify({ type: msg.type, payload: p });
           for (const client of wss.clients) {
             if (client !== ws && client.readyState === WebSocket.OPEN) {
+              if (targetRoom) {
+                const cMeta = clientMeta.get(client);
+                if ((cMeta?.voiceRoomId || 'GLOBAL') !== targetRoom) continue;
+              }
               client.send(encoded);
             }
           }
@@ -6268,18 +6927,25 @@ async function startServer() {
       const meta = clientMeta.get(ws);
       let roomChanged = false;
       if (meta?.userId) {
-        onlineUidSet.delete(meta.userId);
-        broadcastWs({ type: 'players:update', payload: { uid: meta.userId, online: false } });
+        const nextCount = Math.max(0, (onlineSocketCounts.get(meta.userId) || 1) - 1);
+        if (nextCount === 0) {
+          onlineSocketCounts.delete(meta.userId);
+          onlineUidSet.delete(meta.userId);
+          broadcastWs({ type: 'players:update', payload: { uid: meta.userId, online: false } });
+        } else {
+          onlineSocketCounts.set(meta.userId, nextCount);
+        }
       }
       const rId = meta?.voiceRoomId || 'GLOBAL';
       const bucket = voiceRooms.get(rId);
-      if (bucket && meta?.seatNumber && bucket.seats[meta.seatNumber]?.userId === meta.userId) {
+      if (bucket && meta?.seatNumber !== undefined && bucket.seats[meta.seatNumber]?.userId === meta.userId) {
         delete bucket.seats[meta.seatNumber];
         roomChanged = true;
       }
       if (roomChanged) {
         broadcastRoomSnapshot(rId);
       }
+      broadcastVoiceRoomList();
     });
   });
 

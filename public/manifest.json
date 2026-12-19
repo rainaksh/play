@@ -1,7 +1,7 @@
 {
-  "name": "IOIS SYSTEM",
-  "short_name": "IOIS SYSTEM",
-  "description": "IOIS SYSTEM real-time online multiplayer party games, custom rooms, 7-photo slider showcase, avatar studio, and verified player IDs.",
+  "name": "RAINAKSH GAMING NETWORK",
+  "short_name": "RGN",
+  "description": "RAINAKSH GAMING NETWORK (RGN) real-time multiplayer gaming arena, voice rooms, custom rooms, profile cards, and verified player IDs.",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#020617",
@@ -9,9 +9,9 @@
   "orientation": "portrait-primary",
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Ccircle cx='96' cy='96' r='88' fill='%23041221' stroke='%23FBBF24' stroke-width='10'/%3E%3Cpath d='M66 58L78 34L96 46L114 34L126 58H66Z' fill='%23FDE047'/%3E%3Cpath d='M52 74H140L155 132C157 142 147 150 138 145L117 130H75L54 145C45 150 35 142 37 132L52 74Z' fill='%230F172A' stroke='%2334D399' stroke-width='7'/%3E%3Cpath d='M64 92V118M51 105H77' stroke='%2334D399' stroke-width='8' stroke-linecap='round'/%3E%3Ccircle cx='122' cy='96' r='6' fill='%2338BDF8'/%3E%3Ccircle cx='136' cy='110' r='6' fill='%23FDE047'/%3E%3C/svg%3E",
-      "sizes": "192x192",
-      "type": "image/svg+xml",
+      "src": "/assets/rgn-logo.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
       "purpose": "any maskable"
     }
   ]

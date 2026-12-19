@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import ioisGamingLogoImg from '../assets/images/iois_gaming_logo_1796918456209.jpg';
+import rgnLogoImg from '../assets/images/rgn_emblem_badge_1797654196273.jpg';
 
 const COIN_FLIP_EVENT = 'iois:coin-flip-burst';
 
@@ -21,11 +21,11 @@ export const CoinCrestEmblem: React.FC<{ className?: string }> = ({
     >
       {!imgFailed ? (
         <img
-          src={ioisGamingLogoImg}
-          alt="IOIS SYSTEM Gaming Crest"
+          src={rgnLogoImg}
+          alt="RGN - RAINAKSH GAMING NETWORK Logo"
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
-          className="w-full h-full object-cover scale-[1.06] select-none"
+          className="w-full h-full object-cover scale-[1.08] select-none"
         />
       ) : (
         <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-4/5 h-4/5">

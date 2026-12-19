@@ -23,7 +23,7 @@ export interface AppTranslations {
 
 export const translations: Record<SupportedLanguage, AppTranslations> = {
   en: {
-    brandName: 'ioisplay',
+    brandName: 'RAINAKSH GAMING NETWORK',
     navHome: 'Home',
     navArena: 'Arena & Tournaments',
     navVoice3d: '3D Party',
@@ -43,7 +43,7 @@ export const translations: Record<SupportedLanguage, AppTranslations> = {
     adminConsoleTitle: 'Admin Control Center',
   },
   hinglish: {
-    brandName: 'ioisplay',
+    brandName: 'RAINAKSH GAMING NETWORK',
     navHome: 'Home',
     navArena: 'Arena & Rooms',
     navVoice3d: '3D Voice Room',
@@ -63,7 +63,7 @@ export const translations: Record<SupportedLanguage, AppTranslations> = {
     adminConsoleTitle: 'Admin Control Panel',
   },
   hi: {
-    brandName: 'ioisplay',
+    brandName: 'RAINAKSH GAMING NETWORK',
     navHome: 'होम',
     navArena: 'गेमिंग अरीना',
     navVoice3d: '3D वॉइस रूम',
@@ -83,7 +83,7 @@ export const translations: Record<SupportedLanguage, AppTranslations> = {
     adminConsoleTitle: 'एडमिन कंट्रोल पैनल',
   },
   es: {
-    brandName: 'ioisplay',
+    brandName: 'RAINAKSH GAMING NETWORK',
     navHome: 'Inicio',
     navArena: 'Arena y Torneos',
     navVoice3d: 'Sala 3D',
@@ -103,7 +103,7 @@ export const translations: Record<SupportedLanguage, AppTranslations> = {
     adminConsoleTitle: 'Panel de Administración',
   },
   ar: {
-    brandName: 'ioisplay',
+    brandName: 'RAINAKSH GAMING NETWORK',
     navHome: 'الرئيسية',
     navArena: 'ساحة الألعاب',
     navVoice3d: 'غرفة 3D',

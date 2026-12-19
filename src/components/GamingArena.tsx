@@ -655,7 +655,7 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
   const handleJoinTournament = async (t: CustomTournament) => {
     const uidVal = (joinUidDrafts[t.id] ?? defaultUidForGame(t.game)).trim();
     if (!uidVal) {
-      setTrnError('Enter your Free Fire UID, BGMI/PUBG ID, or ioisplay Tag to lock a slot.');
+      setTrnError('Enter your Free Fire UID, BGMI/PUBG ID, or RGN Tag to lock a slot.');
       return;
     }
     setTrnError(null);
@@ -971,7 +971,7 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
                     { id: 'all', label: 'All Rooms' },
                     { id: 'free_fire', label: 'Free Fire' },
                     { id: 'bgmi_pubg', label: 'BGMI / PUBG' },
-                    { id: 'weplay_party', label: 'ioisplay Party' },
+                    { id: 'weplay_party', label: 'RGN Party' },
                   ].map((f) => (
                     <button
                       key={f.id}
@@ -1013,14 +1013,14 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
                                 ? 'Bermuda'
                                 : g === 'bgmi_pubg'
                                 ? 'Erangel'
-                                : 'ioisplay Voice Stage'
+                                : 'RGN Voice Stage'
                             );
                           }}
                           className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white"
                         >
                           <option value="free_fire">Free Fire</option>
                           <option value="bgmi_pubg">BGMI / PUBG</option>
-                          <option value="weplay_party">ioisplay Party</option>
+                          <option value="weplay_party">RGN Party</option>
                         </select>
                       </div>
                       <div className="sm:col-span-2">
@@ -1148,7 +1148,7 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
                     No Custom Rooms in This Filter Yet
                   </h4>
                   <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-                    Click <strong>Host Custom Room</strong> above to publish a Free Fire, BGMI/PUBG, or ioisplay community room with an automatic Room ID &amp; Password countdown timer.
+                    Click <strong>Host Custom Room</strong> above to publish a Free Fire, BGMI/PUBG, or RGN community room with an automatic Room ID &amp; Password countdown timer.
                   </p>
                 </div>
               ) : (
@@ -1163,7 +1163,7 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
                         ? 'Free Fire'
                         : t.game === 'bgmi_pubg'
                         ? 'BGMI / PUBG'
-                        : 'ioisplay Party';
+                        : 'RGN Party';
                     const uidValue = joinUidDrafts[t.id] ?? defaultUidForGame(t.game);
 
                     return (
@@ -2298,7 +2298,7 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
               >
                 <option value="Free Fire">Free Fire</option>
                 <option value="BGMI/PUBG">BGMI/PUBG</option>
-                <option value="ioisplay Party">ioisplay</option>
+                <option value="ioisplay Party">RGN Party</option>
                 <option value="Connect-4">Connect-4</option>
                 <option value="Ludo">Ludo</option>
               </select>

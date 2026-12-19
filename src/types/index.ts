@@ -65,6 +65,9 @@ export interface UserProfile {
   referredBy?: string;
   enrolledByUid?: string;
   mustChangePassword?: boolean;
+  canAccessControl?: boolean;
+  hasControlPassword?: boolean;
+  isMasterOwner?: boolean;
   privacyPrefs?: PrivacyPrefs;
   isTwoFactorEnabled: boolean;
   kycStatus: 'unverified' | 'pending' | 'verified';
@@ -272,6 +275,9 @@ export interface ServerUserRecord {
   totalActionsCount: number;
   lastWheelSpinAt?: string;
   hasPassword?: boolean;
+  canAccessControl?: boolean;
+  hasControlPassword?: boolean;
+  isMasterOwner?: boolean;
   approvalStatus?: 'pending' | 'approved' | 'rejected';
   rejectionReason?: string;
   reviewedAt?: string;
@@ -401,6 +407,15 @@ export interface UserDetailsSheetRow {
   payoutUpiId?: string;
 }
 
+export type VoiceRoomCategory =
+  | 'Party Chat'
+  | 'KTV Music'
+  | 'Gaming Squad'
+  | 'PK & Gifts'
+  | 'Draw & Guess';
+
+export type VoiceRoomTheme = 'sky' | 'sunset' | 'emerald' | 'midnight';
+
 export interface LiveRoomSeat {
   seatNumber: number;
   userId: string;
@@ -408,10 +423,44 @@ export interface LiveRoomSeat {
   username?: string;
   occupantName: string;
   avatarUrl?: string;
+  avatarFrame?: string;
   micMuted: boolean;
+  speaking?: boolean;
+  isHost?: boolean;
+  membershipTier?: MembershipTier;
   ringName?: string;
   level?: number;
   charmPoints?: number;
+}
+
+export interface VoiceRoomSummary {
+  roomId: string;
+  title: string;
+  category: VoiceRoomCategory;
+  announcement: string;
+  hostUid: string;
+  hostName: string;
+  theme: VoiceRoomTheme;
+  occupiedSeats: number;
+  maxSeats: number;
+  listenerCount: number;
+  lockedSeats: number[];
+  isOfficial?: boolean;
+}
+
+export interface VoiceRoomGiftEvent {
+  id: string;
+  roomId: string;
+  fromUid: string;
+  fromName: string;
+  toUid?: string;
+  toName: string;
+  giftId: string;
+  giftName: string;
+  giftIcon: string;
+  costCoins: number;
+  comboCount: number;
+  timestamp: string;
 }
 
 export interface ArenaTriviaQuestion {

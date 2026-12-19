@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import ioisGamingLogoImg from '../assets/images/iois_gaming_logo_1796918456209.jpg';
+import rgnLogoImg from '../assets/images/rgn_emblem_badge_1797654196273.jpg';
 
 interface BrandLogoProps {
   brandName?: string;
@@ -7,46 +7,44 @@ interface BrandLogoProps {
   variant?: 'light' | 'dark';
   showTagline?: boolean;
   tagline?: string;
+  compactOnMobile?: boolean;
   spinMode?: '3d' | 'turntable' | 'subtle';
 }
 
 export const BrandLogo: React.FC<BrandLogoProps> = ({
-  brandName = 'IOIS SYSTEM',
+  brandName = 'RAINAKSH GAMING NETWORK',
   size = 'md',
-  variant = 'light',
+  variant = 'dark',
   showTagline = false,
-  tagline = 'Live Multiplayer Gaming Arena',
-  spinMode = '3d',
+  tagline = 'Official RGN Platform',
+  compactOnMobile = true,
+  spinMode = 'subtle',
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
 
   const iconSizes = {
-    sm: 'w-10 h-10',
-    md: 'w-12 h-12',
-    lg: 'w-14 h-14',
+    sm: 'w-8 h-8 sm:w-9 sm:h-9',
+    md: 'w-10 h-10 sm:w-11 sm:h-11',
+    lg: 'w-12 h-12 sm:w-14 sm:h-14',
   }[size];
 
   const titleSizes = {
-    sm: 'text-[17px] sm:text-[19px]',
-    md: 'text-xl sm:text-2xl',
-    lg: 'text-2xl sm:text-3xl',
+    sm: 'text-[14.5px] min-[380px]:text-[16px] sm:text-[18px]',
+    md: 'text-[17px] min-[380px]:text-[19px] sm:text-2xl',
+    lg: 'text-xl sm:text-3xl',
   }[size];
 
-  const raw = brandName.trim().toLowerCase();
-  let primaryPart = 'IOIS';
-  let accentPart = 'SYSTEM';
+  const isDark = variant === 'dark';
 
-  if (
-    raw &&
-    raw !== 'ioisplay' &&
-    raw !== 'iois play' &&
-    raw !== 'iois system' &&
-    raw !== 'ioissystem'
-  ) {
-    const parts = brandName.trim().split(/\s+/);
-    primaryPart = (parts[0] || 'IOIS').toUpperCase();
-    accentPart = (parts.slice(1).join(' ') || 'SYSTEM').toUpperCase();
-  }
+  const raw = brandName.trim().toLowerCase();
+  const isDefaultRgn =
+    !raw ||
+    raw === 'ioisplay' ||
+    raw === 'iois play' ||
+    raw === 'iois system' ||
+    raw === 'ioissystem' ||
+    raw === 'rgn' ||
+    raw.includes('rainaksh');
 
   const spinClass =
     spinMode === 'turntable'
@@ -56,94 +54,75 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
       : '';
 
   return (
-    <span className="logo-glow-shell inline-flex items-center gap-2.5 sm:gap-3 select-none min-w-0">
-      {/* AAA 3D Crowned Controller Esports Medallion */}
+    <span className="logo-glow-shell inline-flex items-center gap-1.5 sm:gap-2.5 select-none min-w-0 max-w-full overflow-hidden">
+      {/* Premium RGN Shield Emblem */}
       <span
         className={`logo-crest relative inline-flex items-center justify-center shrink-0 ${iconSizes} ${spinClass}`}
       >
-        <span
-          aria-hidden="true"
-          className={`logo-ambient-aura absolute rounded-full pointer-events-none ${
-            size === 'sm' ? '-inset-0.5' : '-inset-1.5'
-          }`}
-        />
-        <span className="relative w-full h-full rounded-full overflow-hidden bg-slate-950 border-2 border-amber-400/90 shadow-[0_0_16px_rgba(16,185,129,0.42)] flex items-center justify-center logo-emblem-svg">
+        <span className="relative w-full h-full rounded-full overflow-hidden bg-slate-950 border-2 border-amber-400/90 shadow-[0_0_10px_rgba(250,204,21,0.3)] flex items-center justify-center">
           {!imgFailed ? (
             <img
-              src={ioisGamingLogoImg}
-              alt="IOIS SYSTEM Gaming Crest"
+              src={rgnLogoImg}
+              alt="RGN - RAINAKSH GAMING NETWORK Logo"
               referrerPolicy="no-referrer"
               onError={() => setImgFailed(true)}
               className="w-full h-full object-cover scale-[1.06] select-none"
             />
           ) : (
-            <svg
-              viewBox="0 0 64 64"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              className="w-4/5 h-4/5"
-              aria-hidden="true"
-            >
-              <path d="M22 20L26 12L32 16L38 12L42 20H22Z" fill="#FDE047" />
-              <path
-                d="M18 25H46L52 44C52.6 47.2 49.5 50 46.5 48.5L39 43H25L17.5 48.5C14.5 50 11.4 47.2 12 44L18 25Z"
-                fill="#0F172A"
-                stroke="#34D399"
-                strokeWidth="2.6"
-                strokeLinejoin="round"
-              />
-              <path d="M21 31V39M17 35H25" stroke="#34D399" strokeWidth="2.6" strokeLinecap="round" />
-              <circle cx="41" cy="32" r="2" fill="#38BDF8" />
-              <circle cx="45" cy="36" r="2" fill="#FDE047" />
-            </svg>
+            <span className="font-display font-black text-amber-300 text-xs tracking-wider">
+              RGN
+            </span>
           )}
         </span>
       </span>
 
-      {/* Esports Architectural Typography Lockup */}
-      <span className="flex flex-col leading-none min-w-0">
-        <span
-          className={`font-display inline-flex items-center gap-1.5 font-black whitespace-nowrap ${titleSizes}`}
-        >
+      {/* Exact RainAksh [GAMING NETWORK] Wordmark Lockup — stacked cleanly on narrow mobile to guarantee zero overlap */}
+      <span className="flex flex-col leading-none min-w-0 overflow-hidden">
+        <span className="flex flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-2 min-w-0">
           <span
-            className={
-              variant === 'dark'
-                ? 'text-white font-black tracking-[0.07em] drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)] transition-colors duration-200'
-                : 'text-slate-950 dark:text-white font-black tracking-[0.07em] transition-colors duration-200'
-            }
+            className={`font-display font-black tracking-[-0.015em] leading-[1.05] truncate max-w-full ${titleSizes}`}
           >
-            {primaryPart}
+            {isDefaultRgn ? (
+              <span
+                className={
+                  isDark
+                    ? 'bg-gradient-to-r from-white via-[#fef9c3] to-[#facc15] bg-clip-text text-transparent'
+                    : 'bg-gradient-to-r from-slate-950 via-amber-700 to-amber-500 dark:from-white dark:via-[#fef9c3] dark:to-[#facc15] bg-clip-text text-transparent'
+                }
+              >
+                RainAksh
+              </span>
+            ) : (
+              <span className={isDark ? 'text-white' : 'text-slate-950 dark:text-white'}>
+                {brandName}
+              </span>
+            )}
           </span>
-          {accentPart && (
-            <span
-              className={`brand-mix-glow bg-clip-text text-transparent font-black tracking-[0.09em] ${
-                variant === 'dark'
-                  ? 'bg-gradient-to-r from-amber-300 via-emerald-300 to-cyan-300'
-                  : 'bg-gradient-to-r from-amber-600 via-emerald-600 to-cyan-600 dark:from-amber-300 dark:via-emerald-300 dark:to-cyan-300'
-              }`}
-            >
-              {accentPart}
+
+          {/* Always-visible Cyan-bordered [GAMING NETWORK] Pill (Gaming right before Network on all screens) */}
+          <span
+            className={`inline-flex items-center gap-1 px-1.5 sm:px-2.5 py-[2px] sm:py-[3px] rounded-full border text-[8px] sm:text-[10px] font-black leading-none tracking-[0.06em] sm:tracking-[0.11em] uppercase whitespace-nowrap shrink-0 max-w-full ${
+              isDark
+                ? 'bg-[#082536] border-cyan-400/75 shadow-[0_0_8px_rgba(34,211,238,0.16)]'
+                : 'bg-cyan-50 dark:bg-[#082536] border-cyan-500/70 dark:border-cyan-400/75'
+            }`}
+          >
+            <span className={isDark ? 'text-emerald-300' : 'text-emerald-700 dark:text-emerald-300'}>
+              Gaming
             </span>
-          )}
+            <span className={isDark ? 'text-cyan-300' : 'text-cyan-700 dark:text-cyan-300'}>
+              Network
+            </span>
+          </span>
         </span>
 
-        {showTagline ? (
+        {showTagline && (
           <span
-            className={`text-[11px] font-semibold tracking-wide mt-1 truncate ${
-              variant === 'dark' ? 'text-sky-200/85' : 'text-slate-500 dark:text-slate-400'
+            className={`text-[10px] sm:text-[11px] font-semibold tracking-wide mt-0.5 truncate ${
+              isDark ? 'text-amber-200/80' : 'text-slate-500 dark:text-amber-200/80'
             }`}
           >
             {tagline}
-          </span>
-        ) : (
-          <span
-            className={`text-[9px] font-extrabold uppercase tracking-[0.22em] mt-0.5 truncate ${
-              variant === 'dark'
-                ? 'text-emerald-300/90'
-                : 'text-emerald-700 dark:text-emerald-300/90'
-            }`}
-          >
-            Gaming Arena
           </span>
         )}
       </span>

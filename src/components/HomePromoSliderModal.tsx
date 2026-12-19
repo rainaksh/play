@@ -39,7 +39,7 @@ export const HomePromoSliderModal: React.FC<HomePromoSliderModalProps> = ({
       className="fixed inset-0 z-[85] flex items-center justify-center p-3 sm:p-5 bg-slate-950/75 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-label="IOIS Home Highlight Slider"
+      aria-label="RGN Home Highlight Slider"
       onClick={onClose}
     >
       <div
@@ -59,7 +59,7 @@ export const HomePromoSliderModal: React.FC<HomePromoSliderModalProps> = ({
         <div className="relative flex items-center justify-center bg-slate-900/70">
           <img
             src={current.imageUrl}
-            alt={current.title || 'IOIS Featured Notice'}
+            alt={current.title || 'RGN Featured Notice'}
             style={
               current.naturalWidth && current.naturalHeight
                 ? {

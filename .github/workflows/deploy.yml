@@ -1,4 +1,4 @@
-name: Deploy RemoteDesk Live to GitHub Pages
+name: Verify & Deploy IOIS SYSTEM & RemoteDesk Live to GitHub Pages
 
 on:
   push:
@@ -21,12 +21,33 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Prepare static site bundle
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
         run: |
-          mkdir -p _site
-          cp index.html _site/index.html
-          cp index.html _site/404.html
-          touch _site/.nojekyll
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: TypeScript typecheck
+        run: npm run lint
+
+      - name: Security rules check
+        run: npx eslint firestore.rules
+
+      - name: Build production client for GitHub Pages
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://ais-pre-jgsstesqltnihpbzijen45-933559967706.asia-southeast1.run.app' }}
+          VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
+        run: |
+          npm run build
+          cp dist/index.html dist/404.html
+          touch dist/.nojekyll
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
@@ -34,7 +55,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: _site
+          path: dist
 
   deploy:
     environment:

@@ -41,6 +41,15 @@ function toIsoString(ts: unknown): string {
   return new Date().toISOString();
 }
 
+function logSnapshotListenerError(
+  operationType: OperationType,
+  path: string,
+  error: unknown
+): void {
+  const message = error instanceof Error ? error.message : String(error);
+  console.warn(`Firestore listener (${operationType} ${path}): ${message}`);
+}
+
 function sanitizeId(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
 }
@@ -159,7 +168,7 @@ export const FirestoreService = {
         batch.set(doc(db, 'notifications', notifId), {
           id: notifId,
           userId: uid,
-          title: 'ioisplay Profile Synced',
+          title: 'RGN Profile Synced',
           message: `Unique Player ID ${shortUserId} assigned. Your gaming profile, encrypted vault, and squad identity are active.`,
           type: 'security',
           read: false,
@@ -239,7 +248,10 @@ export const FirestoreService = {
           email,
           isEmailVerified: true,
           phone: 'Encrypted (AES-GCM-256)',
-          avatarUrl: d.avatarUrl || DEFAULT_AVATAR_URL,
+          avatarUrl:
+            d.avatarUrl && !String(d.avatarUrl).startsWith('data:image/svg+xml')
+              ? d.avatarUrl
+              : DEFAULT_AVATAR_URL,
           avatarFrame: typeof d.avatarFrame === 'string' ? d.avatarFrame : 'frame_none',
           equippedSkin: typeof d.equippedSkin === 'string' ? d.equippedSkin : undefined,
           role: d.role,
@@ -259,7 +271,7 @@ export const FirestoreService = {
           gamesPlayed: Number.isFinite(Number(d.gamesPlayed)) ? Math.max(0, Number(d.gamesPlayed)) : 0,
           gamesWon: Number.isFinite(Number(d.gamesWon)) ? Math.max(0, Number(d.gamesWon)) : 0,
           winStreak: Number.isFinite(Number(d.winStreak)) ? Math.max(0, Number(d.winStreak)) : 0,
-          equippedTitle: 'ioisplay Challenger',
+          equippedTitle: 'RGN Challenger',
           freeFireUid: typeof d.freeFireUid === 'string' ? d.freeFireUid : undefined,
           pubgBgmiId: typeof d.pubgBgmiId === 'string' ? d.pubgBgmiId : undefined,
           wePlayId: typeof d.wePlayId === 'string' ? d.wePlayId : undefined,
@@ -281,7 +293,7 @@ export const FirestoreService = {
           payoutUpiId: typeof d.payoutUpiId === 'string' ? d.payoutUpiId : undefined,
         });
       },
-      (error) => handleFirestoreError(error, OperationType.GET, path)
+      (error) => logSnapshotListenerError(OperationType.GET, path, error)
     );
   },
 
@@ -307,7 +319,7 @@ export const FirestoreService = {
           isTwoFactorEnabled: d.isTwoFactorEnabled,
         });
       },
-      (error) => handleFirestoreError(error, OperationType.GET, path)
+      (error) => logSnapshotListenerError(OperationType.GET, path, error)
     );
   },
 
@@ -319,31 +331,38 @@ export const FirestoreService = {
     const q = query(
       collection(db, 'notifications'),
       where('userId', '==', uid),
-      orderBy('createdAt', 'desc'),
       limit(50)
     );
     return onSnapshot(
       q,
       (snap) => {
-        const items: PushNotification[] = snap.docs.map((docSnap) => {
-          const d = docSnap.data();
-          const mappedType: PushNotification['type'] =
-            d.type === 'security' ? 'security' : 'campaign';
-          return {
-            id: d.id,
-            title: d.title,
-            message: d.message,
-            type: mappedType,
-            read: Boolean(d.read),
-            timestamp: new Date(toIsoString(d.createdAt)).toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit',
-            }),
-          };
-        });
+        const items = snap.docs
+          .map((docSnap) => {
+            const d = docSnap.data();
+            const iso = toIsoString(d.createdAt);
+            const createdAtMs = Date.parse(iso) || 0;
+            const mappedType: PushNotification['type'] =
+              d.type === 'security' ? 'security' : 'campaign';
+            return {
+              createdAtMs,
+              notif: {
+                id: d.id,
+                title: d.title,
+                message: d.message,
+                type: mappedType,
+                read: Boolean(d.read),
+                timestamp: new Date(iso).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                }),
+              } satisfies PushNotification,
+            };
+          })
+          .sort((a, b) => b.createdAtMs - a.createdAtMs)
+          .map((entry) => entry.notif);
         onChange(items);
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, path)
+      (error) => logSnapshotListenerError(OperationType.LIST, path, error)
     );
   },
 
@@ -699,7 +718,7 @@ export const FirestoreService = {
         });
         onChange(list);
       },
-      (error) => handleFirestoreError(error, OperationType.LIST, path)
+      (error) => logSnapshotListenerError(OperationType.LIST, path, error)
     );
   },
 

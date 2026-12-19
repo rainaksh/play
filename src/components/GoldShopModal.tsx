@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import confetti from 'canvas-confetti';
 import {
@@ -206,7 +206,7 @@ export const GoldShopModal: React.FC<GoldShopModalProps> = ({
     try {
       const res = await LiveApi.restoreSession(playerToken, true);
       if (res.ok && res.user) {
-        onApplyServerUser(res.user, res.token);
+        onApplyServerUser(res.user, undefined);
       }
     } catch {
       // ignore
@@ -215,12 +215,24 @@ export const GoldShopModal: React.FC<GoldShopModalProps> = ({
     }
   }, [playerToken, onApplyServerUser]);
 
+  const activeOrderRef = useRef<UpiPaymentOrder | null>(activeOrder);
+  activeOrderRef.current = activeOrder;
+  const loadShopDataRef = useRef(loadShopData);
+  loadShopDataRef.current = loadShopData;
+  const syncLiveBalanceRef = useRef(syncLiveBalanceFromServer);
+  syncLiveBalanceRef.current = syncLiveBalanceFromServer;
+
+  const hasPendingOrder = useMemo(
+    () => myOrders.some((o) => o.status === 'utr_submitted' || o.status === 'pending_payment'),
+    [myOrders]
+  );
+
   useEffect(() => {
     if (!isOpen) return;
     setErrorMsg(null);
     setStatusBanner(null);
-    void loadShopData();
-  }, [isOpen, loadShopData]);
+    void loadShopDataRef.current();
+  }, [isOpen, user.id]);
 
   // Generate real scannable UPI QR code whenever activeOrder changes
   useEffect(() => {
@@ -259,8 +271,8 @@ export const GoldShopModal: React.FC<GoldShopModalProps> = ({
       setStatusBanner(
         `Payment Verified (${orderId})! ${summary || 'Gold Coins & benefits credited to your profile!'}`
       );
-      void loadShopData();
-      void syncLiveBalanceFromServer();
+      void loadShopDataRef.current();
+      void syncLiveBalanceRef.current();
     };
 
     const unsub = realtimeHub.subscribe((msg) => {
@@ -272,7 +284,7 @@ export const GoldShopModal: React.FC<GoldShopModalProps> = ({
           fulfilledRewardsSummary?: string;
         };
         if (p.uid === user.id) {
-          void loadShopData();
+          void loadShopDataRef.current();
           if (p.status === 'approved') {
             handleVerifiedApproval(p.orderId || '', p.fulfilledRewardsSummary);
           }
@@ -280,17 +292,17 @@ export const GoldShopModal: React.FC<GoldShopModalProps> = ({
       }
     });
 
-    const hasPendingOrder = myOrders.some(
-      (o) => o.status === 'utr_submitted' || o.status === 'pending_payment'
-    );
     const pollTimer = hasPendingOrder
       ? window.setInterval(() => {
           void LiveApi.getMyPaymentOrders(user.id)
             .then((res) => {
-              const prevActiveStatus = activeOrder?.status;
+              const currentActive = activeOrderRef.current;
+              const prevActiveStatus = currentActive?.status;
               setMyOrders(res.orders || []);
-              if (activeOrder) {
-                const updated = (res.orders || []).find((o) => o.orderId === activeOrder.orderId);
+              if (currentActive) {
+                const updated = (res.orders || []).find(
+                  (o) => o.orderId === currentActive.orderId
+                );
                 if (updated) {
                   setActiveOrder(updated);
                   if (prevActiveStatus !== 'approved' && updated.status === 'approved') {
@@ -307,7 +319,7 @@ export const GoldShopModal: React.FC<GoldShopModalProps> = ({
       unsub();
       if (pollTimer) window.clearInterval(pollTimer);
     };
-  }, [isOpen, user.id, myOrders, activeOrder, loadShopData, syncLiveBalanceFromServer]);
+  }, [isOpen, user.id, hasPendingOrder]);
 
   const pendingOrdersCount = useMemo(
     () => myOrders.filter((o) => o.status === 'utr_submitted' || o.status === 'pending_payment').length,
@@ -515,22 +527,22 @@ export const GoldShopModal: React.FC<GoldShopModalProps> = ({
                         bg: 'bg-sky-600/35',
                       },
                       {
-                        label: 'IOIS Chat Bubbles',
+                        label: 'RGN Chat Bubbles',
                         badge: '1d',
                         icon: <MessageSquare className="w-4 h-4 text-pink-200" />,
                         bg: 'bg-sky-600/35',
                       },
                     ].map((perk) => (
-                      <div key={perk.label} className="flex flex-col items-center text-center">
+                      <div key={perk.label} className="flex flex-col items-center text-center gap-1 min-w-0">
                         <div
-                          className={`relative w-full aspect-square max-w-[54px] rounded-xl ${perk.bg} border border-white/25 backdrop-blur-xs flex items-center justify-center shadow-inner`}
+                          className={`relative w-full aspect-square max-w-[54px] rounded-xl ${perk.bg} border border-white/25 backdrop-blur-xs flex items-center justify-center shadow-inner overflow-hidden`}
                         >
                           {perk.icon}
-                          <span className="absolute -top-1.5 -right-1 px-1.5 py-0.5 rounded-full bg-amber-300 text-slate-900 text-[9px] font-black leading-none shadow-xs">
-                            {perk.badge}
-                          </span>
                         </div>
-                        <span className="mt-1 text-[9px] font-bold leading-tight text-white/95 line-clamp-2">
+                        <span className="px-1.5 py-0.5 rounded-full bg-amber-300 text-slate-900 text-[8.5px] font-black leading-none shadow-xs">
+                          {perk.badge}
+                        </span>
+                        <span className="text-[9px] font-bold leading-tight text-white/95 line-clamp-2 max-w-full">
                           {perk.label}
                         </span>
                       </div>
@@ -552,7 +564,7 @@ export const GoldShopModal: React.FC<GoldShopModalProps> = ({
                     <path d="M18 58 L68 58 L62 94 L24 94 Z" fill="#FDBA74" stroke="#FFFBEB" strokeWidth="2" />
                     <rect x="38" y="58" width="10" height="36" fill="#FB7185" />
                     <text x="43" y="88" textAnchor="middle" fill="#FFFFFF" fontSize="9" fontWeight="900">
-                      IOIS
+                      RGN
                     </text>
                   </svg>
                 </div>

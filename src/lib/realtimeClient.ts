@@ -32,6 +32,9 @@ import type {
   UserActivityLog,
   UserDetailsSheetRow,
   UserVaultLedger,
+  VoiceRoomCategory,
+  VoiceRoomSummary,
+  VoiceRoomTheme,
 } from '../types';
 
 export interface RoomChatMessage {
@@ -40,10 +43,19 @@ export interface RoomChatMessage {
   shortUserId?: string;
   text: string;
   timestamp: string;
+  kind?: 'chat' | 'system' | 'gift';
 }
 
 export interface RoomSnapshot {
   roomId?: string;
+  title?: string;
+  category?: VoiceRoomCategory;
+  announcement?: string;
+  hostUid?: string;
+  hostName?: string;
+  theme?: VoiceRoomTheme;
+  lockedSeats?: number[];
+  listenerCount?: number;
   seats: LiveRoomSeat[];
   chatMessages: RoomChatMessage[];
   onlineUsers: number;
@@ -114,6 +126,7 @@ class RealtimeHubClient {
   private destroyed = false;
   private activeUserId: string | null = null;
   private activeToken: string | null = null;
+  private identifiedUserId: string | null = null;
   private pendingQueue: Array<{ type: string; payload: Record<string, unknown> }> = [];
 
   connect() {
@@ -132,6 +145,7 @@ class RealtimeHubClient {
 
       socket.onopen = () => {
         if (this.activeUserId) {
+          this.identifiedUserId = this.activeUserId;
           this.send('user:online', {
             userId: this.activeUserId,
             ...(this.activeToken ? { token: this.activeToken } : {}),
@@ -153,6 +167,7 @@ class RealtimeHubClient {
       };
 
       socket.onclose = () => {
+        this.identifiedUserId = null;
         if (!this.destroyed) {
           this.reconnectTimer = setTimeout(() => this.connect(), 2500);
         }
@@ -172,10 +187,17 @@ class RealtimeHubClient {
       this.activeToken = token || null;
     }
     this.connect();
-    this.send('user:online', {
-      userId,
-      ...(this.activeToken ? { token: this.activeToken } : {}),
-    });
+    if (
+      this.ws &&
+      this.ws.readyState === WebSocket.OPEN &&
+      this.identifiedUserId !== userId
+    ) {
+      this.identifiedUserId = userId;
+      this.send('user:online', {
+        userId,
+        ...(this.activeToken ? { token: this.activeToken } : {}),
+      });
+    }
   }
 
   getToken(): string | null {
@@ -183,11 +205,12 @@ class RealtimeHubClient {
   }
 
   clearIdentity() {
-    if (this.activeUserId) {
+    if (this.activeUserId && this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.send('user:offline', { userId: this.activeUserId });
     }
     this.activeUserId = null;
     this.activeToken = null;
+    this.identifiedUserId = null;
   }
 
   subscribe(handler: WsMessageHandler): () => void {
@@ -217,6 +240,7 @@ class RealtimeHubClient {
 
   disconnect() {
     this.destroyed = true;
+    this.identifiedUserId = null;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.ws?.close();
     this.ws = null;
@@ -230,13 +254,14 @@ async function jsonRequest<T>(url: string, options?: RequestInit): Promise<T> {
   const activePlayerTok = realtimeHub.getToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    'X-Requested-With': 'IOIS-Web',
     ...customHeaders,
   };
   if (!headers.Authorization && !headers.authorization && activePlayerTok) {
     headers.Authorization = `Bearer ${activePlayerTok}`;
   }
   const res = await fetch(resolveApiUrl(url), {
-    credentials: isCrossOriginApi() ? 'include' : 'same-origin',
+    credentials: 'include',
     ...options,
     headers,
   });
@@ -280,6 +305,7 @@ export const LiveApi = {
     user: ServerUserRecord;
     token: string;
     expiresAt: number;
+    adminToken?: string | null;
     clientPrefs?: ClientPreferencesState;
   }> {
     return jsonRequest('/api/auth/firebase-session', {
@@ -328,7 +354,6 @@ export const LiveApi = {
   async loginAccount(payload: {
     identifier: string;
     password: string;
-    claimInitialPassword?: boolean;
   }): Promise<
     | {
         ok: true;
@@ -353,8 +378,11 @@ export const LiveApi = {
   > {
     const res = await fetch(resolveApiUrl('/api/auth/login'), {
       method: 'POST',
-      credentials: isCrossOriginApi() ? 'include' : 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'IOIS-Web',
+      },
       body: JSON.stringify(payload),
     });
     const data = await res.json().catch(() => ({}));
@@ -385,6 +413,7 @@ export const LiveApi = {
   ): Promise<{
     ok: boolean;
     authenticated?: boolean;
+    invalidToken?: boolean;
     user?: ServerUserRecord;
     token?: string;
     expiresAt?: number;
@@ -666,6 +695,26 @@ export const LiveApi = {
     referrer?: SponsorResolvedCard;
   }> {
     return jsonRequest(`/api/referrals/resolve/${encodeURIComponent(code)}`);
+  },
+
+  getVoiceRooms(): Promise<{ rooms: VoiceRoomSummary[] }> {
+    return jsonRequest('/api/voice-rooms');
+  },
+
+  createVoiceRoom(payload: {
+    roomId?: string;
+    title: string;
+    category: VoiceRoomCategory;
+    announcement?: string;
+    theme?: VoiceRoomTheme;
+    userId?: string;
+    token?: string | null;
+  }): Promise<{ ok: boolean; room?: VoiceRoomSummary; rooms: VoiceRoomSummary[] }> {
+    return jsonRequest('/api/voice-rooms', {
+      method: 'POST',
+      headers: payload.token ? { Authorization: `Bearer ${payload.token}` } : undefined,
+      body: JSON.stringify(payload),
+    });
   },
 
   getGameRooms(): Promise<{ rooms: MultiplayerRoomSummary[] }> {
@@ -1175,12 +1224,32 @@ export const LiveApi = {
       charmPoints: number;
       role: 'user' | 'admin';
       newPassword: string;
+      canAccessControl: boolean;
+      controlPassword: string;
+      clearControlPassword: boolean;
     }>
   ): Promise<{ user: ServerUserRecord }> {
     return jsonRequest(`/api/admin/users/${encodeURIComponent(uid)}`, {
       method: 'PATCH',
       headers: { Authorization: `Bearer ${adminToken}` },
       body: JSON.stringify(patch),
+    });
+  },
+
+  verifyControlKey(
+    playerToken: string,
+    controlPassword: string
+  ): Promise<{
+    ok: boolean;
+    adminToken: string;
+    expiresAt: number;
+    isMasterOwner: boolean;
+    user: ServerUserRecord;
+  }> {
+    return jsonRequest('/api/control/verify-key', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${playerToken}` },
+      body: JSON.stringify({ controlPassword }),
     });
   },
 

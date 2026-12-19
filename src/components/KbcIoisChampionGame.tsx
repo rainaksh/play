@@ -54,7 +54,7 @@ const KBC_LADDER: LadderStep[] = [
   {
     level: 12,
     coins: 10000,
-    label: '10,000 Coins · IOIS CHAMPION',
+    label: '10,000 Coins · RGN CHAMPION',
     isGrand: true,
     timerSeconds: null,
   },
@@ -192,7 +192,7 @@ export const KbcIoisChampionGame: React.FC<KbcIoisChampionGameProps> = ({
   const [hostVoiceOn, setHostVoiceOn] = useState(true);
   const [hostSpeaking, setHostSpeaking] = useState(false);
   const [hostLine, setHostLine] = useState(
-    'Namaskar Deviyon aur Sajjano! Main aapka host swagat karta hoon — कौन बनेगा IOIS CHAMPION 🏆 ke is adbhut manch par!'
+    'Namaskar Deviyon aur Sajjano! Main aapka host swagat karta hoon — कौन बनेगा RGN CHAMPION 🏆 ke is adbhut manch par!'
   );
 
   const awardedThisRunRef = useRef(false);
@@ -277,7 +277,7 @@ export const KbcIoisChampionGame: React.FC<KbcIoisChampionGameProps> = ({
           charms: charmGain,
           won: reason === 'champion' || settledNet >= 500,
           matchPlayed: true,
-          gameMode: 'Kaun Banega IOIS Champion',
+          gameMode: 'Kaun Banega RGN Champion',
           silentSound: true,
         });
       }
@@ -330,7 +330,7 @@ export const KbcIoisChampionGame: React.FC<KbcIoisChampionGameProps> = ({
           ? 'Math Live Test'
           : selectedMode === 'gk_live'
           ? 'Live GK Championship'
-          : 'Kaun Banega IOIS Champion';
+          : 'Kaun Banega RGN Champion';
       speakHostLine(
         `Namaskar ${user.name}! ${modeLabel} ke Hotseat par aapka swagat hai. Aapke saamne pehla prashn ${KBC_LADDER[0].coins} Coins ke liye: ${firstQ.question}`
       );
@@ -439,7 +439,7 @@ export const KbcIoisChampionGame: React.FC<KbcIoisChampionGameProps> = ({
 
         if (qIdx + 1 >= questions.length || currentStep.isGrand) {
           speakHostLine(
-            `Adbhut! Avishvasniya! Bilkul sahi jawab! ${user.name}, aap ban chuke hain aaj ke IOIS CHAMPION — poore ${currentStep.coins.toLocaleString()} Coins ke vijeta!`
+            `Adbhut! Avishvasniya! Bilkul sahi jawab! ${user.name}, aap ban chuke hain aaj ke RGN CHAMPION — poore ${currentStep.coins.toLocaleString()} Coins ke vijeta!`
           );
           finishMatch('champion', currentStep.coins, updatedHistory);
         } else if (currentStep.isPadav) {
@@ -627,7 +627,7 @@ export const KbcIoisChampionGame: React.FC<KbcIoisChampionGameProps> = ({
         <div className="relative min-h-[260px] sm:min-h-[300px] flex flex-col justify-end p-5 sm:p-8 overflow-hidden">
           <img
             src={kbcStudioStageImg}
-            alt="Kaun Banega IOIS Champion Hotseat Broadcast Studio"
+            alt="Kaun Banega RGN Champion Hotseat Broadcast Studio"
             referrerPolicy="no-referrer"
             className="absolute inset-0 w-full h-full object-cover object-center opacity-55"
           />
@@ -644,7 +644,7 @@ export const KbcIoisChampionGame: React.FC<KbcIoisChampionGameProps> = ({
                 <span>Up to 10,000 Coins</span>
               </div>
               <h2 className="text-2xl sm:text-4xl font-black tracking-tight text-white [text-wrap:balance]">
-                कौन बनेगा IOIS CHAMPION 🏆
+                कौन बनेगा RGN CHAMPION 🏆
               </h2>
               <p className="text-xs sm:text-sm text-slate-200 leading-relaxed max-w-xl">
                 Asli KBC hotseat anubhav — dramatic studio clock, 4 classic lifelines, 2 guaranteed Padav, aur live Hindi/Hinglish host voice ke saath GK aur Math test khelkar real Coins jeetein.
@@ -827,7 +827,7 @@ export const KbcIoisChampionGame: React.FC<KbcIoisChampionGameProps> = ({
   if (gameState === 'ROUND_SUMMARY') {
     const isChampion = endReason === 'champion';
     const headline = isChampion
-      ? 'Mubarak Ho! Aap Ban Chuke Hain IOIS CHAMPION 🏆'
+      ? 'Mubarak Ho! Aap Ban Chuke Hain RGN CHAMPION 🏆'
       : endReason === 'quit'
       ? 'Samajhdari Bhara Faisla · Coins Surakshit!'
       : endReason === 'timeout'
@@ -853,7 +853,7 @@ export const KbcIoisChampionGame: React.FC<KbcIoisChampionGameProps> = ({
             </div>
             <div>
               <div className="text-xs font-semibold text-amber-400">
-                कौन बनेगा IOIS CHAMPION 🏆 · Official Result
+                कौन बनेगा RGN CHAMPION 🏆 · Official Result
               </div>
               <h3 className="text-xl sm:text-2xl font-black text-white mt-0.5">{headline}</h3>
             </div>
@@ -1015,7 +1015,7 @@ export const KbcIoisChampionGame: React.FC<KbcIoisChampionGameProps> = ({
           </div>
           <div className="min-w-0">
             <div className="text-sm sm:text-base font-black text-white truncate">
-              कौन बनेगा IOIS CHAMPION 🏆
+              कौन बनेगा RGN CHAMPION 🏆
             </div>
             <div className="text-[11px] text-amber-300/90 truncate">
               {sourceSummary} · Prashn {qIdx + 1} / {questions.length}

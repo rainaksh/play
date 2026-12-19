@@ -24,7 +24,7 @@ import { ServerUserRecord, UserProfile } from '../types';
 import { LiveApi } from '../lib/realtimeClient';
 import { auth } from '../lib/firebase';
 import { FirestoreService } from '../services/firestoreService';
-import { xpForNextLevel } from '../services/storage';
+import { RGN_LOGO_URL, resolvePlayerAvatar, xpForNextLevel } from '../services/storage';
 import { soundEngine } from '../utils/sound';
 import classicAvatarImg from '../assets/images/avatar_user_profile_1793639705543.webp';
 import type { ArenaGameTab } from './GamingArena';
@@ -634,7 +634,7 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
       {toastMsg && (
         <div
           role="status"
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-[60] px-4 py-1.5 rounded-full bg-slate-900/95 text-white text-xs font-bold shadow-lg border border-white/15 whitespace-nowrap"
+          className="fixed bottom-32 left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 z-[60] mx-auto w-fit max-w-[calc(100vw-1.5rem)] px-4 py-2 rounded-2xl bg-slate-900/95 text-white text-xs font-bold shadow-lg border border-white/15 text-center"
         >
           {toastMsg}
         </div>
@@ -711,20 +711,14 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
           >
             <span className="text-sm font-medium text-slate-900 dark:text-white">Avatar</span>
             <div className="flex items-center gap-2 shrink-0">
-              <div className="w-9 h-9 rounded-full overflow-hidden bg-[#73D5FB] border border-sky-200 dark:border-slate-700 flex items-center justify-center">
-                {!avatarError && user.avatarUrl ? (
-                  <img
-                    src={user.avatarUrl}
-                    alt={user.name}
-                    referrerPolicy="no-referrer"
-                    onError={() => setAvatarError(true)}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <span className="text-xs font-black text-white">
-                    {user.name.charAt(0).toUpperCase()}
-                  </span>
-                )}
+              <div className="w-9 h-9 rounded-full overflow-hidden bg-slate-950 border border-amber-400/80 flex items-center justify-center">
+                <img
+                  src={!avatarError ? resolvePlayerAvatar(user.avatarUrl) : RGN_LOGO_URL}
+                  alt={user.name}
+                  referrerPolicy="no-referrer"
+                  onError={() => setAvatarError(true)}
+                  className="w-full h-full object-cover scale-[1.06]"
+                />
               </div>
               <ChevronRight className="w-4 h-4 text-slate-400" />
             </div>
@@ -984,10 +978,10 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
                 <div className="space-y-4">
                   <div className="flex items-center gap-4">
                     <img
-                      src={user.avatarUrl}
+                      src={resolvePlayerAvatar(user.avatarUrl)}
                       alt={user.name}
                       referrerPolicy="no-referrer"
-                      className="w-16 h-16 rounded-full object-cover border-2 border-sky-400 bg-sky-100 shrink-0"
+                      className="w-16 h-16 rounded-full object-cover border-2 border-amber-400 bg-slate-950 shrink-0"
                     />
                     <div className="space-y-2 flex-1 min-w-0">
                       <input
@@ -1004,6 +998,22 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
                       >
                         <Upload className="w-4 h-4" />
                         <span>Upload Photo from Device</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => {
+                          setAvatarError(false);
+                          void persistPatch({ avatarUrl: '/assets/rgn-logo.jpg' });
+                        }}
+                        className="w-full min-h-[40px] px-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs font-bold flex items-center justify-center gap-2"
+                      >
+                        <img
+                          src={RGN_LOGO_URL}
+                          alt="RGN Logo"
+                          className="w-4 h-4 rounded-full object-cover"
+                        />
+                        <span>Use Default RGN Logo</span>
                       </button>
                       <button
                         type="button"
@@ -1197,7 +1207,7 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
                   <div className="w-full p-5 rounded-2xl bg-gradient-to-b from-sky-50 to-white dark:from-slate-800 dark:to-slate-900 border border-sky-100 dark:border-slate-700 flex flex-col items-center gap-3">
                     <div className="flex items-center gap-2.5">
                       <img
-                        src={user.avatarUrl}
+                        src={resolvePlayerAvatar(user.avatarUrl)}
                         alt={user.name}
                         referrerPolicy="no-referrer"
                         className="w-10 h-10 rounded-full object-cover border-2 border-sky-400"
@@ -1595,7 +1605,7 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
                     className="w-full min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2"
                   >
                     <Sparkles className="w-4 h-4" />
-                    <span>Earn XP in कौन बनेगा IOIS CHAMPION 🏆</span>
+                    <span>Earn XP in कौन बनेगा RGN CHAMPION 🏆</span>
                   </button>
                 </div>
               )}
@@ -1646,7 +1656,7 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
               <div className="flex-1 flex flex-col items-center justify-between py-3">
                 <div className="text-center space-y-2">
                   <h2 className="text-[22px] font-extrabold text-slate-900 dark:text-white tracking-tight">
-                    Welcome to IOIS Play
+                    Welcome to RGN
                   </h2>
                   <p className="text-sm text-slate-400 dark:text-slate-400">
                     Enter your birthday
@@ -1681,7 +1691,7 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
               <div className="flex-1 flex flex-col items-center justify-between py-1 space-y-5">
                 <div className="text-center space-y-1.5">
                   <h2 className="text-[22px] font-extrabold text-slate-900 dark:text-white tracking-tight">
-                    Welcome to IOIS Play
+                    Welcome to RGN
                   </h2>
                   <p className="text-xs text-slate-400 dark:text-slate-400">
                     Complete Personal Profile and Get to Know More Friends

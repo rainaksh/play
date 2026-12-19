@@ -1,4 +1,4 @@
-import defaultAvatarImg from '../assets/images/avatar_user_profile_1793639705543.webp';
+import rgnLogoImg from '../assets/images/rgn_emblem_badge_1797654196273.jpg';
 import {
   PushNotification,
   SquadMember,
@@ -30,7 +30,22 @@ function randomSessionId(): string {
   return `usr_${Date.now().toString(36)}_${randomFourDigits()}`;
 }
 
-export const DEFAULT_AVATAR_URL = defaultAvatarImg;
+export const RGN_LOGO_URL = rgnLogoImg;
+export const DEFAULT_AVATAR_URL = rgnLogoImg;
+
+export function isLegacyAutoAvatar(url?: string | null): boolean {
+  if (!url || !url.trim()) return true;
+  const trimmed = url.trim();
+  // Legacy server-generated SVG initials avatar (e.g. "AR", "IP") should show the RGN platform logo instead
+  if (trimmed.startsWith('data:image/svg+xml')) return true;
+  if (trimmed.includes('avatar_user_profile_1793639705543')) return true;
+  return false;
+}
+
+export function resolvePlayerAvatar(url?: string | null): string {
+  if (isLegacyAutoAvatar(url)) return DEFAULT_AVATAR_URL;
+  return url!.trim();
+}
 
 export function createFreshPlayerProfile(): UserProfile {
   const shortNum = randomFourDigits(15, 999);
@@ -45,7 +60,7 @@ export function createFreshPlayerProfile(): UserProfile {
     fixedRoomId,
     fixedGamingId,
     name: `Player ${roomDigits.slice(-3)}`,
-    email: `player${roomDigits.slice(-3)}@ioisplay.gg`,
+    email: `player${roomDigits.slice(-3)}@rainakshgaming.gg`,
     isEmailVerified: false,
     phone: 'Not linked',
     avatarUrl: DEFAULT_AVATAR_URL,
@@ -69,7 +84,7 @@ export function createFreshPlayerProfile(): UserProfile {
     bestWinStreak: 0,
     voiceRoomSeconds: 0,
     claimedMissionIds: [],
-    equippedTitle: 'ioisplay Challenger',
+    equippedTitle: 'RGN Challenger',
   };
 }
 

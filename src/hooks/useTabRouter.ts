@@ -3,7 +3,9 @@ import type { ArenaGameTab } from '../components/GamingArena';
 
 export const APP_ROUTE_TABS = new Set([
   'home',
+  'voice3d',
   'arena',
+  'remotedesk',
   'admin',
 ]);
 

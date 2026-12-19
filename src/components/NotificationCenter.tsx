@@ -78,9 +78,9 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
         setBrowserPushPermission(result);
         if (result === 'granted') {
           soundEngine.playChime();
-          new Notification('ioisplay Live Alerts Enabled', {
-            body: 'You will now receive instant alerts for tournaments, guild chat, match wins, gift combos, and level-up milestones.',
-            icon: '/favicon.ico',
+          new Notification('RAINAKSH GAMING NETWORK Alerts Enabled', {
+            body: 'You will now receive instant alerts for tournaments, voice rooms, match wins, gift combos, and level-up milestones.',
+            icon: '/assets/rgn-logo.jpg',
           });
         }
       } catch {
@@ -100,7 +100,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold text-slate-900 dark:text-white">{t.pushNotificationTitle}</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Live ioisplay WebSocket & Tournament Alerts</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Live RGN WebSocket &amp; Tournament Alerts</p>
             </div>
           </div>
           <button

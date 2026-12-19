@@ -1,47 +1,39 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
-  BookOpen,
   Coins,
   Crown,
-  Flame,
   Gamepad2,
-  Globe,
-  History,
   Home,
   Image as ImageIcon,
   KeyRound,
+  Lock,
   LogIn,
   LogOut,
-  MapPin,
   Menu,
   Mic,
+  Monitor,
   Moon,
   Play,
-  QrCode,
   ShieldCheck,
-  ShoppingBag,
   Sparkles,
   Sun,
   Swords,
+  User,
   UserCheck,
-  UserPlus,
-  Users,
   Volume2,
   VolumeX,
   X,
+  Zap,
 } from 'lucide-react';
-import {
-  SiteConfig,
-  SupportedLanguage,
-  UserProfile,
-} from '../types';
+import { SiteConfig, SupportedLanguage, UserProfile } from '../types';
 import { translations } from '../utils/i18n';
 import { soundEngine } from '../utils/sound';
 import { getAvatarFrameClass } from '../utils/avatarStudio';
 import type { ArenaGameTab } from './GamingArena';
 import type { AuthModalTab } from './AuthModal';
 import { BrandLogo } from './BrandLogo';
+import { resolvePlayerAvatar } from '../services/storage';
 
 interface NavbarProps {
   activeTab: string;
@@ -62,7 +54,8 @@ interface NavbarProps {
   onToggleDarkMode: () => void;
   onOpenWallpaperStudio?: () => void;
   hasLiveWallpaper?: boolean;
-  onOpenSliderPopup?: () => void;
+  canShowControlButton?: boolean;
+  onOpenControlGate?: () => void;
   onOpenGoldShop?: () => void;
   onNavigateArenaSubTab?: (subTab: ArenaGameTab) => void;
   menuOpen?: boolean;
@@ -98,7 +91,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onToggleDarkMode,
   onOpenWallpaperStudio,
   hasLiveWallpaper = false,
-  onOpenSliderPopup,
+  canShowControlButton = false,
+  onOpenControlGate,
   onOpenGoldShop,
   onNavigateArenaSubTab,
   menuOpen: controlledMenuOpen,
@@ -160,76 +154,12 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const handleTestSound = () => {
     soundEngine.playTestChime({ forcePreview: true });
-    setTestSoundHint(
-      soundEnabled ? 'Chime played' : 'Preview played (SFX muted)'
-    );
+    setTestSoundHint(soundEnabled ? 'Chime played' : 'Preview (SFX muted)');
     if (testHintTimerRef.current) clearTimeout(testHintTimerRef.current);
     testHintTimerRef.current = setTimeout(() => {
       setTestSoundHint(null);
     }, 2200);
   };
-
-  // Show all enabled platform screens in one crisp, concise line (no multi-word header bloat)
-  const shortNav =
-    language === 'hi'
-      ? {
-          home: 'होम',
-          arena: 'अरीना',
-          voice3d: 'स्टेज',
-          social: 'सोशल',
-          shop: 'शॉप',
-          daily: 'डेली',
-          squad: 'स्क्वाड',
-          maps: 'मैप्स',
-          workspace: 'वर्क',
-          admin: 'एडमिन',
-        }
-      : language === 'es'
-      ? {
-          home: 'Inicio',
-          arena: 'Arena',
-          voice3d: 'Sala 3D',
-          social: 'Social',
-          shop: 'Tienda',
-          daily: 'Diario',
-          squad: 'Equipo',
-          maps: 'Mapas',
-          workspace: 'Docs',
-          admin: 'Admin',
-        }
-      : language === 'ar'
-      ? {
-          home: 'الرئيسية',
-          arena: 'الساحة',
-          voice3d: '3D',
-          social: 'التواصل',
-          shop: 'المتجر',
-          daily: 'يومي',
-          squad: 'الفريق',
-          maps: 'خرائط',
-          workspace: 'عمل',
-          admin: 'إدارة',
-        }
-      : {
-          home: 'Home',
-          arena: 'Arena',
-          voice3d: '3D Stage',
-          social: 'Social',
-          shop: 'Shop',
-          daily: 'Daily',
-          squad: 'Squad',
-          maps: 'Maps',
-          workspace: 'Docs',
-          admin: 'Admin',
-        };
-
-  const primaryHeaderLinks = [
-    { id: 'home', label: shortNav.home, icon: Home },
-    ...(siteConfig.arenaGamingEnabled ? [{ id: 'arena', label: shortNav.arena, icon: Gamepad2 }] : []),
-    ...(isPlayerLoggedIn && isAdminAuthorized
-      ? [{ id: 'admin', label: shortNav.admin, icon: ShieldCheck }]
-      : []),
-  ];
 
   const closeAndRun = (fn: () => void) => {
     soundEngine.playClick();
@@ -237,24 +167,37 @@ export const Navbar: React.FC<NavbarProps> = ({
     fn();
   };
 
-  const gamingMenuTiles: MenuTileItem[] = [
+  const menuTiles: MenuTileItem[] = [
     {
       id: 'home',
       label: t.navHome,
-      subtitle: 'ID Card & 7-Photo Slider',
+      subtitle: 'Welcome & Games Lobby',
       icon: Home,
-      btnClass: 'btn-3d btn-3d-slate bg-slate-900 hover:bg-slate-800 text-white',
+      btnClass: 'rgn-sub-card text-slate-900 dark:text-white hover:border-amber-400',
       active: activeTab === 'home',
       onClick: () => closeAndRun(() => setActiveTab('home')),
     },
+    ...(siteConfig.voice3dEnabled
+      ? [
+          {
+            id: 'voice3d',
+            label: 'Voice Room',
+            subtitle: '9-Mic Party Stage',
+            icon: Mic,
+            btnClass: 'rgn-sub-card text-slate-900 dark:text-white hover:border-cyan-400',
+            active: activeTab === 'voice3d',
+            onClick: () => closeAndRun(() => setActiveTab('voice3d')),
+          },
+        ]
+      : []),
     ...(siteConfig.arenaGamingEnabled
       ? [
           {
             id: 'arena',
-            label: t.navArena,
+            label: 'Arena',
             subtitle: 'Connect-4 · Ludo · Quiz',
             icon: Gamepad2,
-            btnClass: 'btn-3d btn-3d-emerald bg-emerald-600 hover:bg-emerald-500 text-white',
+            btnClass: 'rgn-sub-card text-slate-900 dark:text-white hover:border-emerald-400',
             active: activeTab === 'arena',
             onClick: () => closeAndRun(() => setActiveTab('arena')),
           },
@@ -263,7 +206,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             label: 'Custom Rooms',
             subtitle: 'FF · BGMI · Scrims',
             icon: Swords,
-            btnClass: 'btn-3d btn-3d-amber bg-amber-500 hover:bg-amber-400 text-slate-950',
+            btnClass: 'rgn-sub-card text-slate-900 dark:text-white hover:border-amber-400',
             onClick: () =>
               closeAndRun(() => {
                 if (onNavigateArenaSubTab) {
@@ -275,495 +218,411 @@ export const Navbar: React.FC<NavbarProps> = ({
           },
         ]
       : []),
-    ...(onOpenSliderPopup
-      ? [
-          {
-            id: 'home_slider',
-            label: '7-Photo Slider',
-            subtitle: 'Featured Highlights',
-            icon: ImageIcon,
-            btnClass: 'btn-3d btn-3d-sky bg-sky-600 hover:bg-sky-500 text-white',
-            onClick: () => closeAndRun(onOpenSliderPopup),
-          },
-        ]
-      : []),
-  ];
-
-  const socialAndToolsTiles: MenuTileItem[] = [];
-
-  const accountAndStudioTiles: MenuTileItem[] = [
+    {
+      id: 'remotedesk',
+      label: 'Rainaksh Desk',
+      subtitle: 'Screen Share & Control',
+      icon: Monitor,
+      btnClass: 'rgn-sub-card text-slate-900 dark:text-white hover:border-rose-400',
+      active: activeTab === 'remotedesk',
+      onClick: () => closeAndRun(() => setActiveTab('remotedesk')),
+    },
     ...(onOpenWallpaperStudio
       ? [
           {
             id: 'live_wallpaper',
-            label: 'Live Wallpaper',
-            subtitle: hasLiveWallpaper ? 'Active · Edit Sky' : 'Off · Customize',
-            icon: ImageIcon,
-            btnClass: 'btn-3d btn-3d-sky bg-sky-600 hover:bg-sky-500 text-white',
+            label: 'Live Theme',
+            subtitle: hasLiveWallpaper ? 'Active · Customize' : 'Set Wallpaper',
+            icon: Sparkles,
+            btnClass: 'rgn-sub-card text-slate-900 dark:text-white hover:border-cyan-400',
             onClick: () => closeAndRun(onOpenWallpaperStudio),
           },
         ]
       : []),
     {
-      id: 'avatar_frames',
-      label: 'Avatar & Frames',
-      subtitle: 'Virtual Studio & Upload',
-      icon: Sparkles,
-      btnClass: 'btn-3d btn-3d-rose bg-rose-600 hover:bg-rose-500 text-white',
-      onClick: () => closeAndRun(onOpenProfileEditor),
-    },
-    {
       id: 'security_vault',
       label: 'Profile & IDs',
-      subtitle: 'Edit Profile, Verify ID & Password',
+      subtitle: 'User ID & Password',
       icon: KeyRound,
-      btnClass: 'btn-3d btn-3d-slate bg-slate-900 hover:bg-slate-800 text-white',
+      btnClass: 'rgn-sub-card text-slate-900 dark:text-white hover:border-amber-400',
       onClick: () =>
         closeAndRun(() =>
           onOpenAuth(isPlayerLoggedIn ? 'credentials' : 'login')
         ),
     },
-    ...(isPlayerLoggedIn && isAdminAuthorized
+    ...(isPlayerLoggedIn && (isAdminAuthorized || canShowControlButton)
       ? [
           {
             id: 'admin_console',
-            label: t.navAdmin,
-            subtitle: 'Slider, Gaming & Players',
+            label: 'Control Panel',
+            subtitle: isAdminAuthorized ? 'Unlocked · Open' : 'Key Required',
             icon: ShieldCheck,
-            btnClass: 'btn-3d btn-3d-amber bg-amber-500 hover:bg-amber-400 text-slate-950',
+            btnClass:
+              'bg-gradient-to-br from-amber-300 via-amber-400 to-amber-500 text-slate-950 border border-amber-200 shadow-[0_6px_18px_-4px_rgba(250,204,21,0.45)]',
             active: activeTab === 'admin',
-            onClick: () => closeAndRun(() => setActiveTab('admin')),
+            onClick: () =>
+              closeAndRun(() => {
+                if (onOpenControlGate) onOpenControlGate();
+                else if (isAdminAuthorized) setActiveTab('admin');
+              }),
           },
         ]
       : []),
   ];
 
-  const isSkyHeader = hasLiveWallpaper;
+  const menuLabel = language === 'hi' || language === 'hinglish' ? 'मेनू' : 'Menu';
+  const isDarkChrome = darkMode || hasLiveWallpaper;
 
   return (
     <header
       ref={headerRef}
-      className={`sticky top-0 z-40 shrink-0 w-full transition-colors ${
-        isSkyHeader
-          ? 'bg-slate-950/75 backdrop-blur-md border-b border-white/15 text-white'
-          : 'bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800'
+      className={`sticky top-0 isolate z-40 shrink-0 w-full transition-colors overflow-x-clip backdrop-blur-xl ${
+        isDarkChrome ? 'rgn-hdr-bar text-white' : 'rgn-hdr-bar text-slate-900'
       }`}
     >
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between gap-2 sm:gap-4 min-h-[52px] sm:min-h-[56px] py-1">
-          {/* Zone 1: Clean Brand Crest Only (No Crowded Inline Text) */}
-          <div className="flex items-center min-w-0 overflow-hidden">
+      {/* ROW 1: Premium Brand Header Bar (RainAksh [GAMING NETWORK] + Utility Buttons + Gold Menu) */}
+      <div className="max-w-7xl mx-auto px-2 min-[380px]:px-2.5 sm:px-5 lg:px-8">
+        <div className="flex items-center justify-between gap-1.5 sm:gap-2 min-h-[58px] py-2">
+          {/* Left: RGN Logo + RainAksh [GAMING NETWORK] */}
+          <button
+            type="button"
+            onClick={() => {
+              setMenuOpen(false);
+              setActiveTab('home');
+            }}
+            className="flex-1 min-w-0 overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-xl px-0.5 py-0.5 transition-opacity hover:opacity-95"
+            aria-label="RAINAKSH GAMING NETWORK Home"
+          >
+            <BrandLogo
+              brandName={t.brandName}
+              size="sm"
+              variant={isDarkChrome ? 'dark' : 'light'}
+              spinMode="subtle"
+            />
+          </button>
+
+          {/* Right: Premium Circular Theme Toggle · Coins Pill · Bell · Avatar · Luxury Gold Menu */}
+          <div className="flex items-center gap-1 min-[380px]:gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => {
-                setMenuOpen(false);
-                setActiveTab('home');
-              }}
-              className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded-xl px-1 py-0.5 transition-opacity hover:opacity-95 max-w-full"
-              aria-label="ioisplay Home"
+              onClick={onToggleDarkMode}
+              title={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              aria-label="Toggle Theme"
+              className={`w-8 h-8 min-[380px]:w-9 min-[380px]:h-9 rounded-full flex items-center justify-center shrink-0 transition-all ${
+                isDarkChrome
+                  ? 'rgn-hdr-icon text-amber-300'
+                  : 'bg-slate-100 hover:bg-slate-200 border border-amber-500/40 text-amber-600 shadow-xs'
+              }`}
             >
-              <BrandLogo
-                brandName={t.brandName}
-                size="sm"
-                variant={darkMode || isSkyHeader ? 'dark' : 'light'}
-                spinMode="3d"
-              />
+              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
-          </div>
 
-          {/* Zone 2: Logged-Out Visitor Controls vs. Logged-In Member Utilities */}
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            {/* Coins Shortcut (Logged-in members only) */}
             {isPlayerLoggedIn && (
               <button
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
-                  if (onOpenGoldShop) {
-                    onOpenGoldShop();
-                  } else {
-                    setActiveTab('arena');
-                  }
+                  if (onOpenGoldShop) onOpenGoldShop();
+                  else setActiveTab('arena');
                 }}
                 title="Open Gold Shop & Balance"
-                className={`iois-btn !min-h-[34px] !px-2 sm:!px-2.5 !text-[11px] sm:!text-xs font-mono tabular-nums border ${
-                  isSkyHeader
-                    ? 'text-amber-200 bg-white/10 hover:bg-white/20 border-white/15'
-                    : 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 border-amber-200 dark:border-amber-800'
+                className={`hidden md:inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-full text-xs font-mono font-extrabold tabular-nums whitespace-nowrap shrink-0 transition-all ${
+                  isDarkChrome
+                    ? 'rgn-hdr-coins text-amber-200 hover:brightness-110'
+                    : 'bg-amber-50 hover:bg-amber-100 border border-amber-400 text-amber-900 shadow-xs'
                 }`}
               >
-                <Coins
-                  className={`w-3.5 h-3.5 ${
-                    isSkyHeader ? 'text-amber-300' : 'text-amber-600 dark:text-amber-400'
-                  }`}
-                />
+                <span className="w-4 h-4 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center shrink-0">
+                  <Coins className="w-2.5 h-2.5" />
+                </span>
                 <span>{coinsBalance.toLocaleString()}</span>
               </button>
             )}
 
-            {/* Quick Theme Studio */}
-            {onOpenWallpaperStudio && (
-              <button
-                type="button"
-                onClick={onOpenWallpaperStudio}
-                title="Per-Screen Live Background & Themes"
-                aria-label="Themes"
-                className="iois-btn !min-h-[34px] !w-[34px] md:!w-auto !px-0 md:!px-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950"
-              >
-                <ImageIcon className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden md:inline">Themes</span>
-              </button>
-            )}
-
-            {/* Quick Night / Light Toggle */}
-            <button
-              type="button"
-              onClick={onToggleDarkMode}
-              title={darkMode ? 'Switch to Light Mode' : 'Switch to Night Mode'}
-              className={`rounded-xl transition-colors h-[34px] w-[34px] flex items-center justify-center border shrink-0 ${
-                isSkyHeader
-                  ? 'text-amber-200 bg-white/10 hover:bg-white/20 border-white/15'
-                  : 'text-slate-600 dark:text-amber-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border-slate-200 dark:border-slate-700'
-              }`}
-              aria-label="Toggle Light/Dark Mode"
-            >
-              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
-
-            {/* Notifications (Logged-in members only) */}
             {isPlayerLoggedIn && (
               <button
                 type="button"
                 onClick={onOpenNotifications}
-                className={`relative rounded-xl transition-colors h-[34px] w-[34px] flex items-center justify-center shrink-0 ${
-                  isSkyHeader
-                    ? 'text-sky-100 hover:text-white hover:bg-white/15'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
-                }`}
                 aria-label="Notifications"
+                className={`hidden sm:flex relative w-9 h-9 rounded-full items-center justify-center shrink-0 transition-all ${
+                  isDarkChrome
+                    ? 'rgn-hdr-icon text-cyan-200'
+                    : 'bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 shadow-xs'
+                }`}
               >
                 <Bell className="w-4 h-4" />
                 {unreadNotifsCount > 0 && (
-                  <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-rose-500 rounded-full" />
+                  <span className="pointer-events-none absolute top-1.5 right-1.5 w-2 h-2 bg-rose-500 rounded-full ring-2 ring-[#0e1628]" />
                 )}
               </button>
             )}
 
-            {/* Profile Avatar (Logged-in members only) */}
             {isPlayerLoggedIn && (
               <button
                 type="button"
                 onClick={onOpenProfileEditor}
-                className={`relative flex items-center justify-center w-8 h-8 rounded-xl overflow-hidden transition-all shrink-0 bg-slate-100 dark:bg-slate-800 ${getAvatarFrameClass(
+                title={`${user.name} (${user.shortUserId})`}
+                className={`hidden sm:flex w-9 h-9 rounded-full overflow-hidden shrink-0 border-2 border-amber-400 bg-slate-950 shadow-[0_0_12px_rgba(250,204,21,0.3)] ${getAvatarFrameClass(
                   user.avatarFrame
                 )}`}
-                title={`${user.name} (${user.shortUserId}) · Avatar & Frames`}
               >
-                {!avatarFailed && user.avatarUrl ? (
-                  <img
-                    src={user.avatarUrl}
-                    alt={user.name}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                    onError={() => setAvatarFailed(true)}
-                  />
-                ) : (
-                  <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                    {user.name.charAt(0)}
-                  </span>
-                )}
+                <img
+                  src={!avatarFailed ? resolvePlayerAvatar(user.avatarUrl) : resolvePlayerAvatar(null)}
+                  alt={user.name}
+                  referrerPolicy="no-referrer"
+                  onError={() => setAvatarFailed(true)}
+                  className="w-full h-full object-cover scale-[1.06]"
+                />
               </button>
             )}
 
-            {/* Primary Sign In (Logged-out) / Account (Logged-in Desktop) */}
             <button
               type="button"
-              onClick={() => onOpenAuth(isPlayerLoggedIn ? 'profile' : 'login')}
-              className={`${isPlayerLoggedIn ? 'hidden md:inline-flex' : 'inline-flex'} iois-btn !min-h-[34px] !px-3 ${
-                isPlayerLoggedIn
-                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                  : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+              onClick={() => {
+                soundEngine.playClick();
+                setMenuOpen(!isMenuOpen);
+              }}
+              aria-expanded={isMenuOpen}
+              aria-label="Open Menu"
+              className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 sm:px-3.5 rounded-xl text-[11px] sm:text-xs font-black whitespace-nowrap shrink-0 transition-all ${
+                isMenuOpen
+                  ? 'bg-gradient-to-b from-rose-500 to-rose-600 border border-rose-300 text-white shadow-[0_4px_14px_-3px_rgba(244,63,94,0.5)]'
+                  : 'rgn-hdr-menu'
               }`}
             >
-              {isPlayerLoggedIn ? (
-                <>
-                  <UserCheck className="w-3.5 h-3.5" />
-                  <span>Account</span>
-                </>
+              {isMenuOpen ? (
+                <X className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               ) : (
-                <>
-                  <LogIn className="w-3.5 h-3.5" />
-                  <span>Sign In</span>
-                </>
+                <Menu className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               )}
+              <span>{isMenuOpen ? 'Close' : menuLabel}</span>
             </button>
-
-            {/* Universal Menu Trigger (Logged-in members only) */}
-            {isPlayerLoggedIn && (
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  setMenuOpen(!isMenuOpen);
-                }}
-                aria-expanded={isMenuOpen}
-                aria-label="Open Platform Menu"
-                className={`iois-btn !min-h-[34px] !px-2.5 sm:!px-3 ${
-                  isMenuOpen
-                    ? 'bg-rose-600 hover:bg-rose-500 text-white'
-                    : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
-                }`}
-              >
-                {isMenuOpen ? <X className="w-4 h-4 shrink-0" /> : <Menu className="w-4 h-4 shrink-0" />}
-                <span className="hidden sm:inline">{isMenuOpen ? 'Close' : 'Menu'}</span>
-              </button>
-            )}
           </div>
         </div>
 
-        {/* Crisp Single-Line Module Tabs (Logged-in Desktop lg+ ONLY; Hidden before login) */}
-        {isPlayerLoggedIn && (
-          <nav
-            aria-label="Primary Navigation"
-            className={`hidden lg:flex items-center justify-center gap-1 overflow-x-auto scrollbar-none py-1.5 border-t ${
-              isSkyHeader ? 'border-white/10' : 'border-slate-200/70 dark:border-slate-800'
-            }`}
+        {/* ROW 2: Premium Action Strip — ZERO Control Button on Public Page or for Unauthorized Users */}
+        <div
+          className={`grid ${
+            isPlayerLoggedIn ? 'grid-cols-3' : 'grid-cols-2'
+          } gap-1.5 min-[380px]:gap-2 pb-2.5 pt-0.5`}
+        >
+          {/* Left Button: ONLY shown when logged in (Control for RAINAKSH/authorized users, RGN Desk for normal players) */}
+          {isPlayerLoggedIn && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setMenuOpen(false);
+                if (canShowControlButton || isAdminAuthorized) {
+                  if (onOpenControlGate) onOpenControlGate();
+                  else if (isAdminAuthorized) setActiveTab('admin');
+                } else {
+                  setActiveTab('remotedesk');
+                }
+              }}
+              className="rgn-action-dark min-w-0 overflow-hidden min-h-[42px] px-1.5 min-[390px]:px-2.5 sm:px-4 rounded-xl text-[10px] min-[390px]:text-[11px] sm:text-xs font-black tracking-wide inline-flex items-center justify-center gap-1 min-[390px]:gap-1.5 sm:gap-2 whitespace-nowrap transition-all"
+            >
+              {canShowControlButton || isAdminAuthorized ? (
+                <span className="relative z-10 w-[18px] h-[18px] min-[390px]:w-5 min-[390px]:h-5 sm:w-[22px] sm:h-[22px] rounded-full bg-gradient-to-b from-amber-200 via-amber-400 to-orange-500 text-slate-950 border border-white/70 shadow-[0_1px_4px_rgba(0,0,0,0.45)] flex items-center justify-center shrink-0">
+                  {isAdminAuthorized ? (
+                    <ShieldCheck className="w-2.5 h-2.5 min-[390px]:w-3 min-[390px]:h-3 sm:w-3.5 sm:h-3.5" />
+                  ) : (
+                    <Lock className="w-2.5 h-2.5 min-[390px]:w-3 min-[390px]:h-3 sm:w-3.5 sm:h-3.5" />
+                  )}
+                </span>
+              ) : (
+                <span className="relative z-10 w-[18px] h-[18px] min-[390px]:w-5 min-[390px]:h-5 sm:w-[22px] sm:h-[22px] rounded-full bg-gradient-to-b from-cyan-200 via-sky-400 to-blue-600 text-slate-950 border border-white/70 shadow-[0_1px_4px_rgba(0,0,0,0.45)] flex items-center justify-center shrink-0">
+                  <Monitor className="w-2.5 h-2.5 min-[390px]:w-3 min-[390px]:h-3 sm:w-3.5 sm:h-3.5" />
+                </span>
+              )}
+              <span className="relative z-10 uppercase leading-none">
+                {canShowControlButton || isAdminAuthorized ? 'Control' : 'RGN Desk'}
+              </span>
+            </button>
+          )}
+
+          {/* Primary Premium Button: Join Now (public) / Voice Room (logged in) */}
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setMenuOpen(false);
+              if (isPlayerLoggedIn) {
+                setActiveTab(siteConfig.voice3dEnabled ? 'voice3d' : 'arena');
+              } else {
+                onOpenAuth('register');
+              }
+            }}
+            className={`${
+              isPlayerLoggedIn ? 'rgn-action-gradient' : 'rgn-join-premium'
+            } min-w-0 overflow-hidden min-h-[42px] px-1.5 min-[390px]:px-2.5 sm:px-4 rounded-xl text-[10px] min-[390px]:text-[11px] sm:text-xs font-black tracking-wide inline-flex items-center justify-center gap-1 min-[390px]:gap-1.5 sm:gap-2 whitespace-nowrap transition-all`}
           >
-            {primaryHeaderLinks.map((link) => {
-              const Icon = link.icon;
-              const isActive = activeTab === link.id;
-              return (
-                <button
-                  key={link.id}
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    setMenuOpen(false);
-                    setActiveTab(link.id);
-                  }}
-                  className={`iois-tab-btn !min-h-[30px] !px-2.5 !py-1 !text-[11px] sm:!text-xs ${
-                    isActive
-                      ? 'bg-emerald-600 text-white shadow-sm'
-                      : isSkyHeader
-                      ? 'text-slate-200 hover:text-white hover:bg-white/10'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{link.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        )}
+            {isPlayerLoggedIn ? (
+              <span className="relative z-10 w-[18px] h-[18px] min-[390px]:w-5 min-[390px]:h-5 sm:w-[22px] sm:h-[22px] rounded-full bg-gradient-to-b from-fuchsia-200 via-pink-400 to-rose-500 text-slate-950 border border-white/75 shadow-[0_1px_4px_rgba(0,0,0,0.4)] flex items-center justify-center shrink-0">
+                <Mic className="w-2.5 h-2.5 min-[390px]:w-3 min-[390px]:h-3 sm:w-3.5 sm:h-3.5" />
+              </span>
+            ) : (
+              <span className="relative z-10 w-5 h-5 sm:w-[22px] sm:h-[22px] rounded-full bg-gradient-to-b from-amber-200 via-amber-400 to-orange-500 text-slate-950 border border-white/75 shadow-[0_1px_4px_rgba(0,0,0,0.4)] flex items-center justify-center shrink-0">
+                <Zap className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-slate-950" />
+              </span>
+            )}
+            <span className="relative z-10 uppercase leading-none">
+              {isPlayerLoggedIn ? 'Voice Room' : 'Join Now'}
+            </span>
+          </button>
+
+          {/* Sapphire-Cyan Luxury Button: Log In (public) / Account (logged in) */}
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setMenuOpen(false);
+              onOpenAuth(isPlayerLoggedIn ? 'profile' : 'login');
+            }}
+            className="rgn-action-blue min-w-0 overflow-hidden min-h-[42px] px-1.5 min-[390px]:px-2.5 sm:px-4 rounded-xl text-[10px] min-[390px]:text-[11px] sm:text-xs font-black tracking-wide inline-flex items-center justify-center gap-1 min-[390px]:gap-1.5 sm:gap-2 whitespace-nowrap transition-all"
+          >
+            <span className="relative z-10 w-[18px] h-[18px] min-[390px]:w-5 min-[390px]:h-5 sm:w-[22px] sm:h-[22px] rounded-full bg-gradient-to-b from-white via-cyan-100 to-sky-300 text-[#042347] border border-white/85 shadow-[0_1px_4px_rgba(2,16,40,0.42)] flex items-center justify-center shrink-0">
+              {isPlayerLoggedIn ? (
+                <UserCheck className="w-2.5 h-2.5 min-[390px]:w-3 min-[390px]:h-3 sm:w-3.5 sm:h-3.5" />
+              ) : (
+                <User className="w-2.5 h-2.5 min-[390px]:w-3 min-[390px]:h-3 sm:w-3.5 sm:h-3.5" />
+              )}
+            </span>
+            <span className="relative z-10 uppercase leading-none">
+              {isPlayerLoggedIn ? 'Account' : 'Log In'}
+            </span>
+          </button>
+        </div>
       </div>
 
-      {/* Universal Tactile 3D Menu Drawer (Logged-in members only) */}
-      {isPlayerLoggedIn && isMenuOpen && (
-        <div className="coin-flip-popup-card border-t border-slate-200 dark:border-slate-800 bg-white/98 dark:bg-slate-900/98 backdrop-blur-xl shadow-2xl max-h-[82vh] overflow-y-auto">
-          <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 space-y-5">
-            {/* Player Identity & Quick 3D System Strip */}
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+      {/* Unified Signature Menu Drawer (works consistently on every screen for both guests & members) */}
+      {isMenuOpen && (
+        <div className="coin-flip-popup-card border-t border-amber-400/35 bg-[#080d1a]/98 backdrop-blur-xl text-white shadow-2xl max-h-[calc(100dvh-7.5rem)] overflow-y-auto overscroll-contain">
+          <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 space-y-4 pb-6">
+            {/* Identity + Quick Controls Strip */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-amber-400/20">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-slate-900 text-emerald-400 font-extrabold text-sm flex items-center justify-center shrink-0 border border-slate-700">
-                  {user.name.charAt(0).toUpperCase()}
+                <div className="w-11 h-11 rounded-full overflow-hidden bg-slate-950 flex items-center justify-center shrink-0 border-2 border-amber-400">
+                  <img
+                    src={resolvePlayerAvatar(user.avatarUrl)}
+                    alt={user.name}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover scale-[1.06]"
+                  />
                 </div>
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5 text-sm font-extrabold text-slate-900 dark:text-white truncate">
-                    <span className="truncate">{user.name}</span>
-                    {user.username ? (
-                      <span className="font-mono font-normal text-slate-500 dark:text-slate-400">
-                        @{user.username}
-                      </span>
-                    ) : null}
-                    {(user.membershipTier === 'VIP' || user.membershipTier === 'PREMIUM') && (
-                      <span
-                        className={`text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded inline-flex items-center gap-0.5 ${
-                          user.membershipTier === 'PREMIUM'
-                            ? 'bg-cyan-500/20 text-cyan-600 dark:text-cyan-300 border border-cyan-500/40'
-                            : 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40'
-                        }`}
-                      >
+                  <div className="flex flex-wrap items-center gap-1.5 text-sm font-black text-white">
+                    <span className="break-words">
+                      {isPlayerLoggedIn ? user.name : 'RAINAKSH GAMING NETWORK'}
+                    </span>
+                    {isPlayerLoggedIn && (user.membershipTier === 'VIP' || user.membershipTier === 'PREMIUM') && (
+                      <span className="text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/40 inline-flex items-center gap-0.5 shrink-0">
                         <Crown className="w-2.5 h-2.5" />
                         {user.membershipTier}
                       </span>
                     )}
                   </div>
-                  <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 truncate">
-                    {user.shortUserId} · Room {user.fixedRoomId} · {user.fixedGamingId}
+                  <div className="text-[11px] font-mono text-cyan-300/90 break-words">
+                    {isPlayerLoggedIn
+                      ? `${user.shortUserId} · Coins: ${coinsBalance.toLocaleString()}`
+                      : 'Login karein aur sabhi games unlock karein'}
                   </div>
                 </div>
               </div>
 
-              {/* 3D System Controls: Theme, Sound, Language, Auth */}
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={onToggleDarkMode}
-                  className="btn-3d btn-3d-light px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+                  className="rgn-action-dark px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5"
                 >
-                  {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-                  <span>{darkMode ? 'Light Mode' : 'Night Mode'}</span>
+                  {darkMode ? <Sun className="w-3.5 h-3.5 text-amber-300" /> : <Moon className="w-3.5 h-3.5 text-amber-300" />}
+                  <span>{darkMode ? 'Light' : 'Dark'}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={toggleSound}
-                  aria-pressed={soundEnabled}
-                  className={`btn-3d px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap ${
-                    soundEnabled
-                      ? 'btn-3d-emerald bg-emerald-600 hover:bg-emerald-500 text-white'
-                      : 'btn-3d-light bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300'
-                  }`}
+                  className="rgn-action-dark px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5"
                 >
-                  {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+                  {soundEnabled ? <Volume2 className="w-3.5 h-3.5 text-emerald-400" /> : <VolumeX className="w-3.5 h-3.5 text-slate-400" />}
                   <span>{soundEnabled ? 'SFX On' : 'Muted'}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleTestSound}
-                  className="btn-3d btn-3d-light px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+                  className="rgn-action-dark px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5"
                 >
-                  <Play className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                  <span>{testSoundHint || 'Test Chime'}</span>
+                  <Play className="w-3.5 h-3.5 text-cyan-300" />
+                  <span>{testSoundHint || 'Sound Test'}</span>
                 </button>
 
                 <select
                   aria-label="Select Language"
                   value={language}
                   onChange={(e) => setLanguage(e.target.value as SupportedLanguage)}
-                  className="btn-3d btn-3d-light px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold cursor-pointer"
+                  className="rgn-action-dark px-3 py-2 rounded-xl text-xs font-bold cursor-pointer bg-[#121b2f]"
                 >
                   <option value="hinglish">Hinglish</option>
-                  <option value="hi">हिन्दी (Hindi)</option>
-                  <option value="en">English (US)</option>
+                  <option value="hi">हिन्दी</option>
+                  <option value="en">English</option>
                   <option value="es">Español</option>
                   <option value="ar">العربية</option>
                 </select>
 
                 {isPlayerLoggedIn ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => closeAndRun(() => onOpenAuth('profile'))}
-                      className="btn-3d btn-3d-emerald px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
-                    >
-                      <UserCheck className="w-3.5 h-3.5" />
-                      <span>My Profile</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => closeAndRun(onLogoutPlayer)}
-                      className="btn-3d btn-3d-rose px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      <span>Logout</span>
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    onClick={() => closeAndRun(onLogoutPlayer)}
+                    className="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Logout</span>
+                  </button>
                 ) : (
                   <button
                     type="button"
                     onClick={() => closeAndRun(() => onOpenAuth('login'))}
-                    className="btn-3d btn-3d-emerald px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+                    className="rgn-action-blue px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5"
                   >
                     <LogIn className="w-3.5 h-3.5" />
-                    <span>Sign In</span>
+                    <span>Log In</span>
                   </button>
                 )}
               </div>
             </div>
 
-            {/* Section 1: Play & Slider 3D Menu Buttons */}
-            <div className="space-y-2.5">
-              <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Gaming &amp; 7-Photo Slider
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                {gamingMenuTiles.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={item.onClick}
-                      className={`${item.btnClass} rounded-2xl px-4 py-3.5 text-left flex flex-col justify-between gap-2 min-h-[84px] ${
-                        item.active
-                          ? 'ring-2 ring-emerald-400 ring-offset-2 dark:ring-offset-slate-900'
-                          : ''
-                      }`}
-                    >
-                      <Icon className="w-5 h-5 shrink-0" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-extrabold truncate">{item.label}</div>
-                        <div className="text-[11px] opacity-85 truncate">{item.subtitle}</div>
+            {/* Consistent Grid of Navigation Options — zero half-cut labels across all screens */}
+            <div className="grid grid-cols-2 min-[520px]:grid-cols-3 lg:grid-cols-5 gap-2.5">
+              {menuTiles.map((item) => {
+                const Icon = item.icon;
+                const isAdminBtn = item.id === 'admin_console';
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      if (!isPlayerLoggedIn && item.id !== 'home') {
+                        closeAndRun(() => onOpenAuth('login'));
+                        return;
+                      }
+                      item.onClick();
+                    }}
+                    className={`${item.btnClass} rounded-2xl px-3 py-3 text-left flex flex-col justify-between gap-2 min-h-[78px] transition-colors ${
+                      item.active ? 'ring-2 ring-amber-400' : ''
+                    }`}
+                  >
+                    <Icon className={`w-5 h-5 shrink-0 ${isAdminBtn ? 'text-slate-950' : 'text-amber-300'}`} />
+                    <div className="min-w-0">
+                      <div className="text-xs font-black leading-snug break-words">{item.label}</div>
+                      <div className={`text-[10px] leading-snug break-words ${isAdminBtn ? 'text-slate-900/80' : 'text-slate-300'}`}>
+                        {item.subtitle}
                       </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Section 2: Social, Shop & Workspace 3D Menu Buttons */}
-            {socialAndToolsTiles.length > 0 && (
-              <div className="space-y-2.5">
-                <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Social, Shop &amp; Cloud Tools
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                  {socialAndToolsTiles.map((item) => {
-                    const Icon = item.icon;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={item.onClick}
-                        className={`${item.btnClass} rounded-2xl px-4 py-3.5 text-left flex flex-col justify-between gap-2 min-h-[84px] ${
-                          item.active
-                            ? 'ring-2 ring-emerald-400 ring-offset-2 dark:ring-offset-slate-900'
-                            : ''
-                        }`}
-                      >
-                        <Icon className="w-5 h-5 shrink-0" />
-                        <div className="min-w-0">
-                          <div className="text-xs font-extrabold truncate">{item.label}</div>
-                          <div className="text-[11px] opacity-85 truncate">{item.subtitle}</div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Section 3: Account & Studio 3D Menu Buttons */}
-            <div className="space-y-2.5 pb-1">
-              <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Profile, Themes &amp; Account
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                {accountAndStudioTiles.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={item.onClick}
-                      className={`${item.btnClass} rounded-2xl px-4 py-3.5 text-left flex flex-col justify-between gap-2 min-h-[84px] ${
-                        item.active
-                          ? 'ring-2 ring-emerald-400 ring-offset-2 dark:ring-offset-slate-900'
-                          : ''
-                      }`}
-                    >
-                      <Icon className="w-5 h-5 shrink-0" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-extrabold truncate">{item.label}</div>
-                        <div className="text-[11px] opacity-85 truncate">{item.subtitle}</div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
