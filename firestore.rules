@@ -15,7 +15,7 @@ service cloud.firestore {
     }
 
     function isValidShortUserId(id) {
-      return id is string && id.size() >= 10 && id.size() <= 16 && id.matches('^PLAYERRK[0-9]{2,6}$');
+      return id is string && id.size() >= 7 && id.size() <= 16 && id.matches('^(RGN[0-9]{2,6}[A-Z]{2}|PLAYERRK[0-9]{2,6}|RAINAKSH)$');
     }
 
     function isValidUsername(name) {
@@ -402,7 +402,13 @@ service cloud.firestore {
         (isAdmin() || (
           incoming().role == 'user' &&
           incoming().kycStatus == 'unverified' &&
-          (!('membershipTier' in incoming()) || incoming().membershipTier == 'FREE')
+          (!('membershipTier' in incoming()) || incoming().membershipTier == 'FREE') &&
+          (!('coinsBalance' in incoming()) || incoming().coinsBalance <= 50) &&
+          (!('xp' in incoming()) || incoming().xp == 0) &&
+          (!('charmPoints' in incoming()) || incoming().charmPoints == 0) &&
+          (!('gamesPlayed' in incoming()) || incoming().gamesPlayed == 0) &&
+          (!('gamesWon' in incoming()) || incoming().gamesWon == 0) &&
+          (!('winStreak' in incoming()) || incoming().winStreak == 0)
         ));
 
       allow update: if isVerifiedUser() &&
@@ -415,7 +421,9 @@ service cloud.firestore {
         (
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
             'displayName', 'tier', 'kycStatus', 'coinsBalance', 'streakDays',
-            'xp', 'charmPoints', 'activeness', 'approvalStatus', 'rejectionReason',
+            'xp', 'charmPoints', 'activeness', 'gamesPlayed', 'gamesWon', 'winStreak',
+            'ownedRingIds', 'ownedFrameIds', 'ownedSkinIds',
+            'approvalStatus', 'rejectionReason',
             'bio', 'city', 'coverGradient', 'payoutUpiId',
             'membershipTier', 'membershipActivatedAt', 'updatedAt'
           ])) ||
@@ -425,12 +433,10 @@ service cloud.firestore {
             incoming().kycStatus == existing().kycStatus &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'avatarUrl', 'username', 'referralCode', 'referredBy',
-              'streakDays', 'coinsBalance', 'xp', 'charmPoints', 'activeness',
-              'gamesPlayed', 'gamesWon', 'winStreak', 'avatarFrame', 'equippedSkin',
+              'streakDays', 'avatarFrame', 'equippedSkin',
               'freeFireUid', 'pubgBgmiId', 'wePlayId',
               'bio', 'city', 'coverGradient', 'payoutUpiId',
-              'ownedRingIds', 'equippedRingId',
-              'ownedFrameIds', 'ownedSkinIds', 'updatedAt'
+              'equippedRingId', 'updatedAt'
             ])
           )
         );

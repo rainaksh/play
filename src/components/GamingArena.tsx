@@ -114,6 +114,12 @@ export const GamingArena: React.FC<GamingArenaProps> = ({
       setArenaTab(requestedTab);
     }
   }, [requestedTab]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [arenaTab]);
   const [onlineUsers, setOnlineUsers] = useState(1);
   const [leaderboard, setLeaderboard] = useState<ArenaLeaderboardEntry[]>([]);
   const [openRooms, setOpenRooms] = useState<MultiplayerRoomSummary[]>([]);

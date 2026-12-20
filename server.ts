@@ -561,15 +561,15 @@ const DEFAULT_SITE_CONFIG: SiteConfig = {
   socialEnabled: true,
   homeSliderPhotos: [],
   contactWhatsapp: '+91 8877490845',
-  contactTelegramHandle: '@IOISINDIA',
+  contactTelegramHandle: '@RAINAKSHGAMING',
   contactTelegramUrl: 'https://t.me/IOISINDIA',
   contactEmail: 'accaiwork@gmail.com',
-  contactAddress: 'IOISINDIA Digital Hub, Patna / New Delhi, India',
+  contactAddress: 'RAINAKSH GAMING NETWORK (RGN) Hub, India',
   superAdminName: 'Vikas Kumar',
-  superAdminTitle: 'FME SUPER ADMIN · IOIS PLATFORM Founder',
+  superAdminTitle: 'Founder & Master Owner · RAINAKSH GAMING NETWORK (RGN)',
   superAdminAvatarUrl: '',
   superAdminBio:
-    'Founder & Official Mentor at IOISINDIA (Indian Online Income Supporting System) — transparent digital learning, career preparation, and community ecosystem.',
+    'Founder & Master Owner at RAINAKSH GAMING NETWORK (RGN) — live multiplayer gaming arena, voice rooms, tournaments, and verified player community.',
   superAdminCity: 'India',
 };
 
@@ -3199,6 +3199,7 @@ async function startServer() {
         state.recoveryRequests = state.recoveryRequests.slice(0, 200);
       }
       saveStateImmediate(state);
+      latestBroadcastWs?.({ type: 'recovery:update', payload: {} });
       void sendTelegramNotification(
         `🔐 RGN Recovery Request\nName: ${cleanName}\nEmail: ${cleanEmail}\nCity: ${cleanCity || 'N/A'}\nVerify privately in Master Admin Panel.`
       );
@@ -3242,6 +3243,7 @@ async function startServer() {
       ticket.resolvedAt = new Date().toISOString();
       ticket.resolvedBy = 'RAINAKSH';
       saveStateImmediate(state);
+      latestBroadcastWs?.({ type: 'recovery:update', payload: {} });
 
       const userRec = state.users[ticket.uid];
       appendActivity({
@@ -4416,18 +4418,98 @@ async function startServer() {
     return res.json({ user: toPublicUserRecord(rec) });
   });
 
-  // 2f. Authoritative Gift Send with 10% Combo Coin Return & Gift Wall Sync
+  // 2f. Authoritative Real-Calculation Gift Send (50% Receiver Return + Combo Sender Cashback + Live Flirting Broadcast)
+  const SERVER_GIFT_CATALOG: Record<
+    string,
+    {
+      id: string;
+      name: string;
+      icon: string;
+      costCoins: number;
+      charmBoost: number;
+      category: 'flirt' | 'romantic' | 'party' | 'luxury';
+      flirtLine: string;
+    }
+  > = {
+    // GIFT tab
+    rose: { id: 'rose', name: 'Roses', icon: '🌹', costCoins: 5, charmBoost: 1, category: 'romantic', flirtLine: 'Ek gulab mere sabse pyare insaan ke liye 🌹' },
+    pills: { id: 'pills', name: 'Pills', icon: '💊', costCoins: 10, charmBoost: 2, category: 'flirt', flirtLine: 'Aaj ki mood boost dose sirf tumhare liye 💊' },
+    poop: { id: 'poop', name: 'Poop', icon: '💩', costCoins: 10, charmBoost: 2, category: 'party', flirtLine: 'Funny prank alert! Don’t get mad 😂' },
+    wink_kiss: { id: 'wink_kiss', name: 'A Kiss', icon: '😘', costCoins: 20, charmBoost: 4, category: 'flirt', flirtLine: 'Aankhon hi aankhon me dil chura liya tumne 😘' },
+    flying_watch: { id: 'flying_watch', name: 'Flying watch', icon: '⏱️', costCoins: 30, charmBoost: 6, category: 'party', flirtLine: 'Waqt tham jaata hai jab tum saath hote ho ⏱️' },
+    mic_glow: { id: 'mic_glow', name: 'Golden Mic', icon: '🎤', costCoins: 30, charmBoost: 6, category: 'party', flirtLine: 'Tumhari aawaz dil ko sukoon deti hai 🎤' },
+    ice_cream: { id: 'ice_cream', name: 'Ice Cream', icon: '🍦', costCoins: 50, charmBoost: 10, category: 'flirt', flirtLine: 'Meethi si smile ke liye sweet treat 🍦' },
+    perfume: { id: 'perfume', name: 'Crystal Gem', icon: '💎', costCoins: 60, charmBoost: 12, category: 'luxury', flirtLine: 'Tumhari vibe sabse alag aur classy hai 💎' },
+    finger_heart: { id: 'finger_heart', name: 'Finger Heart', icon: '🫰', costCoins: 90, charmBoost: 18, category: 'flirt', flirtLine: 'Chhota sa heart, badi si feeling 🫰' },
+    beer: { id: 'beer', name: 'Beer', icon: '🍺', costCoins: 120, charmBoost: 24, category: 'party', flirtLine: 'Cheers to the best night ever 🍺' },
+    samosa: { id: 'samosa', name: 'Samosa', icon: '🥟', costCoins: 120, charmBoost: 24, category: 'party', flirtLine: 'Garama garam samosa aur chai vibe 🥟' },
+    moon_pillow: { id: 'moon_pillow', name: 'Moon Pillow', icon: '🌙', costCoins: 120, charmBoost: 24, category: 'romantic', flirtLine: 'Sweet dreams mere chaand jaise friend ko 🌙' },
+    big_white: { id: 'big_white', name: 'Big White', icon: '🤍', costCoins: 150, charmBoost: 30, category: 'flirt', flirtLine: 'Warm squishy hug sirf tumhare liye 🤍' },
+    ice_cola: { id: 'ice_cola', name: 'Ice Cola', icon: '🥤', costCoins: 150, charmBoost: 30, category: 'party', flirtLine: 'Chilled vibes aur sweet company 🥤' },
+    crown: { id: 'crown', name: 'Party Crown', icon: '👑', costCoins: 150, charmBoost: 30, category: 'luxury', flirtLine: 'Aaj ki raat sirf tumhare naam, Royalty 👑' },
+    love_letter: { id: 'love_letter', name: 'Love Letter', icon: '💌', costCoins: 200, charmBoost: 40, category: 'romantic', flirtLine: 'Chupke se ek pyara sa message bheja hai 💌' },
+    sailing_ship: { id: 'sailing_ship', name: 'Sailing Ship', icon: '⛵', costCoins: 200, charmBoost: 40, category: 'party', flirtLine: 'Naye safar pe saath chalein ⛵' },
+    birthday_cake: { id: 'birthday_cake', name: 'Birthday Cake', icon: '🎂', costCoins: 300, charmBoost: 60, category: 'party', flirtLine: 'Har din celebration ban jaaye jab tum ho 🎂' },
+    magic_lamp: { id: 'magic_lamp', name: 'Magic Lamp', icon: '🪔', costCoins: 300, charmBoost: 60, category: 'luxury', flirtLine: 'Ek wish maang lo, aaj poori ho jayegi 🪔' },
+    ring_box: { id: 'ring_box', name: 'Velvet Ring', icon: '💍', costCoins: 300, charmBoost: 60, category: 'romantic', flirtLine: 'Promise karo hamesha saath rahoge? 💍' },
+    supercar: { id: 'supercar', name: 'Sports Car', icon: '🏎️', costCoins: 500, charmBoost: 100, category: 'party', flirtLine: 'Long drive pe chalein kya aaj shaam? 🏎️' },
+    heart_burst: { id: 'heart_burst', name: 'Heart', icon: '💖', costCoins: 520, charmBoost: 104, category: 'romantic', flirtLine: 'Dhadkan tez ho gayi jab tum saamne aaye 💖' },
+    wounding_rose: { id: 'wounding_rose', name: 'Wounding Rose', icon: '🥀', costCoins: 600, charmBoost: 120, category: 'romantic', flirtLine: 'Gehri mohabbat ki nishani 🥀' },
+    flame_wolf: { id: 'flame_wolf', name: 'Flame Wolf', icon: '🐺', costCoins: 999, charmBoost: 200, category: 'luxury', flirtLine: 'Fierce alpha energy in the room 🐺' },
+    rose_gun: { id: 'rose_gun', name: 'Rose Gun', icon: '💐', costCoins: 1200, charmBoost: 240, category: 'flirt', flirtLine: 'Seedha dil pe nishana lagaya tumne 💐' },
+    yacht: { id: 'yacht', name: 'Private Yacht', icon: '🛥️', costCoins: 1200, charmBoost: 240, category: 'luxury', flirtLine: 'Sitaron ke neeche royal date sirf humari 🛥️' },
+    love_lock: { id: 'love_lock', name: 'Love Lock', icon: '🔒', costCoins: 5200, charmBoost: 1040, category: 'romantic', flirtLine: 'Forever bond locked with love 🔒' },
+    rose_aura: { id: 'rose_aura', name: 'Rose Aura', icon: '💝', costCoins: 5200, charmBoost: 1040, category: 'romantic', flirtLine: 'Har taraf sirf tumhari khushboo 💝' },
+    rainbow_ferrari: { id: 'rainbow_ferrari', name: 'Rainbow Ferrari', icon: '🌈', costCoins: 9999, charmBoost: 2000, category: 'luxury', flirtLine: 'Grand entrance in a rainbow hypercar 🌈' },
+    lion_soul: { id: 'lion_soul', name: 'Lion Soul Summon', icon: '🦁', costCoins: 18888, charmBoost: 3777, category: 'luxury', flirtLine: 'Legend of the entire RGN realm 🦁' },
+    sakura_kiss: { id: 'sakura_kiss', name: 'Sakura Kiss', icon: '🌸', costCoins: 19999, charmBoost: 4000, category: 'romantic', flirtLine: 'Blossom petals falling just for you 🌸' },
+    // SPECIAL tab
+    gang_badge: { id: 'gang_badge', name: 'Gang Badge', icon: '🦅', costCoins: 520, charmBoost: 104, category: 'party', flirtLine: 'Pure squad loyalty & respect 🦅' },
+    love_bouquet: { id: 'love_bouquet', name: 'Love Bouquet', icon: '💐', costCoins: 520, charmBoost: 104, category: 'romantic', flirtLine: 'Glowing pastel bouquet for you 💐' },
+    time_capsule: { id: 'time_capsule', name: 'Time Capsule', icon: '⏳', costCoins: 600, charmBoost: 120, category: 'romantic', flirtLine: 'Is pal ko hamesha yaad rakhna ⏳' },
+    cards_of_fate: { id: 'cards_of_fate', name: 'Cards of Fate', icon: '🃏', costCoins: 888, charmBoost: 178, category: 'luxury', flirtLine: 'Kismat ne hum dono ko milwaya 🃏' },
+    lucky_lotus: { id: 'lucky_lotus', name: 'Lucky Lotus', icon: '🪷', costCoins: 1000, charmBoost: 200, category: 'romantic', flirtLine: 'Har khushi aur shanti tumhare saath 🪷' },
+    star_box: { id: 'star_box', name: 'Star Box', icon: '🎁', costCoins: 1500, charmBoost: 300, category: 'party', flirtLine: 'Surprise box full of shining stars 🎁' },
+    dream_palace: { id: 'dream_palace', name: 'Dream Palace', icon: '🏰', costCoins: 5200, charmBoost: 1040, category: 'luxury', flirtLine: 'Sirf tumhare liye ek khwaabon ka mahal 🏰' },
+    golden_castle: { id: 'golden_castle', name: 'Golden Castle', icon: '🏯', costCoins: 8888, charmBoost: 1777, category: 'luxury', flirtLine: 'Royal kingdom ruled by you 🏯' },
+    private_plane: { id: 'private_plane', name: 'Private Plane', icon: '✈️', costCoins: 9999, charmBoost: 2000, category: 'luxury', flirtLine: 'First-class sky tour ready for takeoff ✈️' },
+    filthy_rich: { id: 'filthy_rich', name: 'Filthy Rich', icon: '💸', costCoins: 29999, charmBoost: 6000, category: 'luxury', flirtLine: 'Server-wide legend status unlocked 💸' },
+    // VIP tab
+    vip_vr: { id: 'vip_vr', name: 'VR', icon: '🥽', costCoins: 150, charmBoost: 30, category: 'party', flirtLine: 'Next-gen VIP metaverse vibe 🥽' },
+    vip_monster_ball: { id: 'vip_monster_ball', name: 'Monster Ball', icon: '🔮', costCoins: 520, charmBoost: 104, category: 'party', flirtLine: 'Gotta catch the spotlight with you 🔮' },
+    vip_lamp: { id: 'vip_lamp', name: 'Lamp', icon: '✨', costCoins: 2000, charmBoost: 400, category: 'luxury', flirtLine: 'VIP golden wish granted instantly ✨' },
+    vip_music_box: { id: 'vip_music_box', name: 'Music Box', icon: '🎶', costCoins: 5200, charmBoost: 1040, category: 'romantic', flirtLine: 'Dil ki dhun sirf tumhare liye 🎶' },
+    vip_motorcycle: { id: 'vip_motorcycle', name: 'Motorcycle', icon: '🏍️', costCoins: 8888, charmBoost: 1777, category: 'luxury', flirtLine: 'Full throttle luxury ride 🏍️' },
+    vip_card: { id: 'vip_card', name: 'VIP Card', icon: '💳', costCoins: 1000, charmBoost: 200, category: 'luxury', flirtLine: 'Gift of pure VIP royalty 💳' },
+    // PACKAGE tab
+    chocolate: { id: 'chocolate', name: 'Chocolate', icon: '🍫', costCoins: 20, charmBoost: 4, category: 'flirt', flirtLine: 'Sweet chocolate for my favourite person 🍫' },
+    cheer: { id: 'cheer', name: 'Cheer', icon: '📣', costCoins: 15, charmBoost: 3, category: 'party', flirtLine: 'Full support aur cheers tumhare liye 📣' },
+    lucky_box: { id: 'lucky_box', name: 'Lucky Box', icon: '📦', costCoins: 50, charmBoost: 10, category: 'party', flirtLine: 'Open karo apna lucky surprise 📦' },
+    mojito: { id: 'mojito', name: 'Mojito', icon: '🍸', costCoins: 40, charmBoost: 8, category: 'party', flirtLine: 'Fresh mint vibes aur chilling mood 🍸' },
+    // Backward-compatible legacy aliases
+    gift_rose: { id: 'rose', name: 'Roses', icon: '🌹', costCoins: 5, charmBoost: 1, category: 'romantic', flirtLine: 'Ek gulab mere sabse pyare insaan ke liye 🌹' },
+    gift_heart: { id: 'heart_burst', name: 'Heart', icon: '💖', costCoins: 520, charmBoost: 104, category: 'romantic', flirtLine: 'Dhadkan tez ho gayi jab tum saamne aaye 💖' },
+    gift_crown: { id: 'crown', name: 'Party Crown', icon: '👑', costCoins: 150, charmBoost: 30, category: 'luxury', flirtLine: 'Aaj ki raat sirf tumhare naam, Royalty 👑' },
+    gift_rocket: { id: 'supercar', name: 'Sports Car', icon: '🏎️', costCoins: 500, charmBoost: 100, category: 'party', flirtLine: 'Long drive pe chalein kya aaj shaam? 🏎️' },
+    gift_ring_box: { id: 'ring_box', name: 'Velvet Ring', icon: '💍', costCoins: 300, charmBoost: 60, category: 'romantic', flirtLine: 'Promise karo hamesha saath rahoge? 💍' },
+    gift_mic: { id: 'mic_glow', name: 'Golden Mic', icon: '🎤', costCoins: 30, charmBoost: 6, category: 'party', flirtLine: 'Tumhari aawaz dil ko sukoon deti hai 🎤' },
+  };
+
+  const giftComboStreaks = new Map<
+    string,
+    { giftId: string; toUid: string; count: number; lastAt: number }
+  >();
+
   app.post('/api/gifts/send', (req, res) => {
     const {
       fromUid,
       toUid,
       toName,
       giftId,
-      giftName,
-      giftIcon,
-      costCoins,
-      charmBoost,
       comboCount = 1,
+      flirtLine,
+      isPrivate = false,
+      roomId,
     } = req.body || {};
 
     if (!fromUid || !giftId) {
@@ -4435,26 +4517,80 @@ async function startServer() {
     }
     const cleanFrom = String(fromUid).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
     const sessionUid = extractPlayerUid(req);
-    if (sessionUid && sessionUid !== cleanFrom) {
+    if (!sessionUid) {
+      return res.status(401).json({ error: 'Please sign in to send gifts.' });
+    }
+    if (sessionUid !== cleanFrom) {
       return res.status(403).json({ error: 'You can only send gifts from your own signed-in account.' });
     }
     const sender = state.users[cleanFrom];
     if (!sender) return res.status(404).json({ error: 'Sender player account not found.' });
 
-    const cleanCost = Math.max(1, Math.min(50000, Math.floor(Number(costCoins) || 0)));
-    const cleanCharms = Math.max(0, Math.min(50000, Math.floor(Number(charmBoost) || 0)));
-    const cleanCombo = Math.max(1, Math.min(99, Math.floor(Number(comboCount) || 1)));
-
-    if (sender.coinsBalance < cleanCost) {
-      return res.status(400).json({ error: `Need ${cleanCost} coins (balance: ${sender.coinsBalance}).` });
+    const giftSpec = SERVER_GIFT_CATALOG[String(giftId).trim()];
+    if (!giftSpec) {
+      return res.status(400).json({ error: 'Selected gift is unavailable.' });
     }
 
-    // 10% Combo Coin Return whenever comboCount >= 2!
-    const refundedCoins = cleanCombo >= 2 ? Math.max(1, Math.round(cleanCost * 0.1)) : 0;
-    const netCost = cleanCost - refundedCoins;
+    const cleanCombo = Math.max(1, Math.min(99, Math.floor(Number(comboCount) || 1)));
+    const grossCost = giftSpec.costCoins * cleanCombo;
+    const charmGain = giftSpec.charmBoost * cleanCombo;
 
-    sender.coinsBalance -= netCost;
-    sender.charmPoints += cleanCharms;
+    if (sender.coinsBalance < grossCost) {
+      return res.status(400).json({
+        error: `Need ${grossCost} Gold Coins to send ${giftSpec.name} ×${cleanCombo} (Your balance: ${sender.coinsBalance}).`,
+      });
+    }
+
+    // Resolve recipient securely
+    const cleanTo =
+      typeof toUid === 'string' && toUid.trim()
+        ? toUid.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120)
+        : '';
+    const recip = cleanTo && state.users[cleanTo] ? state.users[cleanTo] : undefined;
+    const isSelfGift = !recip || cleanTo === cleanFrom;
+    const resolvedToName = recip
+      ? recip.name
+      : String(toName || 'Party Stage').trim().slice(0, 60) || 'Party Stage';
+
+    // Server-authoritative rapid Combo Streak (tap-to-send within 6.5s window earns 5%/8%/10% cashback!)
+    const nowMs = Date.now();
+    const prevStreak = giftComboStreaks.get(cleanFrom);
+    const sameTargetAndGift =
+      prevStreak &&
+      prevStreak.giftId === giftSpec.id &&
+      prevStreak.toUid === (recip?.uid || '') &&
+      nowMs - prevStreak.lastAt <= 6500;
+    const effectiveStreak = sameTargetAndGift
+      ? Math.min(999, prevStreak.count + cleanCombo)
+      : cleanCombo;
+    giftComboStreaks.set(cleanFrom, {
+      giftId: giftSpec.id,
+      toUid: recip?.uid || '',
+      count: effectiveStreak,
+      lastAt: nowMs,
+    });
+
+    // Real Coins Plus / Minus Calculation (Server-Authoritative & Balanced)
+    const senderCashbackPct =
+      effectiveStreak >= 10 ? 10 : effectiveStreak >= 5 ? 8 : effectiveStreak >= 2 ? 5 : 0;
+    const senderCashback =
+      senderCashbackPct > 0 ? Math.floor((grossCost * senderCashbackPct) / 100) : 0;
+    const senderNetDeduct = grossCost - senderCashback;
+
+    const receiverReturnPct = isSelfGift ? 0 : 50;
+    const receiverCoins = isSelfGift ? 0 : Math.floor((grossCost * receiverReturnPct) / 100);
+    const platformFee = Math.max(0, grossCost - senderCashback - receiverCoins);
+
+    const safeFlirtLine =
+      typeof flirtLine === 'string' && flirtLine.trim().length >= 2
+        ? flirtLine.trim().slice(0, 100)
+        : giftSpec.flirtLine;
+
+    // 1. Atomic Sender Update
+    const senderPrevBalance = sender.coinsBalance;
+    const balanceAfterSpend = senderPrevBalance - grossCost;
+    sender.coinsBalance = balanceAfterSpend + senderCashback;
+    sender.charmPoints += charmGain;
     sender.giftWall = sender.giftWall || {
       sentCount: 0,
       receivedCount: 0,
@@ -4463,65 +4599,72 @@ async function startServer() {
       giftsReceivedCounts: {},
       giftsSentCounts: {},
     };
-    sender.giftWall.sentCount += 1;
-    sender.giftWall.totalCoinsGifted += cleanCost;
-    sender.giftWall.totalCharmsFromGifts += cleanCharms;
-    sender.giftWall.giftsSentCounts[String(giftId)] =
-      (sender.giftWall.giftsSentCounts[String(giftId)] || 0) + 1;
+    sender.giftWall.sentCount += cleanCombo;
+    sender.giftWall.totalCoinsGifted += senderNetDeduct;
+    sender.giftWall.totalCharmsFromGifts += charmGain;
+    sender.giftWall.giftsSentCounts[giftSpec.id] =
+      (sender.giftWall.giftsSentCounts[giftSpec.id] || 0) + cleanCombo;
 
     const senderVault = ensureUserVault(cleanFrom);
     senderVault.giftWall = sender.giftWall;
     const nowIso = new Date().toISOString();
     const comboMessage =
-      refundedCoins > 0
-        ? `Combo x${cleanCombo} Return! +${refundedCoins} Coins credited back to your wallet.`
-        : undefined;
+      senderCashback > 0
+        ? `Combo ×${cleanCombo} Return! +${senderCashback} Coins (${senderCashbackPct}%) returned to you. Net paid: -${senderNetDeduct} Coins.`
+        : `Sent ${giftSpec.name}! -${senderNetDeduct} Coins deducted.${receiverCoins > 0 ? ` ${resolvedToName} got +${receiverCoins} Coins!` : ''}`;
 
     senderVault.giftHistory.unshift({
       id: `gft_${crypto.randomBytes(5).toString('hex')}`,
       direction: 'sent',
-      giftId: String(giftId),
-      giftName: String(giftName || 'Gift'),
-      giftIcon: String(giftIcon || '🎁'),
-      counterpartUid: typeof toUid === 'string' ? toUid : undefined,
-      counterpartName: String(toName || 'Stage Partner').slice(0, 60),
-      costCoins: cleanCost,
-      refundedCoins,
-      charmBoost: cleanCharms,
+      giftId: giftSpec.id,
+      giftName: giftSpec.name,
+      giftIcon: giftSpec.icon,
+      counterpartUid: recip?.uid,
+      counterpartName: resolvedToName,
+      costCoins: grossCost,
+      refundedCoins: senderCashback,
+      charmBoost: charmGain,
       comboCount: cleanCombo,
-      note: comboMessage,
+      note: `${safeFlirtLine} · Net -${senderNetDeduct}c · Receiver +${receiverCoins}c`,
       timestamp: nowIso,
     });
 
     recordCoinsLedger(cleanFrom, {
       kind: 'spend',
-      amountCoins: -cleanCost,
-      balanceAfter: sender.coinsBalance - refundedCoins,
-      source: `Gift Sent: ${String(giftName || giftId)}`,
-      details: `Sent ${String(giftIcon || '')} ${String(giftName || giftId)} to ${String(toName || 'Partner')}`,
-      itemId: String(giftId),
+      amountCoins: -grossCost,
+      balanceAfter: balanceAfterSpend,
+      source: `Gift Sent: ${giftSpec.name} ×${cleanCombo}`,
+      details: `Sent ${giftSpec.icon} ${giftSpec.name} ×${cleanCombo} to ${resolvedToName} (${safeFlirtLine})`,
+      itemId: giftSpec.id,
     });
 
-    if (refundedCoins > 0) {
+    if (senderCashback > 0) {
       recordCoinsLedger(cleanFrom, {
         kind: 'combo_refund',
-        amountCoins: refundedCoins,
+        amountCoins: senderCashback,
         balanceAfter: sender.coinsBalance,
-        source: `Gift Combo x${cleanCombo} Return`,
-        details: `Returned +${refundedCoins} coins (10% combo bonus on ${String(giftName || giftId)})`,
-        itemId: String(giftId),
+        source: `Combo ×${cleanCombo} Cashback (${senderCashbackPct}%)`,
+        details: `Returned +${senderCashback} real coins back to your wallet (Final minus: -${senderNetDeduct} coins)`,
+        itemId: giftSpec.id,
       });
     }
 
-    if (cleanCharms > 0) {
-      recordCharmLedger(cleanFrom, cleanCharms, sender.charmPoints, `Sent Gift ${String(giftName || giftId)}`);
+    if (charmGain > 0) {
+      recordCharmLedger(cleanFrom, charmGain, sender.charmPoints, `Sent Gift ${giftSpec.name} ×${cleanCombo}`);
     }
 
-    // Credit recipient if registered in state.users
-    const cleanTo = typeof toUid === 'string' ? toUid.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120) : '';
-    if (cleanTo && state.users[cleanTo] && cleanTo !== cleanFrom) {
-      const recip = state.users[cleanTo];
-      recip.charmPoints += cleanCharms;
+    pushUserNotification(cleanFrom, {
+      title: `${giftSpec.icon} Sent ${giftSpec.name} ×${cleanCombo} to ${resolvedToName}`,
+      message: `${safeFlirtLine} · Paid -${grossCost}c${senderCashback > 0 ? `, Cashback +${senderCashback}c (Net -${senderNetDeduct}c)` : ''}${receiverCoins > 0 ? ` · Receiver got +${receiverCoins}c` : ''} · +${charmGain} Charm.`,
+      type: 'reward',
+    });
+
+    // 2. Atomic Receiver Credit (Real 50% Coin Return + Charm!)
+    let receiverBalanceAfter: number | undefined;
+    if (recip && !isSelfGift) {
+      recip.coinsBalance += receiverCoins;
+      receiverBalanceAfter = recip.coinsBalance;
+      recip.charmPoints += charmGain;
       recip.giftWall = recip.giftWall || {
         sentCount: 0,
         receivedCount: 0,
@@ -4530,30 +4673,49 @@ async function startServer() {
         giftsReceivedCounts: {},
         giftsSentCounts: {},
       };
-      recip.giftWall.receivedCount += 1;
-      recip.giftWall.totalCharmsFromGifts += cleanCharms;
-      recip.giftWall.giftsReceivedCounts[String(giftId)] =
-        (recip.giftWall.giftsReceivedCounts[String(giftId)] || 0) + 1;
-      const recipVault = ensureUserVault(cleanTo);
+      recip.giftWall.receivedCount += cleanCombo;
+      recip.giftWall.totalCharmsFromGifts += charmGain;
+      recip.giftWall.giftsReceivedCounts[giftSpec.id] =
+        (recip.giftWall.giftsReceivedCounts[giftSpec.id] || 0) + cleanCombo;
+
+      const recipVault = ensureUserVault(recip.uid);
       recipVault.giftWall = recip.giftWall;
+      const cleanIsPriv = Boolean(isPrivate);
+      const displaySenderName = cleanIsPriv ? 'Anonymous' : sender.name;
       recipVault.giftHistory.unshift({
         id: `gft_${crypto.randomBytes(5).toString('hex')}`,
         direction: 'received',
-        giftId: String(giftId),
-        giftName: String(giftName || 'Gift'),
-        giftIcon: String(giftIcon || '🎁'),
-        counterpartUid: cleanFrom,
-        counterpartName: sender.name,
-        costCoins: cleanCost,
-        refundedCoins: 0,
-        charmBoost: cleanCharms,
+        giftId: giftSpec.id,
+        giftName: giftSpec.name,
+        giftIcon: giftSpec.icon,
+        counterpartUid: cleanIsPriv ? undefined : cleanFrom,
+        counterpartName: displaySenderName,
+        costCoins: grossCost,
+        refundedCoins: receiverCoins,
+        charmBoost: charmGain,
         comboCount: cleanCombo,
+        note: `${cleanIsPriv ? '[PRIVATE] ' : ''}${safeFlirtLine} · Earned +${receiverCoins} real coins (50% return)`,
         timestamp: nowIso,
       });
-      recordCharmLedger(cleanTo, cleanCharms, recip.charmPoints, `Received Gift from ${sender.name}`);
-      pushUserNotification(cleanTo, {
-        title: `${String(giftIcon || '🎁')} Gift Received from ${sender.name}!`,
-        message: `Received ${String(giftName || 'Gift')} (+${cleanCharms} Charms added to your Gift Wall).`,
+
+      if (receiverCoins > 0) {
+        recordCoinsLedger(recip.uid, {
+          kind: 'credit',
+          amountCoins: receiverCoins,
+          balanceAfter: recip.coinsBalance,
+          source: `Gift Received: ${giftSpec.name} ×${cleanCombo}`,
+          details: `Received ${giftSpec.icon} ${giftSpec.name} from ${displaySenderName} (+${receiverCoins} real coins, ${receiverReturnPct}% return)`,
+          itemId: giftSpec.id,
+        });
+      }
+
+      if (charmGain > 0) {
+        recordCharmLedger(recip.uid, charmGain, recip.charmPoints, `Received Gift from ${displaySenderName}`);
+      }
+
+      pushUserNotification(recip.uid, {
+        title: `${giftSpec.icon} ${displaySenderName} sent ${giftSpec.name} ×${cleanCombo}!`,
+        message: `"${safeFlirtLine}" · You received +${receiverCoins} Real Coins (${receiverReturnPct}% return) & +${charmGain} Charm! Balance: ${recip.coinsBalance} Coins.`,
         type: 'reward',
       });
     }
@@ -4564,30 +4726,157 @@ async function startServer() {
       username: sender.username,
       userName: sender.name,
       module: 'gifts',
-      action: cleanCombo >= 2 ? `Sent Gift Combo x${cleanCombo}` : 'Sent Virtual Gift',
-      details: `${String(giftIcon || '')} ${String(giftName || giftId)} to ${String(toName || 'Partner')} (-${cleanCost} coins${refundedCoins ? `, +${refundedCoins} combo return` : ''})`,
+      action: cleanCombo >= 2 ? `Sent Gift Combo ×${cleanCombo}` : 'Sent Virtual Gift',
+      details: `${giftSpec.icon} ${giftSpec.name} ×${cleanCombo} → ${resolvedToName} (Gross -${grossCost}c, Sender Cashback +${senderCashback}c, Net -${senderNetDeduct}c, Receiver +${receiverCoins}c, Fee ${platformFee}c)`,
     });
 
+    const cleanIsPrivate = Boolean(isPrivate);
+    const liveGiftEvent = {
+      id: `glv_${crypto.randomBytes(5).toString('hex')}`,
+      roomId: typeof roomId === 'string' && roomId.trim() ? roomId.trim().toUpperCase().slice(0, 16) : undefined,
+      fromUid: cleanIsPrivate ? 'private' : cleanFrom,
+      fromName: cleanIsPrivate ? 'Anonymous' : sender.name,
+      fromShortId: cleanIsPrivate ? undefined : sender.shortUserId,
+      toUid: recip?.uid,
+      toName: resolvedToName,
+      toShortId: recip?.shortUserId,
+      toAvatarUrl: recip ? resolveServerAvatar(recip.avatarUrl) : undefined,
+      giftId: giftSpec.id,
+      giftName: giftSpec.name,
+      giftIcon: giftSpec.icon,
+      category: giftSpec.category,
+      quantity: cleanCombo,
+      comboStreak: effectiveStreak,
+      isPrivate: cleanIsPrivate,
+      flirtLine: safeFlirtLine,
+      grossCost,
+      senderCashbackPct,
+      senderCashback,
+      senderNetDeduct,
+      senderBalanceAfter: sender.coinsBalance,
+      receiverReturnPct,
+      receiverCoins,
+      receiverBalanceAfter,
+      platformFee,
+      charmGain,
+      timestamp: nowIso,
+    };
+
+    // If sent inside a Voice Room and NOT private, append authentic server-verified chat message
+    if (liveGiftEvent.roomId && !cleanIsPrivate) {
+      const bucket = getOrCreateVoiceRoom(liveGiftEvent.roomId);
+      bucket.chatMessages.push({
+        id: `chat_${crypto.randomBytes(5).toString('hex')}`,
+        sender: sender.name,
+        shortUserId: sender.shortUserId,
+        text: `sent ${giftSpec.icon} ${giftSpec.name} ×${cleanCombo} to ${resolvedToName} — "${safeFlirtLine}" (Sender -${senderNetDeduct}c${senderCashback > 0 ? ` [+${senderCashback}c back]` : ''} · Receiver +${receiverCoins}c · +${charmGain} Charm)`,
+        timestamp: nowIso,
+        kind: 'gift',
+      });
+      if (bucket.chatMessages.length > 40) {
+        bucket.chatMessages = bucket.chatMessages.slice(-40);
+      }
+      latestBroadcastWs?.({ type: 'room:gift_event', payload: { ...liveGiftEvent, comboCount: cleanCombo, costCoins: grossCost } });
+      broadcastRoomSnapshot(bucket.roomId);
+    }
+
+    // Global live floating & flirting gift celebration broadcast
+    latestBroadcastWs?.({ type: 'gift:live_effect', payload: liveGiftEvent });
+    latestBroadcastWs?.({ type: 'stage:gift', payload: liveGiftEvent });
+
+    // Real-time balance sync for BOTH sender AND receiver
     latestBroadcastWs?.({
-      type: 'stage:gift',
+      type: 'players:update',
       payload: {
-        fromUid: cleanFrom,
-        fromName: sender.name,
-        toUid: cleanTo || undefined,
-        toName: String(toName || 'Partner'),
-        giftId,
-        giftName,
-        giftIcon,
-        comboCount: cleanCombo,
-        refundedCoins,
+        uid: cleanFrom,
+        coinsBalance: sender.coinsBalance,
+        charmPoints: sender.charmPoints,
       },
     });
-    latestBroadcastWs?.({ type: 'players:update', payload: { uid: cleanFrom } });
+    if (recip && !isSelfGift) {
+      latestBroadcastWs?.({
+        type: 'players:update',
+        payload: {
+          uid: recip.uid,
+          coinsBalance: recip.coinsBalance,
+          charmPoints: recip.charmPoints,
+        },
+      });
+    }
+
+    statePersistence.flushSync(state);
 
     return res.json({
       user: toPublicUserRecord(sender),
-      refundedCoins,
+      refundedCoins: senderCashback,
+      receiverCoins,
+      senderNetDeduct,
+      grossCost,
+      platformFee,
+      charmGain,
+      comboStreak: effectiveStreak,
       comboMessage,
+      liveGiftEvent,
+    });
+  });
+
+  // 2f-bis. Activate RGN VIP Membership with Gold Coins (Server-Authoritative)
+  app.post('/api/vip/activate', (req, res) => {
+    const sessionUid = extractPlayerUid(req);
+    if (!sessionUid) {
+      return res.status(401).json({ error: 'Please sign in to activate VIP.' });
+    }
+    const rec = state.users[sessionUid];
+    if (!rec) {
+      return res.status(404).json({ error: 'Player account not found.' });
+    }
+    const VIP_COST = 1000;
+    if (rec.coinsBalance < VIP_COST) {
+      return res.status(400).json({
+        error: `Need ${VIP_COST} Gold Coins to activate VIP (Your balance: ${rec.coinsBalance}).`,
+      });
+    }
+    rec.coinsBalance -= VIP_COST;
+    rec.membershipTier = 'VIP';
+    rec.equippedBadge = rec.equippedBadge || 'VIP';
+    rec.charmPoints = (rec.charmPoints || 0) + 200;
+
+    recordCoinsLedger(sessionUid, {
+      kind: 'spend',
+      amountCoins: -VIP_COST,
+      balanceAfter: rec.coinsBalance,
+      source: 'Activated RGN VIP',
+      details: `Unlocked RGN VIP Badge, Frame & VIP Privileges (-${VIP_COST} Gold, +200 Charm)`,
+    });
+    recordCharmLedger(sessionUid, 200, rec.charmPoints, 'VIP Activation Bonus');
+    pushUserNotification(sessionUid, {
+      title: '👑 RGN VIP Activated!',
+      message: 'VIP Badge, exclusive VIP gifts, and +200 bonus Charm are now unlocked on your profile!',
+      type: 'reward',
+    });
+    appendActivity({
+      userId: sessionUid,
+      shortUserId: rec.shortUserId,
+      username: rec.username,
+      userName: rec.name,
+      module: 'shop',
+      action: 'Activated VIP',
+      details: `Paid ${VIP_COST} Gold Coins → VIP Tier unlocked`,
+    });
+    latestBroadcastWs?.({
+      type: 'players:update',
+      payload: {
+        uid: sessionUid,
+        coinsBalance: rec.coinsBalance,
+        charmPoints: rec.charmPoints,
+        membershipTier: rec.membershipTier,
+      },
+    });
+    statePersistence.flushSync(state);
+    return res.json({
+      user: toPublicUserRecord(rec),
+      vipLevel: 3,
+      message: 'RGN VIP activated! VIP Badge, Frame, and VIP Gifts unlocked.',
     });
   });
 
@@ -5811,6 +6100,33 @@ async function startServer() {
     });
   });
 
+  // Master-Owner-Only Safe Backup Export (zero passwords, salts, hashes, or session secrets)
+  app.get('/api/admin/backup-export', (req, res) => {
+    const adminSession = verifyAdminSession(req.headers.authorization);
+    if (!adminSession || !adminSession.isMasterOwner) {
+      return res.status(403).json({ error: 'Master Owner RAINAKSH authorization required.' });
+    }
+    const usersList = Object.values(state.users)
+      .sort((a, b) => a.shortUserId.localeCompare(b.shortUserId))
+      .map(toPublicUserRecord);
+    return res.json({
+      platform: 'RAINAKSH GAMING NETWORK (RGN)',
+      exportedAt: new Date().toISOString(),
+      nextPlayerSeq: state.nextPlayerSeq || 1,
+      counts: {
+        users: usersList.length,
+        paymentOrders: Object.keys(state.paymentOrders || {}).length,
+        activityLogs: state.activityLogs.length,
+        recoveryRequests: state.recoveryRequests.length,
+      },
+      siteConfig: state.siteConfig,
+      users: usersList,
+      paymentOrders: Object.values(state.paymentOrders || {}),
+      activityLogs: state.activityLogs.slice(0, 500),
+      recoveryRequests: state.recoveryRequests.slice(0, 200),
+    });
+  });
+
   app.post('/api/admin/sheet-link', (req, res) => {
     if (!verifyAdminToken(req.headers.authorization)) {
       return res.status(401).json({ error: 'Admin authorization required.' });
@@ -6085,9 +6401,19 @@ async function startServer() {
       wePlayId,
       tier,
       kycStatus,
+      membershipTier,
+      approvalStatus,
+      rejectionReason,
       coinsBalance,
       xp,
       charmPoints,
+      activeness,
+      gamesPlayed,
+      gamesWon,
+      winStreak,
+      equippedTitle,
+      equippedBadge,
+      privacyPrefs,
       role,
       newPassword,
       canAccessControl,
@@ -6110,6 +6436,7 @@ async function startServer() {
 
     const prevName = userRec.name;
     const prevUsername = userRec.username;
+    const prevTier = userRec.tier;
     if (typeof name === 'string' && name.trim()) {
       userRec.name = name.trim().slice(0, 100);
     }
@@ -6160,11 +6487,30 @@ async function startServer() {
     if (typeof payoutUpiId === 'string') {
       userRec.payoutUpiId = payoutUpiId.trim().slice(0, 80);
     }
-    if (['Bronze', 'Silver', 'Gold', 'Platinum'].includes(tier)) {
-      userRec.tier = tier;
+    if (typeof equippedTitle === 'string') {
+      userRec.equippedTitle = equippedTitle.trim().slice(0, 40) || undefined;
+    }
+    if (typeof equippedBadge === 'string') {
+      userRec.equippedBadge = equippedBadge.trim().slice(0, 40) || undefined;
     }
     if (['unverified', 'pending', 'verified'].includes(kycStatus)) {
       userRec.kycStatus = kycStatus;
+    }
+    if (['FREE', 'VIP', 'PREMIUM'].includes(membershipTier)) {
+      const nextMem = membershipTier as 'FREE' | 'VIP' | 'PREMIUM';
+      if (userRec.membershipTier !== nextMem) {
+        userRec.membershipTier = nextMem;
+        userRec.membershipActivatedAt = nextMem === 'FREE' ? undefined : new Date().toISOString();
+      }
+    }
+    if (['pending', 'approved', 'rejected'].includes(approvalStatus) && targetUid !== 'admin_rainaksh') {
+      userRec.approvalStatus = approvalStatus;
+      userRec.reviewedAt = new Date().toISOString();
+      if (approvalStatus === 'approved') {
+        userRec.rejectionReason = undefined;
+      } else if (approvalStatus === 'rejected' && typeof rejectionReason === 'string') {
+        userRec.rejectionReason = rejectionReason.trim().slice(0, 300) || userRec.rejectionReason;
+      }
     }
     if (adminSession.isMasterOwner && ['user', 'admin'].includes(role) && targetUid !== 'admin_rainaksh') {
       userRec.role = role;
@@ -6188,12 +6534,44 @@ async function startServer() {
       userRec.level = computeLevelFromXp(userRec.xp);
       userRec.tier = computeTierFromLevel(userRec.level);
     }
+    if (['Bronze', 'Silver', 'Gold', 'Platinum'].includes(tier) && tier !== prevTier) {
+      userRec.tier = tier;
+    }
     if (typeof charmPoints === 'number' && Number.isFinite(charmPoints) && charmPoints >= 0) {
       const nextChm = Math.floor(charmPoints);
       if (nextChm !== userRec.charmPoints) {
         recordCharmLedger(targetUid, nextChm - userRec.charmPoints, nextChm, 'Admin Adjustment');
       }
       userRec.charmPoints = nextChm;
+    }
+    if (typeof activeness === 'number' && Number.isFinite(activeness)) {
+      userRec.activeness = Math.max(0, Math.min(100, Math.floor(activeness)));
+    }
+    if (typeof gamesPlayed === 'number' && Number.isFinite(gamesPlayed) && gamesPlayed >= 0) {
+      userRec.gamesPlayed = Math.floor(gamesPlayed);
+    }
+    if (typeof gamesWon === 'number' && Number.isFinite(gamesWon) && gamesWon >= 0) {
+      userRec.gamesWon = Math.floor(gamesWon);
+      if (userRec.gamesWon > userRec.gamesPlayed) {
+        userRec.gamesPlayed = userRec.gamesWon;
+      }
+    }
+    if (typeof winStreak === 'number' && Number.isFinite(winStreak) && winStreak >= 0) {
+      userRec.winStreak = Math.floor(winStreak);
+      userRec.bestWinStreak = Math.max(userRec.bestWinStreak || 0, userRec.winStreak);
+    }
+    if (privacyPrefs && typeof privacyPrefs === 'object') {
+      const currentPriv = normalizePrivacyPrefs(userRec.privacyPrefs);
+      const rawPriv = privacyPrefs as Partial<ServerPrivacyPrefs>;
+      userRec.privacyPrefs = normalizePrivacyPrefs({
+        showCity: typeof rawPriv.showCity === 'boolean' ? rawPriv.showCity : currentPriv.showCity,
+        showBio: typeof rawPriv.showBio === 'boolean' ? rawPriv.showBio : currentPriv.showBio,
+        showRoomId: typeof rawPriv.showRoomId === 'boolean' ? rawPriv.showRoomId : currentPriv.showRoomId,
+        showGamingStats:
+          typeof rawPriv.showGamingStats === 'boolean'
+            ? rawPriv.showGamingStats
+            : currentPriv.showGamingStats,
+      });
     }
 
     let passwordUpdated = false;
@@ -6202,6 +6580,7 @@ async function startServer() {
         return res.status(400).json({ error: 'Password must be at least 6 characters.' });
       }
       state.userPasswords[targetUid] = hashPasscodeScrypt(newPassword);
+      userRec.tokenVersion = (userRec.tokenVersion ?? 1) + 1;
       passwordUpdated = true;
     }
 
@@ -6228,6 +6607,7 @@ async function startServer() {
       }
     }
 
+    const normalizedPriv = normalizePrivacyPrefs(userRec.privacyPrefs);
     appendActivity({
       userId: userRec.uid,
       shortUserId: userRec.shortUserId,
@@ -6239,12 +6619,30 @@ async function startServer() {
         : controlUpdated
         ? 'Control Access Updated'
         : 'Admin Player Edit',
-      details: `Updated ${userRec.shortUserId} (Lvl ${userRec.level}, coins=${userRec.coinsBalance}${
+      details: `Updated ${userRec.shortUserId} (VIP=${userRec.membershipTier || 'FREE'}, Lvl ${userRec.level}, Charm=${userRec.charmPoints}, coins=${userRec.coinsBalance}${
         passwordUpdated ? ', password reset' : ''
       }${controlUpdated ? ', control access updated' : ''})`,
     });
     statePersistence.flushSync(state);
-    latestBroadcastWs?.({ type: 'players:update', payload: { uid: targetUid } });
+    latestBroadcastWs?.({
+      type: 'players:update',
+      payload: {
+        uid: targetUid,
+        coinsBalance: userRec.coinsBalance,
+        xp: userRec.xp,
+        level: userRec.level,
+        charmPoints: userRec.charmPoints,
+        tier: userRec.tier,
+        membershipTier: userRec.membershipTier || 'FREE',
+        activeness: userRec.activeness || 0,
+        gamesPlayed: userRec.gamesPlayed,
+        gamesWon: userRec.gamesWon,
+        winStreak: userRec.winStreak,
+        approvalStatus: userRec.approvalStatus,
+        rejectionReason: userRec.rejectionReason,
+        privacyPrefs: normalizedPriv,
+      },
+    });
 
     return res.json({ user: toPublicUserRecord(userRec) });
   });

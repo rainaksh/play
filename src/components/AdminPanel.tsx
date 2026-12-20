@@ -1,16 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
+  ArrowUpDown,
   Ban,
+  Calendar,
   Check,
   CheckCircle2,
   Clock,
   Coins,
   Copy,
   CreditCard,
+  Crown,
   Download,
   Edit3,
   ExternalLink,
+  Eye,
+  EyeOff,
   Gamepad2,
   Image as ImageIcon,
   KeyRound,
@@ -21,6 +26,7 @@ import {
   Send,
   Settings,
   ShieldCheck,
+  Sparkles,
   Trash2,
   UploadCloud,
   UserPlus,
@@ -60,12 +66,27 @@ interface EditUserDraft {
   freeFireUid: string;
   pubgBgmiId: string;
   wePlayId: string;
+  payoutUpiId: string;
   tier: 'Bronze' | 'Silver' | 'Gold' | 'Platinum';
+  membershipTier: 'FREE' | 'VIP' | 'PREMIUM';
+  approvalStatus: 'pending' | 'approved' | 'rejected';
   kycStatus: 'unverified' | 'pending' | 'verified';
   role: 'user' | 'admin';
   coinsBalance: number;
   xp: number;
   charmPoints: number;
+  activeness: number;
+  gamesPlayed: number;
+  gamesWon: number;
+  winStreak: number;
+  equippedTitle: string;
+  equippedBadge: string;
+  privacyPrefs: {
+    showCity: boolean;
+    showBio: boolean;
+    showRoomId: boolean;
+    showGamingStats: boolean;
+  };
   newPassword: string;
   canAccessControl: boolean;
   controlPassword: string;
@@ -89,6 +110,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [serverUsers, setServerUsers] = useState<ServerUserRecord[]>([]);
   const [activityLogs, setActivityLogs] = useState<UserActivityLog[]>([]);
   const [loadingDash, setLoadingDash] = useState(false);
+  const [dashError, setDashError] = useState<string | null>(null);
 
   // Site Config local draft
   const [configDraft, setConfigDraft] = useState<SiteConfig>(siteConfig);
@@ -105,7 +127,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [sliderMsg, setSliderMsg] = useState<string | null>(null);
   const [sliderErr, setSliderErr] = useState<string | null>(null);
 
-  // Player Search, Moderation & Profile/Password Editor
+  // Player Search, Sorting, Moderation, Popups & Profile/Password Editor
+  const [summaryPopup, setSummaryPopup] = useState<
+    null | 'players' | 'kyc' | 'coin_requests' | 'slider' | 'activity'
+  >(null);
+  const [userSortOrder, setUserSortOrder] = useState<'oldest' | 'newest'>('oldest');
+  const [inspectUser, setInspectUser] = useState<ServerUserRecord | null>(null);
   const [userSearch, setUserSearch] = useState('');
   const [userFilter, setUserFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
   const [userNotice, setUserNotice] = useState<string | null>(null);
@@ -197,6 +224,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const loadAdminDashboard = async () => {
     if (!adminToken) return;
     setLoadingDash(true);
+    setDashError(null);
     try {
       const [data, payData, recData] = await Promise.all([
         LiveApi.getAdminDashboard(adminToken),
@@ -215,8 +243,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       if (recData) {
         setRecoveryRequests(recData.requests || []);
       }
-    } catch {
-      // Non-fatal network retry
+    } catch (err) {
+      setDashError(
+        err instanceof Error
+          ? `Live sync error: ${err.message}`
+          : 'Could not sync player list from live server. Tap Refresh Live Sync.'
+      );
     } finally {
       setLoadingDash(false);
     }
@@ -268,19 +300,51 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   }, [isAdminAuthorized, adminToken]);
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
     if (!isAdminAuthorized || !adminToken) return;
+    let syncTimer: number | null = null;
     const unsub = realtimeHub.subscribe((msg) => {
-      if (msg.type === 'payments:update' || msg.type === 'players:update') {
-        void LiveApi.getAdminPaymentOrders(adminToken)
-          .then((payData) => {
-            setPaymentOrders(payData.orders || []);
-            if (payData.summary) setPaymentSummary(payData.summary);
+      if (
+        msg.type === 'players:update' ||
+        msg.type === 'payments:update' ||
+        msg.type === 'activity:update'
+      ) {
+        if (syncTimer) window.clearTimeout(syncTimer);
+        syncTimer = window.setTimeout(() => {
+          void LiveApi.getAdminDashboard(adminToken)
+            .then((data) => {
+              setServerUsers(data.users || []);
+              setActivityLogs(data.activityLogs || []);
+              onSiteConfigUpdated(data.siteConfig);
+              setDashError(null);
+            })
+            .catch(() => {});
+          void LiveApi.getAdminPaymentOrders(adminToken)
+            .then((payData) => {
+              setPaymentOrders(payData.orders || []);
+              if (payData.summary) setPaymentSummary(payData.summary);
+            })
+            .catch(() => {});
+        }, 250);
+      }
+      if (msg.type === 'recovery:update' && isMasterOwner) {
+        void LiveApi.getAdminRecoveryRequests(adminToken)
+          .then((recData) => {
+            setRecoveryRequests(recData.requests || []);
           })
           .catch(() => {});
       }
     });
-    return () => unsub();
-  }, [isAdminAuthorized, adminToken]);
+    return () => {
+      if (syncTimer) window.clearTimeout(syncTimer);
+      unsub();
+    };
+  }, [isAdminAuthorized, adminToken, isMasterOwner]);
 
   if (!isAdminAuthorized || !adminToken) {
     return (
@@ -446,12 +510,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       freeFireUid: rec.freeFireUid || '',
       pubgBgmiId: rec.pubgBgmiId || '',
       wePlayId: rec.wePlayId || '',
+      payoutUpiId: rec.payoutUpiId || '',
       tier: rec.tier,
+      membershipTier: rec.membershipTier || 'FREE',
+      approvalStatus: rec.approvalStatus || 'pending',
       kycStatus: rec.kycStatus,
       role: rec.role,
       coinsBalance: rec.coinsBalance,
       xp: rec.xp,
       charmPoints: rec.charmPoints,
+      activeness: rec.activeness ?? 0,
+      gamesPlayed: rec.gamesPlayed ?? 0,
+      gamesWon: rec.gamesWon ?? 0,
+      winStreak: rec.winStreak ?? 0,
+      equippedTitle: rec.equippedTitle || '',
+      equippedBadge: rec.equippedBadge || '',
+      privacyPrefs: {
+        showCity: Boolean(rec.privacyPrefs?.showCity),
+        showBio: Boolean(rec.privacyPrefs?.showBio),
+        showRoomId: Boolean(rec.privacyPrefs?.showRoomId),
+        showGamingStats: Boolean(rec.privacyPrefs?.showGamingStats),
+      },
       newPassword: '',
       canAccessControl: Boolean(rec.canAccessControl),
       controlPassword: '',
@@ -475,13 +554,25 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         freeFireUid: editDraft.freeFireUid.trim(),
         pubgBgmiId: editDraft.pubgBgmiId.trim(),
         wePlayId: editDraft.wePlayId.trim(),
+        payoutUpiId: editDraft.payoutUpiId.trim(),
         tier: editDraft.tier,
+        membershipTier: editDraft.membershipTier,
         kycStatus: editDraft.kycStatus,
         role: editDraft.role,
         coinsBalance: Number(editDraft.coinsBalance),
         xp: Number(editDraft.xp),
         charmPoints: Number(editDraft.charmPoints),
+        activeness: Number(editDraft.activeness),
+        gamesPlayed: Number(editDraft.gamesPlayed),
+        gamesWon: Number(editDraft.gamesWon),
+        winStreak: Number(editDraft.winStreak),
+        equippedTitle: editDraft.equippedTitle.trim(),
+        equippedBadge: editDraft.equippedBadge.trim(),
+        privacyPrefs: editDraft.privacyPrefs,
       };
+      if (editingUser.uid !== 'admin_rainaksh') {
+        payload.approvalStatus = editDraft.approvalStatus;
+      }
       if (editDraft.newPassword.trim()) {
         payload.newPassword = editDraft.newPassword.trim();
       }
@@ -495,6 +586,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       }
       const res = await LiveApi.adminUpdateUser(adminToken, editingUser.uid, payload);
       setServerUsers((prev) => prev.map((u) => (u.uid === res.user.uid ? res.user : u)));
+      setInspectUser((prev) => (prev && prev.uid === res.user.uid ? res.user : prev));
       const didResetPw = Boolean(editDraft.newPassword.trim());
       const didSetControlKey = Boolean(
         isMasterOwner &&
@@ -509,14 +601,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       setEditDraft(null);
       soundEngine.playChime();
       const notes = [
+        `VIP: ${res.user.membershipTier || 'FREE'}`,
+        `LVL ${res.user.level}`,
+        `${res.user.charmPoints} Charm`,
         didResetPw ? 'password reset' : null,
         didSetControlKey ? 'control key updated' : null,
         didClearControlKey ? 'control key removed' : null,
       ].filter(Boolean);
       setUserNotice(
-        `Updated ${res.user.name} (${res.user.shortUserId})${
-          notes.length > 0 ? ` — ${notes.join(', ')}` : ''
-        }.`
+        `Synced live for ${res.user.name} (${res.user.shortUserId}) — ${notes.join(', ')}.`
       );
     } catch (err) {
       setUserError(err instanceof Error ? err.message : 'Unable to update player.');
@@ -583,33 +676,100 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
-  const handleExportJson = () => {
-    const payload = {
+  const handleExportJson = async () => {
+    let payload: Record<string, unknown> = {
+      platform: 'RAINAKSH GAMING NETWORK (RGN)',
       exportedAt: new Date().toISOString(),
       totalPlayers: serverUsers.length,
       players: serverUsers,
       siteConfig,
     };
+    if (isMasterOwner && adminToken) {
+      try {
+        payload = await LiveApi.exportAdminBackup(adminToken);
+      } catch {
+        // Fallback to currently loaded roster snapshot
+      }
+    }
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `gaming-admin-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `rgn-admin-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
-  const filteredUsers = serverUsers.filter((u) => {
-    if (userFilter !== 'all' && u.approvalStatus !== userFilter) return false;
-    const q = userSearch.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      u.name.toLowerCase().includes(q) ||
-      u.email.toLowerCase().includes(q) ||
-      u.shortUserId.toLowerCase().includes(q) ||
-      u.fixedGamingId.toLowerCase().includes(q) ||
-      (u.username || '').toLowerCase().includes(q)
-    );
+  const formatJoinDate = (iso?: string) => {
+    if (!iso) return 'N/A';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+    return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  };
+
+  const getPrivacyBadge = (rec: ServerUserRecord) => {
+    const p = rec.privacyPrefs;
+    const vals = [
+      Boolean(p?.showCity),
+      Boolean(p?.showBio),
+      Boolean(p?.showRoomId),
+      Boolean(p?.showGamingStats),
+    ];
+    const openCount = vals.filter(Boolean).length;
+    if (openCount === 4) {
+      return { label: 'PUBLIC', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300', isPublic: true };
+    }
+    if (openCount === 0) {
+      return { label: 'PRIVATE', cls: 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300', isPublic: false };
+    }
+    return { label: `CUSTOM ${openCount}/4`, cls: 'bg-sky-100 text-sky-800 dark:bg-sky-950/80 dark:text-sky-300', isPublic: true };
+  };
+
+  const getMembershipBadge = (tier?: string) => {
+    if (tier === 'PREMIUM') {
+      return { label: 'PREMIUM', cls: 'bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950' };
+    }
+    if (tier === 'VIP') {
+      return { label: 'VIP', cls: 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white' };
+    }
+    return { label: 'FREE', cls: 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300' };
+  };
+
+  const sortedByJoinDate = [...serverUsers].sort((a, b) => {
+    const ta = new Date(a.joinedDate || 0).getTime() || 0;
+    const tb = new Date(b.joinedDate || 0).getTime() || 0;
+    return ta - tb;
+  });
+  const joinRankMap = new Map<string, number>();
+  sortedByJoinDate.forEach((u, idx) => {
+    joinRankMap.set(u.uid, idx + 1);
+  });
+
+  const filteredUsers = serverUsers
+    .filter((u) => {
+      if (userFilter !== 'all' && u.approvalStatus !== userFilter) return false;
+      const q = userSearch.trim().toLowerCase();
+      if (!q) return true;
+      return (
+        u.name.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        u.shortUserId.toLowerCase().includes(q) ||
+        u.fixedGamingId.toLowerCase().includes(q) ||
+        (u.username || '').toLowerCase().includes(q) ||
+        (u.referredBy || '').toLowerCase().includes(q)
+      );
+    })
+    .sort((a, b) => {
+      const ta = new Date(a.joinedDate || 0).getTime() || 0;
+      const tb = new Date(b.joinedDate || 0).getTime() || 0;
+      return userSortOrder === 'oldest' ? ta - tb : tb - ta;
+    });
+
+  const sortedPopupOrders = [...paymentOrders].sort((a, b) => {
+    const rank = (s: string) => (s === 'utr_submitted' ? 0 : s === 'pending_payment' ? 1 : s === 'approved' ? 2 : 3);
+    const diff = rank(a.status) - rank(b.status);
+    if (diff !== 0) return diff;
+    return (new Date(b.createdAt || 0).getTime() || 0) - (new Date(a.createdAt || 0).getTime() || 0);
   });
 
   const matchedTransferPlayer = (() => {
@@ -756,61 +916,140 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           </button>
           <button
             type="button"
-            onClick={handleExportJson}
+            onClick={() => void handleExportJson()}
             className="iois-btn bg-emerald-600 hover:bg-emerald-500 text-white"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Export JSON</span>
+            <span>{isMasterOwner ? 'Backup JSON' : 'Export JSON'}</span>
           </button>
         </div>
       </div>
 
-      {/* 4 Summary Metrics */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="iois-card p-4">
-          <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-            Total Registered Players
+      {dashError && (
+        <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs font-semibold text-rose-700 dark:text-rose-200 flex items-center justify-between gap-3">
+          <span>{dashError}</span>
+          <button
+            type="button"
+            onClick={() => void loadAdminDashboard()}
+            className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-bold shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {/* 5 Clickable Summary Metric Buttons (Open Direct Centered Popups) */}
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+        <button
+          type="button"
+          onClick={() => setSummaryPopup('players')}
+          className="iois-card p-4 text-left cursor-pointer transition-all hover:border-emerald-500 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 focus:outline-none focus:ring-2 focus:ring-emerald-500 group"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              Total Registered Players
+            </span>
+            <Users className="w-4 h-4 text-emerald-500 shrink-0 group-hover:scale-110 transition-transform" />
           </div>
           <div className="text-2xl font-extrabold text-slate-900 dark:text-white mt-1 font-mono">
             {serverUsers.length}
           </div>
-          <div className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5">
-            {pendingCount} pending review
+          <div className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 mt-0.5 flex items-center justify-between gap-1">
+            <span>{pendingCount} pending review</span>
+            <span className="text-[10px] text-slate-400 group-hover:text-emerald-500">Open →</span>
           </div>
-        </div>
-        <div className="iois-card p-4">
-          <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-            Approved &amp; Verified KYC
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSummaryPopup('kyc')}
+          className="iois-card p-4 text-left cursor-pointer transition-all hover:border-emerald-500 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 focus:outline-none focus:ring-2 focus:ring-emerald-500 group"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              Approved &amp; Verified KYC
+            </span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 group-hover:scale-110 transition-transform" />
           </div>
           <div className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1 font-mono">
             {approvedCount} / {verifiedKycCount}
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            Active verified accounts
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 flex items-center justify-between gap-1">
+            <span>Active verified accounts</span>
+            <span className="text-[10px] text-slate-400 group-hover:text-emerald-500">Open →</span>
           </div>
-        </div>
-        <div className="iois-card p-4">
-          <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-            7-Photo Home Slider
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSummaryPopup('coin_requests')}
+          className={`iois-card p-4 text-left cursor-pointer transition-all hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 focus:outline-none focus:ring-2 focus:ring-amber-500 group ${
+            paymentSummary.pendingVerification > 0
+              ? 'border-amber-400/80 dark:border-amber-500/70 bg-amber-50/40 dark:bg-amber-950/20'
+              : 'hover:border-amber-500'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              Coin Buy Requests
+            </span>
+            <Coins className="w-4 h-4 text-amber-500 shrink-0 group-hover:scale-110 transition-transform" />
+          </div>
+          <div className="text-2xl font-extrabold text-amber-600 dark:text-amber-400 mt-1 font-mono">
+            {paymentSummary.pendingVerification}
+            <span className="text-xs font-bold text-slate-400 ml-1">
+              / {paymentOrders.length}
+            </span>
+          </div>
+          <div className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 mt-0.5 flex items-center justify-between gap-1">
+            <span>
+              {paymentSummary.pendingVerification > 0
+                ? 'Pending approval!'
+                : '₹' + paymentSummary.totalApprovedInr + ' approved'}
+            </span>
+            <span className="text-[10px] text-slate-400 group-hover:text-amber-500">Open →</span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSummaryPopup('slider')}
+          className="iois-card p-4 text-left cursor-pointer transition-all hover:border-emerald-500 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 focus:outline-none focus:ring-2 focus:ring-emerald-500 group"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              7-Photo Home Slider
+            </span>
+            <ImageIcon className="w-4 h-4 text-sky-500 shrink-0 group-hover:scale-110 transition-transform" />
           </div>
           <div className="text-2xl font-extrabold text-slate-900 dark:text-white mt-1 font-mono">
             {sliderPhotos.length} / 7
           </div>
-          <div className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5">
-            Synced to Home &amp; Popup
+          <div className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5 flex items-center justify-between gap-1">
+            <span>Synced to Home &amp; Popup</span>
+            <span className="text-[10px] text-slate-400 group-hover:text-emerald-500">Open →</span>
           </div>
-        </div>
-        <div className="iois-card p-4">
-          <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-            Gaming Activity Logs
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSummaryPopup('activity')}
+          className="iois-card p-4 text-left cursor-pointer transition-all hover:border-emerald-500 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 focus:outline-none focus:ring-2 focus:ring-emerald-500 group col-span-2 md:col-span-1"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              Gaming Activity Logs
+            </span>
+            <Activity className="w-4 h-4 text-violet-500 shrink-0 group-hover:scale-110 transition-transform" />
           </div>
           <div className="text-2xl font-extrabold text-slate-900 dark:text-white mt-1 font-mono">
             {activityLogs.length}
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            Live server telemetry
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 flex items-center justify-between gap-1">
+            <span>Live server telemetry</span>
+            <span className="text-[10px] text-slate-400 group-hover:text-emerald-500">Open →</span>
           </div>
-        </div>
+        </button>
       </div>
 
       {/* 4 Clean Tab Buttons */}
@@ -1193,13 +1432,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative flex-1 sm:w-64">
+              <button
+                type="button"
+                onClick={() =>
+                  setUserSortOrder((prev) => (prev === 'oldest' ? 'newest' : 'oldest'))
+                }
+                className="px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 hover:border-emerald-500"
+              >
+                <ArrowUpDown className="w-3.5 h-3.5 text-emerald-500" />
+                <span>
+                  {userSortOrder === 'oldest'
+                    ? 'Join Order: #1 First'
+                    : 'Join Order: Newest First'}
+                </span>
+              </button>
+              <div className="relative flex-1 sm:w-60">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={userSearch}
                   onChange={(e) => setUserSearch(e.target.value)}
-                  placeholder="Search ID, @handle, name, email..."
+                  placeholder="Search ID, @handle, sponsor, email..."
                   className="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
                 />
               </div>
@@ -1231,25 +1484,48 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 No matching player accounts found.
               </div>
             ) : (
-              filteredUsers.map((rec) => (
+              filteredUsers.map((rec) => {
+                const rank = joinRankMap.get(rec.uid) || 1;
+                const vip = getMembershipBadge(rec.membershipTier);
+                const priv = getPrivacyBadge(rec);
+                return (
                 <div
                   key={rec.uid}
                   className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
                 >
                   <div className="flex items-start gap-3 min-w-0">
-                    <img
-                      src={
-                        rec.avatarUrl && !rec.avatarUrl.startsWith('data:image/svg+xml')
-                          ? rec.avatarUrl
-                          : '/assets/rgn-logo.jpg'
-                      }
-                      alt={rec.name}
-                      className="w-11 h-11 rounded-xl object-cover bg-slate-950 border border-amber-400/50 shrink-0"
-                    />
+                    <div className="flex flex-col items-center gap-1 shrink-0">
+                      <img
+                        src={
+                          rec.avatarUrl && !rec.avatarUrl.startsWith('data:image/svg+xml')
+                            ? rec.avatarUrl
+                            : './assets/rgn-logo.jpg'
+                        }
+                        alt={rec.name}
+                        className={`w-12 h-12 rounded-xl object-cover bg-slate-950 border-2 ${
+                          rec.membershipTier === 'PREMIUM'
+                            ? 'border-amber-400'
+                            : rec.membershipTier === 'VIP'
+                            ? 'border-violet-500'
+                            : 'border-slate-300 dark:border-slate-700'
+                        }`}
+                      />
+                      <span className="text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 dark:bg-slate-950">
+                        #{String(rank).padStart(2, '0')}
+                      </span>
+                    </div>
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-extrabold text-sm text-slate-900 dark:text-white truncate">
                           {rec.name}
+                        </span>
+                        <span
+                          className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md inline-flex items-center gap-1 ${vip.cls}`}
+                        >
+                          {rec.membershipTier && rec.membershipTier !== 'FREE' && (
+                            <Crown className="w-3 h-3" />
+                          )}
+                          <span>{vip.label}</span>
                         </span>
                         <span
                           className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
@@ -1271,52 +1547,82 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         >
                           {rec.approvalStatus}
                         </span>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-md inline-flex items-center gap-1 ${priv.cls}`}
+                        >
+                          {priv.isPublic ? (
+                            <Eye className="w-3 h-3" />
+                          ) : (
+                            <EyeOff className="w-3 h-3" />
+                          )}
+                          <span>{priv.label}</span>
+                        </span>
                         {rec.kycStatus === 'verified' && (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-teal-100 text-teal-800 dark:bg-teal-950/80 dark:text-teal-300 inline-flex items-center gap-1">
                             <CheckCircle2 className="w-3 h-3" />
-                            <span>Verified ID</span>
+                            <span>KYC</span>
                           </span>
                         )}
                         {(rec.isMasterOwner || rec.uid === 'admin_rainaksh') && (
                           <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 inline-flex items-center gap-1">
                             <ShieldCheck className="w-3 h-3" />
-                            <span>MASTER OWNER</span>
+                            <span>OWNER</span>
                           </span>
                         )}
                         {rec.uid !== 'admin_rainaksh' && rec.canAccessControl && (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-cyan-100 text-cyan-800 dark:bg-cyan-950/80 dark:text-cyan-300 inline-flex items-center gap-1">
                             <ShieldCheck className="w-3 h-3" />
-                            <span>CONTROL ON</span>
-                          </span>
-                        )}
-                        {rec.uid !== 'admin_rainaksh' && rec.hasControlPassword && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-violet-100 text-violet-800 dark:bg-violet-950/80 dark:text-violet-300 inline-flex items-center gap-1">
-                            <KeyRound className="w-3 h-3" />
-                            <span>KEY SET</span>
+                            <span>CTRL</span>
                           </span>
                         )}
                       </div>
 
                       <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-3 gap-y-0.5">
-                        <span>ID: {rec.shortUserId}</span>
+                        <span className="font-bold text-slate-700 dark:text-slate-200">
+                          ID: {rec.shortUserId}
+                        </span>
                         {rec.username && <span>@{rec.username}</span>}
                         <span>Room: {rec.fixedRoomId}</span>
                         <span>Gaming: {rec.fixedGamingId}</span>
                         <span>{rec.email}</span>
+                        {rec.referredBy && (
+                          <span className="text-amber-600 dark:text-amber-400">
+                            Sponsor: {rec.referredBy}
+                          </span>
+                        )}
                       </div>
 
-                      <div className="text-[11px] text-slate-600 dark:text-slate-300 flex flex-wrap gap-x-3">
-                        <span>LVL {computePlayerLevel(rec.xp || 0)}</span>
-                        <span>{rec.coinsBalance} Coins</span>
-                        <span>{rec.xp} XP</span>
-                        <span>
-                          W/P: {rec.gamesWon}/{rec.gamesPlayed}
+                      <div className="text-[11px] text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                        <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
+                          <Calendar className="w-3 h-3" />
+                          <span>Joined {formatJoinDate(rec.joinedDate)}</span>
                         </span>
+                        <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                          LVL {computePlayerLevel(rec.xp || 0)} · {rec.tier}
+                        </span>
+                        <span className="font-bold text-amber-600 dark:text-amber-400">
+                          {rec.coinsBalance} Coins
+                        </span>
+                        <span className="font-bold text-pink-600 dark:text-pink-400 inline-flex items-center gap-0.5">
+                          <Sparkles className="w-3 h-3" />
+                          <span>{rec.charmPoints || 0} Charm</span>
+                        </span>
+                        <span>{rec.xp || 0} XP</span>
+                        <span>W/P: {rec.gamesWon}/{rec.gamesPlayed}</span>
+                        <span>Active: {rec.activeness ?? 0}%</span>
                       </div>
                     </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setInspectUser(rec)}
+                      className="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold inline-flex items-center gap-1"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Full Profile</span>
+                    </button>
                     <button
                       type="button"
                       disabled={moderatingUid === rec.uid || rec.approvalStatus === 'approved'}
@@ -1325,15 +1631,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     >
                       <Check className="w-3.5 h-3.5" />
                       <span>Approve</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={moderatingUid === rec.uid || rec.approvalStatus === 'pending'}
-                      onClick={() => void handleModeratePlayer(rec, 'pending')}
-                      className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-bold inline-flex items-center gap-1 disabled:opacity-40"
-                    >
-                      <Clock className="w-3.5 h-3.5" />
-                      <span>Pending</span>
                     </button>
                     {rec.uid !== 'admin_rainaksh' && (
                       <button
@@ -1355,11 +1652,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       className="px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-700 hover:bg-slate-700 text-white text-[11px] font-bold inline-flex items-center gap-1"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
-                      <span>Edit Profile / Password</span>
+                      <span>Edit All / VIP / Privacy</span>
                     </button>
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
@@ -1935,20 +2233,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </div>
       )}
 
-      {/* Edit Player Profile & Password Modal */}
+      {/* Edit Player Full Profile, VIP, Stats, Privacy & Password Modal */}
       {editingUser && editDraft && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
           <form
             onSubmit={handleSaveUserEdit}
-            className="iois-card w-full max-w-xl max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4"
+            className="iois-card w-full max-w-2xl max-h-[92dvh] overflow-y-auto p-5 sm:p-6 space-y-4"
           >
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div>
-                <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
-                  Edit Player · {editingUser.shortUserId}
+                <h3 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                  <span>Edit Complete Profile · {editingUser.shortUserId}</span>
+                  <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md ${getMembershipBadge(editDraft.membershipTier).cls}`}>
+                    {editDraft.membershipTier}
+                  </span>
                 </h3>
                 <p className="text-[11px] font-mono text-slate-500">
-                  Room {editingUser.fixedRoomId} · Gaming ID {editingUser.fixedGamingId}
+                  Join #{String(joinRankMap.get(editingUser.uid) || 1).padStart(2, '0')} ({formatJoinDate(editingUser.joinedDate)}) · Room {editingUser.fixedRoomId} · Gaming {editingUser.fixedGamingId}
                 </p>
               </div>
               <button
@@ -1962,6 +2263,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {userError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 font-medium">
+                {userError}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
@@ -2012,6 +2319,193 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 />
               </div>
               <div>
+                <label className="block font-semibold mb-1">Equipped Title (Optional)</label>
+                <input
+                  type="text"
+                  value={editDraft.equippedTitle}
+                  onChange={(e) => setEditDraft({ ...editDraft, equippedTitle: e.target.value })}
+                  placeholder="e.g. Legend, Star Player"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Equipped Badge (Optional)</label>
+                <input
+                  type="text"
+                  value={editDraft.equippedBadge}
+                  onChange={(e) => setEditDraft({ ...editDraft, equippedBadge: e.target.value })}
+                  placeholder="e.g. Verified Pro"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                />
+              </div>
+
+              {/* VIP Identity & Progression Section */}
+              <div className="sm:col-span-2 p-3.5 rounded-2xl border border-emerald-500/30 bg-emerald-50/50 dark:bg-emerald-950/20 space-y-3">
+                <div className="font-extrabold text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                  <Crown className="w-4 h-4 text-amber-500" />
+                  <span>VIP Identity, Level, Charm &amp; Status</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block font-semibold mb-1">VIP Identity</label>
+                    <select
+                      value={editDraft.membershipTier}
+                      onChange={(e) =>
+                        setEditDraft({
+                          ...editDraft,
+                          membershipTier: e.target.value as EditUserDraft['membershipTier'],
+                        })
+                      }
+                      className="w-full px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-bold"
+                    >
+                      <option value="FREE">FREE Member</option>
+                      <option value="VIP">VIP Crest</option>
+                      <option value="PREMIUM">PREMIUM Crown</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Account Status</label>
+                    <select
+                      disabled={editingUser.uid === 'admin_rainaksh'}
+                      value={editDraft.approvalStatus}
+                      onChange={(e) =>
+                        setEditDraft({
+                          ...editDraft,
+                          approvalStatus: e.target.value as EditUserDraft['approvalStatus'],
+                        })
+                      }
+                      className="w-full px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-bold disabled:opacity-50"
+                    >
+                      <option value="approved">Approved</option>
+                      <option value="pending">Pending</option>
+                      <option value="rejected">Rejected</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">KYC Verification</label>
+                    <select
+                      value={editDraft.kycStatus}
+                      onChange={(e) =>
+                        setEditDraft({
+                          ...editDraft,
+                          kycStatus: e.target.value as EditUserDraft['kycStatus'],
+                        })
+                      }
+                      className="w-full px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-bold"
+                    >
+                      <option value="verified">Verified</option>
+                      <option value="pending">Pending</option>
+                      <option value="unverified">Unverified</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Rank Tier</label>
+                    <select
+                      value={editDraft.tier}
+                      onChange={(e) =>
+                        setEditDraft({
+                          ...editDraft,
+                          tier: e.target.value as EditUserDraft['tier'],
+                        })
+                      }
+                      className="w-full px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-bold"
+                    >
+                      <option value="Bronze">Bronze</option>
+                      <option value="Silver">Silver</option>
+                      <option value="Gold">Gold</option>
+                      <option value="Platinum">Platinum</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Coins Balance</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editDraft.coinsBalance}
+                      onChange={(e) =>
+                        setEditDraft({ ...editDraft, coinsBalance: Number(e.target.value) || 0 })
+                      }
+                      className="w-full px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Charm Points</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editDraft.charmPoints}
+                      onChange={(e) =>
+                        setEditDraft({ ...editDraft, charmPoints: Number(e.target.value) || 0 })
+                      }
+                      className="w-full px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">
+                      XP (LVL {computePlayerLevel(editDraft.xp)} · {computePlayerTier(computePlayerLevel(editDraft.xp))})
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editDraft.xp}
+                      onChange={(e) => setEditDraft({ ...editDraft, xp: Number(e.target.value) || 0 })}
+                      className="w-full px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Activeness (0–100)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={editDraft.activeness}
+                      onChange={(e) =>
+                        setEditDraft({ ...editDraft, activeness: Number(e.target.value) || 0 })
+                      }
+                      className="w-full px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Win Streak</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editDraft.winStreak}
+                      onChange={(e) =>
+                        setEditDraft({ ...editDraft, winStreak: Number(e.target.value) || 0 })
+                      }
+                      className="w-full px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Games Played</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editDraft.gamesPlayed}
+                      onChange={(e) =>
+                        setEditDraft({ ...editDraft, gamesPlayed: Number(e.target.value) || 0 })
+                      }
+                      className="w-full px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold mb-1">Games Won</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={editDraft.gamesWon}
+                      onChange={(e) =>
+                        setEditDraft({ ...editDraft, gamesWon: Number(e.target.value) || 0 })
+                      }
+                      className="w-full px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Game IDs & Payout UPI */}
+              <div>
                 <label className="block font-semibold mb-1">Free Fire UID</label>
                 <input
                   type="text"
@@ -2030,63 +2524,109 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 />
               </div>
               <div>
-                <label className="block font-semibold mb-1">KYC Verification</label>
-                <select
-                  value={editDraft.kycStatus}
-                  onChange={(e) =>
-                    setEditDraft({
-                      ...editDraft,
-                      kycStatus: e.target.value as EditUserDraft['kycStatus'],
-                    })
-                  }
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold"
-                >
-                  <option value="verified">Verified</option>
-                  <option value="pending">Pending</option>
-                  <option value="unverified">Unverified</option>
-                </select>
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Tier</label>
-                <select
-                  value={editDraft.tier}
-                  onChange={(e) =>
-                    setEditDraft({
-                      ...editDraft,
-                      tier: e.target.value as EditUserDraft['tier'],
-                    })
-                  }
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold"
-                >
-                  <option value="Bronze">Bronze</option>
-                  <option value="Silver">Silver</option>
-                  <option value="Gold">Gold</option>
-                  <option value="Platinum">Platinum</option>
-                </select>
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Coins Balance</label>
+                <label className="block font-semibold mb-1">WePlay ID</label>
                 <input
-                  type="number"
-                  value={editDraft.coinsBalance}
-                  onChange={(e) =>
-                    setEditDraft({ ...editDraft, coinsBalance: Number(e.target.value) || 0 })
-                  }
+                  type="text"
+                  value={editDraft.wePlayId}
+                  onChange={(e) => setEditDraft({ ...editDraft, wePlayId: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono"
                 />
               </div>
               <div>
-                <label className="block font-semibold mb-1">
-                  XP (Computed LVL {computePlayerLevel(editDraft.xp)} ·{' '}
-                  {computePlayerTier(computePlayerLevel(editDraft.xp))})
-                </label>
+                <label className="block font-semibold mb-1">Payout UPI ID</label>
                 <input
-                  type="number"
-                  value={editDraft.xp}
-                  onChange={(e) => setEditDraft({ ...editDraft, xp: Number(e.target.value) || 0 })}
+                  type="text"
+                  value={editDraft.payoutUpiId}
+                  onChange={(e) => setEditDraft({ ...editDraft, payoutUpiId: e.target.value })}
+                  placeholder="name@upi"
                   className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono"
                 />
               </div>
+
+              {/* Public / Private Profile Privacy Controls */}
+              <div className="sm:col-span-2 p-3.5 rounded-2xl border border-sky-500/30 bg-sky-50/50 dark:bg-sky-950/20 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-extrabold text-xs text-sky-800 dark:text-sky-300 flex items-center gap-1.5">
+                    <Eye className="w-4 h-4" />
+                    <span>Profile Privacy Controls (Public / Private)</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditDraft({
+                          ...editDraft,
+                          privacyPrefs: {
+                            showCity: true,
+                            showBio: true,
+                            showRoomId: true,
+                            showGamingStats: true,
+                          },
+                        })
+                      }
+                      className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-bold"
+                    >
+                      All Public
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditDraft({
+                          ...editDraft,
+                          privacyPrefs: {
+                            showCity: false,
+                            showBio: false,
+                            showRoomId: false,
+                            showGamingStats: false,
+                          },
+                        })
+                      }
+                      className="px-2 py-1 rounded-lg bg-slate-700 text-white text-[10px] font-bold"
+                    >
+                      All Private
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {(
+                    [
+                      { key: 'showCity', label: 'City' },
+                      { key: 'showBio', label: 'Bio' },
+                      { key: 'showRoomId', label: 'Room ID' },
+                      { key: 'showGamingStats', label: 'Gaming Stats' },
+                    ] as const
+                  ).map((item) => {
+                    const isPub = editDraft.privacyPrefs[item.key];
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() =>
+                          setEditDraft({
+                            ...editDraft,
+                            privacyPrefs: {
+                              ...editDraft.privacyPrefs,
+                              [item.key]: !isPub,
+                            },
+                          })
+                        }
+                        className={`p-2 rounded-xl border text-left transition-colors ${
+                          isPub
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-400 text-emerald-800 dark:text-emerald-200'
+                            : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        <div className="font-bold text-[11px]">{item.label}</div>
+                        <div className="text-[10px] font-extrabold mt-0.5 inline-flex items-center gap-1">
+                          {isPub ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                          <span>{isPub ? 'PUBLIC' : 'PRIVATE'}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="sm:col-span-2">
                 <label className="block font-semibold mb-1 flex items-center gap-1.5">
                   <KeyRound className="w-3.5 h-3.5 text-emerald-600" />
@@ -2097,7 +2637,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   minLength={6}
                   value={editDraft.newPassword}
                   onChange={(e) => setEditDraft({ ...editDraft, newPassword: e.target.value })}
-                  placeholder="Optional new password (min 6 chars)"
+                  placeholder="Optional new password (min 6 chars — forces re-login)"
                   className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
                 />
               </div>
@@ -2179,26 +2719,525 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               )}
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingUser(null);
-                  setEditDraft(null);
-                }}
-                className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={savingUser}
-                className="iois-btn bg-emerald-600 hover:bg-emerald-500 text-white"
-              >
-                {savingUser ? 'Saving...' : 'Save Changes'}
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                Changes sync live to this player&apos;s profile instantly.
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingUser(null);
+                    setEditDraft(null);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingUser}
+                  className="iois-btn bg-emerald-600 hover:bg-emerald-500 text-white"
+                >
+                  {savingUser ? 'Syncing...' : 'Save & Sync Live'}
+                </button>
+              </div>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Centered Full Profile Inspector Popup */}
+      {inspectUser && (() => {
+        const rank = joinRankMap.get(inspectUser.uid) || 1;
+        const vip = getMembershipBadge(inspectUser.membershipTier);
+        const priv = inspectUser.privacyPrefs;
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+            <div className="iois-card w-full max-w-2xl max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4">
+              <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <img
+                    src={
+                      inspectUser.avatarUrl && !inspectUser.avatarUrl.startsWith('data:image/svg+xml')
+                        ? inspectUser.avatarUrl
+                        : './assets/rgn-logo.jpg'
+                    }
+                    alt={inspectUser.name}
+                    className={`w-14 h-14 rounded-2xl object-cover bg-slate-950 border-2 shrink-0 ${
+                      inspectUser.membershipTier === 'PREMIUM'
+                        ? 'border-amber-400'
+                        : inspectUser.membershipTier === 'VIP'
+                        ? 'border-violet-500'
+                        : 'border-slate-300 dark:border-slate-700'
+                    }`}
+                  />
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h3 className="text-lg font-extrabold text-slate-900 dark:text-white truncate">
+                        {inspectUser.name}
+                      </h3>
+                      <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md inline-flex items-center gap-1 ${vip.cls}`}>
+                        {inspectUser.membershipTier && inspectUser.membershipTier !== 'FREE' && <Crown className="w-3 h-3" />}
+                        <span>{vip.label}</span>
+                      </span>
+                      <span className="text-[10px] font-mono font-extrabold px-2 py-0.5 rounded-md bg-slate-900 text-amber-300">
+                        JOIN #{String(rank).padStart(2, '0')}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Joined {formatJoinDate(inspectUser.joinedDate)} · Status:{' '}
+                      <strong className="uppercase">{inspectUser.approvalStatus}</strong> · KYC:{' '}
+                      <strong className="uppercase">{inspectUser.kycStatus}</strong>
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInspectUser(null)}
+                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                  <div className="text-[10px] font-bold text-slate-500">LEVEL / TIER</div>
+                  <div className="text-base font-extrabold text-emerald-600 dark:text-emerald-400 font-mono">
+                    LVL {computePlayerLevel(inspectUser.xp || 0)}
+                  </div>
+                  <div className="text-[10px] text-slate-500">{inspectUser.tier}</div>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                  <div className="text-[10px] font-bold text-slate-500">CHARM</div>
+                  <div className="text-base font-extrabold text-pink-600 dark:text-pink-400 font-mono">
+                    {inspectUser.charmPoints || 0}
+                  </div>
+                  <div className="text-[10px] text-slate-500">XP: {inspectUser.xp || 0}</div>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                  <div className="text-[10px] font-bold text-slate-500">GOLD COINS</div>
+                  <div className="text-base font-extrabold text-amber-600 dark:text-amber-400 font-mono">
+                    {inspectUser.coinsBalance}
+                  </div>
+                  <div className="text-[10px] text-slate-500">Active: {inspectUser.activeness ?? 0}%</div>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                  <div className="text-[10px] font-bold text-slate-500">GAMES W / P</div>
+                  <div className="text-base font-extrabold text-slate-900 dark:text-white font-mono">
+                    {inspectUser.gamesWon}/{inspectUser.gamesPlayed}
+                  </div>
+                  <div className="text-[10px] text-slate-500">Streak: {inspectUser.winStreak || 0}</div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                {[
+                  { label: 'Unique Player ID', value: inspectUser.shortUserId },
+                  { label: 'Username', value: inspectUser.username ? `@${inspectUser.username}` : 'Not set' },
+                  { label: 'Fixed Room ID', value: inspectUser.fixedRoomId },
+                  { label: 'Fixed Gaming ID', value: inspectUser.fixedGamingId },
+                  { label: 'Email', value: inspectUser.email },
+                  { label: 'Sponsor / Referred By', value: inspectUser.referredBy || 'Direct Join' },
+                  { label: 'Free Fire UID', value: inspectUser.freeFireUid || '—' },
+                  { label: 'BGMI / PUBG ID', value: inspectUser.pubgBgmiId || '—' },
+                  { label: 'WePlay ID', value: inspectUser.wePlayId || '—' },
+                  { label: 'Payout UPI ID', value: inspectUser.payoutUpiId || '—' },
+                  { label: 'City', value: inspectUser.city || '—' },
+                  { label: 'Title / Badge', value: [inspectUser.equippedTitle, inspectUser.equippedBadge].filter(Boolean).join(' · ') || '—' },
+                ].map((f) => (
+                  <div key={f.label} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/70">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase">{f.label}</div>
+                    <div className="font-mono font-bold text-slate-800 dark:text-slate-100 break-all mt-0.5">{f.value}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-xs">
+                <div className="text-[10px] font-bold text-slate-400 uppercase mb-1">Bio</div>
+                <div className="text-slate-700 dark:text-slate-200">{inspectUser.bio || 'No bio set.'}</div>
+              </div>
+
+              <div className="p-3 rounded-xl border border-sky-500/30 bg-sky-50/40 dark:bg-sky-950/20 space-y-2">
+                <div className="text-[11px] font-extrabold text-sky-800 dark:text-sky-300">
+                  Public / Private Visibility Settings
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                  {[
+                    { label: 'City', on: Boolean(priv?.showCity) },
+                    { label: 'Bio', on: Boolean(priv?.showBio) },
+                    { label: 'Room ID', on: Boolean(priv?.showRoomId) },
+                    { label: 'Gaming Stats', on: Boolean(priv?.showGamingStats) },
+                  ].map((p) => (
+                    <div
+                      key={p.label}
+                      className={`px-2.5 py-1.5 rounded-lg font-bold flex items-center justify-between ${
+                        p.on
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300'
+                          : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                      }`}
+                    >
+                      <span>{p.label}</span>
+                      <span>{p.on ? 'PUB' : 'PRV'}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setInspectUser(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = inspectUser;
+                    setInspectUser(null);
+                    openEditModal(target);
+                  }}
+                  className="iois-btn bg-emerald-600 hover:bg-emerald-500 text-white"
+                >
+                  <Edit3 className="w-4 h-4" />
+                  <span>Edit All / VIP / Privacy</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Direct Centered Summary Popup Modals */}
+      {summaryPopup && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+          <div className="iois-card w-full max-w-3xl max-h-[88dvh] overflow-y-auto p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div>
+                <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
+                  {summaryPopup === 'players' && `All Registered Players (${serverUsers.length}) · By Joining Date`}
+                  {summaryPopup === 'kyc' && `Approved & KYC Verification (${approvedCount} / ${verifiedKycCount})`}
+                  {summaryPopup === 'coin_requests' && `Coin Buy Requests (${paymentSummary.pendingVerification} pending)`}
+                  {summaryPopup === 'slider' && `7-Photo Home Slider (${sliderPhotos.length} / 7)`}
+                  {summaryPopup === 'activity' && `Live Gaming Activity Logs (${activityLogs.length})`}
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {summaryPopup === 'players' && 'Click Full Profile or Edit to update VIP, Level, Charm, Coins, or Public/Private status live.'}
+                  {summaryPopup === 'kyc' && 'Review approved, pending, and KYC verified players in one click.'}
+                  {summaryPopup === 'coin_requests' && 'Approve verified UPI requests to auto-credit coins instantly, or reject invalid UTRs.'}
+                  {summaryPopup === 'slider' && 'Quick preview of active Home Slider highlights.'}
+                  {summaryPopup === 'activity' && 'Most recent live server events.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSummaryPopup(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {summaryPopup === 'players' && (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setUserSortOrder((prev) => (prev === 'oldest' ? 'newest' : 'oldest'))}
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 inline-flex items-center gap-1.5"
+                  >
+                    <ArrowUpDown className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>{userSortOrder === 'oldest' ? 'Sorted: Join #1 → Latest' : 'Sorted: Latest → Join #1'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSummaryPopup(null);
+                      setActiveTab('users');
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-emerald-600 text-white text-xs font-bold"
+                  >
+                    Open Full Players Tab →
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {[...serverUsers]
+                    .sort((a, b) => {
+                      const ta = new Date(a.joinedDate || 0).getTime() || 0;
+                      const tb = new Date(b.joinedDate || 0).getTime() || 0;
+                      return userSortOrder === 'oldest' ? ta - tb : tb - ta;
+                    })
+                    .map((rec) => {
+                      const rank = joinRankMap.get(rec.uid) || 1;
+                      const vip = getMembershipBadge(rec.membershipTier);
+                      const priv = getPrivacyBadge(rec);
+                      return (
+                        <div
+                          key={rec.uid}
+                          className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded bg-slate-900 text-amber-300">
+                                #{String(rank).padStart(2, '0')}
+                              </span>
+                              <span className="text-sm font-extrabold text-slate-900 dark:text-white">
+                                {rec.name}
+                              </span>
+                              <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded ${vip.cls}`}>
+                                {vip.label}
+                              </span>
+                              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${priv.cls}`}>
+                                {priv.label}
+                              </span>
+                            </div>
+                            <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">
+                              {rec.shortUserId} · Joined {formatJoinDate(rec.joinedDate)} · LVL {computePlayerLevel(rec.xp || 0)} · {rec.charmPoints || 0} Charm · {rec.coinsBalance} Coins
+                            </div>
+                          </div>
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setInspectUser(rec)}
+                              className="px-2.5 py-1.5 rounded-lg bg-sky-600 text-white text-[11px] font-bold"
+                            >
+                              Profile
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(rec)}
+                              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold"
+                            >
+                              Edit
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
+
+            {summaryPopup === 'kyc' && (
+              <div className="space-y-2.5">
+                {sortedByJoinDate.map((rec) => (
+                  <div
+                    key={rec.uid}
+                    className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div>
+                      <div className="font-bold text-sm text-slate-900 dark:text-white">
+                        {rec.name} <span className="font-mono text-xs text-slate-500">({rec.shortUserId})</span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Approval: <strong className="uppercase">{rec.approvalStatus}</strong> · KYC:{' '}
+                        <strong className="uppercase">{rec.kycStatus}</strong> · Joined {formatJoinDate(rec.joinedDate)}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {rec.approvalStatus !== 'approved' && (
+                        <button
+                          type="button"
+                          disabled={moderatingUid === rec.uid}
+                          onClick={() => void handleModeratePlayer(rec, 'approved')}
+                          className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-bold disabled:opacity-40"
+                        >
+                          Approve Account
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(rec)}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-700 text-white text-[11px] font-bold"
+                      >
+                        Edit KYC
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {summaryPopup === 'coin_requests' && (
+              <div className="space-y-3">
+                {transferResult && (
+                  <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-700 dark:text-emerald-300 font-semibold">
+                    {transferResult}
+                  </div>
+                )}
+                {transferError && (
+                  <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 font-semibold">
+                    {transferError}
+                  </div>
+                )}
+                {sortedPopupOrders.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-slate-400">
+                    No coin buy requests yet. When any player submits a UPI order, it appears here live!
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {sortedPopupOrders.map((order) => (
+                      <div
+                        key={order.orderId}
+                        className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                          order.status === 'utr_submitted'
+                            ? 'border-amber-400 bg-amber-50/50 dark:bg-amber-950/25'
+                            : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40'
+                        }`}
+                      >
+                        <div className="space-y-1 text-xs">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono font-extrabold text-slate-900 dark:text-white">
+                              {order.orderId}
+                            </span>
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase ${
+                                order.status === 'approved'
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300'
+                                  : order.status === 'rejected'
+                                  ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/80 dark:text-rose-300'
+                                  : 'bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300'
+                              }`}
+                            >
+                              {order.status.replace('_', ' ')}
+                            </span>
+                          </div>
+                          <div className="font-semibold text-slate-800 dark:text-slate-100">
+                            {order.playerName} ({order.shortUserId}) · ₹{order.amountInr} · {order.planTitle}
+                          </div>
+                          <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                            UTR: {order.utrNumber || 'Not submitted yet'} · {formatJoinDate(order.createdAt)}
+                          </div>
+                        </div>
+                        {(order.status === 'utr_submitted' || order.status === 'pending_payment') && (
+                          <div className="flex gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={verifyingOrderId === order.orderId}
+                              onClick={() => void handleVerifyPaymentOrder(order, 'approved')}
+                              className="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold disabled:opacity-40"
+                            >
+                              {verifyingOrderId === order.orderId ? 'Crediting...' : 'Approve & Credit'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={verifyingOrderId === order.orderId}
+                              onClick={() => {
+                                setRejectOrderTarget(order);
+                                setRejectOrderReason('');
+                              }}
+                              className="px-3 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold disabled:opacity-40"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="flex justify-end pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSummaryPopup(null);
+                      setActiveTab('payments_desk');
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white text-xs font-bold"
+                  >
+                    Open Full Payments &amp; Direct Coin Transfer Desk →
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {summaryPopup === 'slider' && (
+              <div className="space-y-4">
+                {sliderPhotos.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-slate-400">
+                    No slider photos uploaded yet.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {sliderPhotos.map((photo, idx) => (
+                      <div key={photo.id} className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-900">
+                        <img src={photo.imageUrl} alt={photo.title} className="w-full h-36 object-cover" />
+                        <div className="p-2.5 text-xs font-bold text-white flex items-center justify-between">
+                          <span className="truncate">#{idx + 1} · {photo.title || 'Slide'}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="flex flex-wrap justify-end gap-2">
+                  {onPreviewSlider && sliderPhotos.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSummaryPopup(null);
+                        onPreviewSlider();
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold"
+                    >
+                      Preview Live Popup
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSummaryPopup(null);
+                      setActiveTab('slider_gaming');
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold"
+                  >
+                    Open Slider Manager →
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {summaryPopup === 'activity' && (
+              <div className="space-y-2.5">
+                {activityLogs.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-slate-400">No activity logs recorded yet.</div>
+                ) : (
+                  activityLogs.slice(0, 40).map((log) => (
+                    <div
+                      key={log.id}
+                      className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <span className="font-bold text-slate-900 dark:text-white">
+                          {log.userName} ({log.shortUserId}) · {log.action}
+                        </span>
+                        <span className="text-[10px] font-mono text-slate-400">
+                          {formatJoinDate(log.timestamp)}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        {log.details}
+                      </div>
+                    </div>
+                  ))
+                )}
+                <div className="flex justify-end pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSummaryPopup(null);
+                      setActiveTab('activity');
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white text-xs font-bold"
+                  >
+                    Open Full Activity Logs →
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

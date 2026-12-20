@@ -60,7 +60,6 @@ import { RGN_LOGO_URL, resolvePlayerAvatar, xpForNextLevel } from '../services/s
 import { getAvatarFrameClass } from '../utils/avatarStudio';
 import { soundEngine } from '../utils/sound';
 import { BrandLogo } from './BrandLogo';
-import { PlayerProfileDashboard } from './PlayerProfileDashboard';
 import type { ArenaGameTab } from './GamingArena';
 import type { AuthModalTab } from './AuthModal';
 
@@ -115,7 +114,7 @@ interface HomeDashboardProps {
 }
 
 type VisitorTab = 'login' | 'register';
-type HomeModalType = 'ranking' | 'friends' | 'coins' | 'events' | null;
+type HomeModalType = 'ranking' | 'friends' | 'coins' | 'events' | 'explore' | null;
 
 interface GameLobbyTile {
   id: string;
@@ -912,9 +911,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 if (onOpenPlayerDashboard) {
                   onOpenPlayerDashboard();
                 } else {
-                  document
-                    .getElementById('me-profile-section')
-                    ?.scrollIntoView({ behavior: 'smooth' });
+                  onOpenAuth('profile');
                 }
               },
             },
@@ -1375,8 +1372,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </div>
         </div>
 
-        {/* Recently Played Mini Strip (3D Option Chips) */}
-        <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-1.5 pt-0.5">
+        {/* Recently Played Mini Strip (3D Option Chips — Zero Side Scroll) */}
+        <div className="flex flex-wrap items-center gap-2 pb-1.5 pt-0.5">
           <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
             Recently played:
           </span>
@@ -1480,120 +1477,111 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         </div>
       </section>
 
-      {/* 4. Screenshot-Matched "Explore" Player & Live Room Directory (Strictly Fictional Handles) */}
-      <section id="explore-section" className="iois-card p-3.5 sm:p-5 space-y-3">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2">
-            <h2 className="text-lg sm:text-xl font-black tracking-tight text-slate-900 dark:text-white">
-              Explore
-            </h2>
-            {gpsEnabled && gpsCityLabel && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
-                <MapPin className="w-3 h-3" />
-                <span>{gpsCityLabel}</span>
-              </span>
-            )}
-          </div>
+      {/* 4. Direct System Launchers (Separate Pages / Popups — Zero Long Page Stacking) */}
+      <section className="iois-card p-3.5 sm:p-4 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm sm:text-base font-black tracking-tight text-slate-900 dark:text-white">
+            More Systems (Open Directly)
+          </h2>
+          <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+            Separate Page / Popup
+          </span>
+        </div>
 
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
           <button
             type="button"
-            onClick={handleToggleGpsExplore}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors"
+            onClick={() => requireLogin(() => setActiveModal('explore'), 'Explore Players')}
+            className="btn-3d btn-3d-light p-3 rounded-2xl bg-gradient-to-b from-white to-slate-100 dark:from-slate-800 dark:to-slate-900 border border-slate-200 dark:border-slate-700 text-left flex flex-col gap-1.5 hover:border-emerald-400"
           >
-            <MapPin className="w-3.5 h-3.5 text-emerald-500" />
-            <span>
-              {gpsEnabled ? 'Showing nearby · Show all' : 'Enable GPS to explore more >'}
-            </span>
+            <div className="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+              <Search className="w-4 h-4" />
+            </div>
+            <div className="text-xs font-extrabold text-slate-900 dark:text-white leading-tight">
+              Explore Players
+            </div>
+            <div className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-tight">
+              Open popup · Live rooms
+            </div>
           </button>
-        </div>
 
-        {/* Vertical Player Directory Rows matching screenshot */}
-        <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-          {explorePlayers.map((player) => (
+          {siteConfig.voice3dEnabled && (
             <button
-              key={player.id}
               type="button"
-              onClick={() =>
-                requireLogin(() => {
-                  setSelectedExplorePlayer(player);
-                }, player.handle)
-              }
-              className="w-full py-2.5 sm:py-3 flex items-center justify-between gap-3 text-left hover:bg-slate-50/90 dark:hover:bg-slate-800/50 rounded-xl px-1.5 transition-colors"
+              onClick={() => requireLogin(() => onNavigateTab('voice3d'), 'Voice Room')}
+              className="btn-3d btn-3d-light p-3 rounded-2xl bg-gradient-to-b from-white to-slate-100 dark:from-slate-800 dark:to-slate-900 border border-slate-200 dark:border-slate-700 text-left flex flex-col gap-1.5 hover:border-sky-400"
             >
-              <div className="flex items-center gap-3 min-w-0">
-                {/* Circular Avatar */}
-                <div
-                  className={`relative w-11 h-11 rounded-full bg-gradient-to-br ${player.avatarGradient} flex items-center justify-center text-white font-black text-sm shadow-sm shrink-0`}
-                >
-                  <span>{player.handle.replace(/^@/, '').slice(0, 2).toUpperCase()}</span>
-                  <span
-                    aria-hidden="true"
-                    className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-400 border-2 border-white dark:border-slate-900"
-                  />
-                </div>
-
-                {/* Handle + status */}
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                    <span className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white break-words">
-                      {player.handle}
-                    </span>
-                    <span className="text-[10px] font-mono text-slate-400 shrink-0">
-                      Lv.{player.level}
-                    </span>
-                  </div>
-                  <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 leading-snug break-words">
-                    {player.status}
-                  </p>
-                </div>
+              <div className="w-8 h-8 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center">
+                <Mic className="w-4 h-4" />
               </div>
-
-              {/* Right Mint-Green Live Room Status Pill matching screenshot */}
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200/80 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[10.5px] sm:text-[11px] font-bold whitespace-nowrap shrink-0">
-                <Signal className="w-3 h-3 text-emerald-500 shrink-0" />
-                <span>{player.roomLabel}</span>
-              </span>
+              <div className="text-xs font-extrabold text-slate-900 dark:text-white leading-tight">
+                Voice Rooms
+              </div>
+              <div className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-tight">
+                Open 9-Mic stage
+              </div>
             </button>
-          ))}
-        </div>
+          )}
 
-        <div className="pt-1 flex items-center justify-center">
           <button
             type="button"
-            onClick={() =>
-              requireLogin(() => setExploreExpanded((prev) => !prev), 'More Explore Players')
-            }
-            className="btn-3d btn-3d-light inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-gradient-to-b from-white to-slate-100 dark:from-slate-800 dark:to-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-extrabold text-slate-800 dark:text-slate-100"
+            onClick={() => requireLogin(() => onNavigateTab('arena'), 'Arena')}
+            className="btn-3d btn-3d-light p-3 rounded-2xl bg-gradient-to-b from-white to-slate-100 dark:from-slate-800 dark:to-slate-900 border border-slate-200 dark:border-slate-700 text-left flex flex-col gap-1.5 hover:border-amber-400"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>{exploreExpanded ? 'Show fewer players' : 'Release to load more'}</span>
+            <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+              <Gamepad2 className="w-4 h-4" />
+            </div>
+            <div className="text-xs font-extrabold text-slate-900 dark:text-white leading-tight">
+              Gaming Arena
+            </div>
+            <div className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-tight">
+              All live games
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => requireLogin(() => onNavigateTab('remotedesk'), 'Rainaksh Desk')}
+            className="btn-3d btn-3d-light p-3 rounded-2xl bg-gradient-to-b from-white to-slate-100 dark:from-slate-800 dark:to-slate-900 border border-slate-200 dark:border-slate-700 text-left flex flex-col gap-1.5 hover:border-rose-400"
+          >
+            <div className="w-8 h-8 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+              <Signal className="w-4 h-4" />
+            </div>
+            <div className="text-xs font-extrabold text-slate-900 dark:text-white leading-tight">
+              Rainaksh Desk
+            </div>
+            <div className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-tight">
+              Screen share page
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (!isPlayerLoggedIn) {
+                onOpenAuth('login');
+                return;
+              }
+              if (onOpenPlayerDashboard) {
+                onOpenPlayerDashboard();
+              } else {
+                onOpenAuth('profile');
+              }
+            }}
+            className="btn-3d btn-3d-light p-3 rounded-2xl bg-gradient-to-b from-white to-slate-100 dark:from-slate-800 dark:to-slate-900 border border-slate-200 dark:border-slate-700 text-left flex flex-col gap-1.5 hover:border-violet-400 col-span-2 sm:col-span-1"
+          >
+            <div className="w-8 h-8 rounded-xl bg-violet-500/15 text-violet-600 dark:text-violet-400 flex items-center justify-center">
+              <ShieldCheck className="w-4 h-4" />
+            </div>
+            <div className="text-xs font-extrabold text-slate-900 dark:text-white leading-tight">
+              {isPlayerLoggedIn ? 'My Profile & ID' : 'Log In / Join'}
+            </div>
+            <div className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-tight">
+              {isPlayerLoggedIn ? user.shortUserId : 'Open account popup'}
+            </div>
           </button>
         </div>
       </section>
-
-      {/* 5. Logged-In Verified Profile / Edit / Privacy / Themes Hub (Bottom login/register removed as requested) */}
-      {isPlayerLoggedIn && (
-        <PlayerProfileDashboard
-          user={user}
-          coinsBalance={coinsBalance}
-          profileMeta={profileMeta}
-          playerToken={playerToken}
-          isAdminAuthorized={isAdminAuthorized}
-          friends={friends}
-          wallpapers={wallpapers}
-          activeWallpaper={activeWallpaper}
-          onQuickSelectWallpaper={onQuickSelectWallpaper}
-          onApplyServerUser={onApplyServerUser}
-          onUpdateLocalProfileMeta={onUpdateLocalProfileMeta}
-          onNotify={onNotify}
-          onOpenProfileEditor={onOpenProfileEditor}
-          onOpenAuth={onOpenAuth}
-          onOpenWallpaperStudio={onOpenWallpaperStudio}
-          onNavigateTab={onNavigateTab}
-          onLogoutPlayer={onLogoutPlayer}
-          onOpenEditProfile={onOpenEditProfile}
-        />
-      )}
 
       {/* ========================================================================
           INTERACTIVE POPUP MODALS FOR EVERY HOME SCREEN OPTION (LOGGED-IN ONLY)
@@ -2064,6 +2052,108 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   Add Squad
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 6: Explore Players & Live Rooms Popup Modal */}
+      {isPlayerLoggedIn && activeModal === 'explore' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+          <div className="coin-flip-popup-card bg-white dark:bg-slate-900 rounded-3xl max-w-lg w-full max-h-[86dvh] overflow-hidden border border-emerald-200 dark:border-emerald-800 shadow-2xl flex flex-col">
+            <div className="px-5 py-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2.5">
+                <Search className="w-5 h-5 text-emerald-100" />
+                <div>
+                  <h3 className="text-base font-black">Explore Players &amp; Live Rooms</h3>
+                  <p className="text-[11px] text-emerald-100">
+                    Tap any player to jump into their room or squad
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveModal(null)}
+                aria-label="Close explore modal"
+                className="p-2 rounded-xl bg-white/15 hover:bg-white/25 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3 overflow-y-auto">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                {gpsEnabled && gpsCityLabel ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold">
+                    <MapPin className="w-3.5 h-3.5" />
+                    <span>{gpsCityLabel}</span>
+                  </span>
+                ) : (
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    Active rooms &amp; community players
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={handleToggleGpsExplore}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline"
+                >
+                  <MapPin className="w-3.5 h-3.5" />
+                  <span>{gpsEnabled ? 'Show all' : 'Nearby GPS'}</span>
+                </button>
+              </div>
+
+              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                {explorePlayers.map((player) => (
+                  <button
+                    key={player.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveModal(null);
+                      setSelectedExplorePlayer(player);
+                    }}
+                    className="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded-xl px-2 transition-colors"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={`relative w-10 h-10 rounded-full bg-gradient-to-br ${player.avatarGradient} flex items-center justify-center text-white font-black text-xs shadow-sm shrink-0`}
+                      >
+                        <span>{player.handle.replace(/^@/, '').slice(0, 2).toUpperCase()}</span>
+                        <span
+                          aria-hidden="true"
+                          className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-white dark:border-slate-900"
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-1.5">
+                          <span className="text-xs font-extrabold text-slate-900 dark:text-white break-words">
+                            {player.handle}
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-400">
+                            Lv.{player.level}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug break-words">
+                          {player.status}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-bold whitespace-nowrap shrink-0">
+                      <Signal className="w-3 h-3 text-emerald-500 shrink-0" />
+                      <span>{player.roomLabel}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setExploreExpanded((prev) => !prev)}
+                className="w-full min-h-[40px] rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>{exploreExpanded ? 'Show fewer players' : 'Load more players'}</span>
+              </button>
             </div>
           </div>
         </div>

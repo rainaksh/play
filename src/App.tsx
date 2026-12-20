@@ -6,6 +6,7 @@ import {
   Compass,
   ExternalLink,
   Gamepad2,
+  Gift,
   Home,
   LayoutGrid,
   Lock,
@@ -28,6 +29,9 @@ import { LiveWallpaperLayer } from './components/LiveWallpaperLayer';
 import { CoinFlipIntroStage } from './components/CoinFlipIntroStage';
 import { CoinFlipLogoBurstOverlay, triggerCoinFlipBurst } from './components/CoinFlipLogoBurst';
 import { ControlUnlockModal } from './components/ControlUnlockModal';
+import { LiveGiftOverlay } from './components/LiveGiftOverlay';
+import { BottomGiftSheet } from './components/BottomGiftSheet';
+import { GiftComboLauncher } from './components/GiftComboLauncher';
 import type { ArenaGameTab } from './components/GamingArena';
 import type { AuthModalTab } from './components/AuthModal';
 import type { MissionClaimPayload } from './components/MissionControl';
@@ -254,6 +258,7 @@ export default function App() {
   const [showProfileDashboard, setShowProfileDashboard] = useState(false);
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [giftModalOpen, setGiftModalOpen] = useState(false);
+  const [showBottomGiftSheet, setShowBottomGiftSheet] = useState(false);
   const [isGoldShopOpen, setIsGoldShopOpen] = useState(false);
   const [toastAlert, setToastAlert] = useState<string | null>(null);
 
@@ -327,6 +332,13 @@ export default function App() {
       setActiveTab('home');
     }
   }, [sessionChecked, activeTab, isAdminAuthorized, setActiveTab]);
+
+  // Always open every dedicated page/tab/profile view right at the top (no hunting up/down)
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [activeTab, showProfileDashboard, showEditProfile]);
 
   const handleSelectWallpaperForScreen = (screenId: PlatformScreenId, wallpaperId: string) => {
     setWallpaperState((prev) => ({ ...prev, activeId: wallpaperId }));
@@ -766,9 +778,21 @@ export default function App() {
               xp?: number;
               level?: number;
               charmPoints?: number;
+              tier?: 'Bronze' | 'Silver' | 'Gold' | 'Platinum';
+              membershipTier?: 'FREE' | 'VIP' | 'PREMIUM';
+              activeness?: number;
+              gamesPlayed?: number;
+              gamesWon?: number;
+              winStreak?: number;
               approvalStatus?: 'pending' | 'approved' | 'rejected';
               rejectionReason?: string;
               firstRechargeClaimed?: boolean;
+              privacyPrefs?: {
+                showCity: boolean;
+                showBio: boolean;
+                showRoomId: boolean;
+                showGamingStats: boolean;
+              };
               status?: string;
               orderId?: string;
               fulfilledRewardsSummary?: string;
@@ -784,9 +808,40 @@ export default function App() {
           if (typeof p.coinsBalance === 'number') {
             setCoinsBalance(Math.max(0, Math.floor(p.coinsBalance)));
           }
-          if (p.approvalStatus || typeof p.firstRechargeClaimed === 'boolean') {
+          const hasProfilePatch =
+            p.approvalStatus ||
+            typeof p.firstRechargeClaimed === 'boolean' ||
+            typeof p.xp === 'number' ||
+            typeof p.level === 'number' ||
+            typeof p.charmPoints === 'number' ||
+            p.tier !== undefined ||
+            p.membershipTier !== undefined ||
+            typeof p.activeness === 'number' ||
+            typeof p.gamesPlayed === 'number' ||
+            typeof p.gamesWon === 'number' ||
+            typeof p.winStreak === 'number';
+          if (hasProfilePatch) {
             setUser((prev) => ({
               ...prev,
+              ...(typeof p.xp === 'number' ? { xp: Math.max(0, Math.floor(p.xp)) } : {}),
+              ...(typeof p.level === 'number' ? { level: Math.max(1, Math.floor(p.level)) } : {}),
+              ...(typeof p.charmPoints === 'number'
+                ? { charmPoints: Math.max(0, Math.floor(p.charmPoints)) }
+                : {}),
+              ...(p.tier ? { tier: p.tier } : {}),
+              ...(p.membershipTier ? { membershipTier: p.membershipTier } : {}),
+              ...(typeof p.activeness === 'number'
+                ? { activeness: Math.max(0, Math.min(100, Math.floor(p.activeness))) }
+                : {}),
+              ...(typeof p.gamesPlayed === 'number'
+                ? { gamesPlayed: Math.max(0, Math.floor(p.gamesPlayed)) }
+                : {}),
+              ...(typeof p.gamesWon === 'number'
+                ? { gamesWon: Math.max(0, Math.floor(p.gamesWon)) }
+                : {}),
+              ...(typeof p.winStreak === 'number'
+                ? { winStreak: Math.max(0, Math.floor(p.winStreak)) }
+                : {}),
               ...(p.approvalStatus ? { approvalStatus: p.approvalStatus } : {}),
               ...(p.rejectionReason !== undefined
                 ? { rejectionReason: p.rejectionReason }
@@ -1127,12 +1182,6 @@ export default function App() {
       };
     });
 
-    if (firebaseUser) {
-      FirestoreService.updateUserProfileFields(firebaseUser.uid, {
-        coinsBalance: nextCoins,
-      }).catch(() => {});
-    }
-
     void LiveApi.awardGameProgress({
       userId: user.id,
       userName: user.name,
@@ -1247,7 +1296,7 @@ export default function App() {
     setActiveTab('home');
     setShowEditProfile(false);
     setShowProfileDashboard(true);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'auto' });
     triggerNotification(
       `Welcome ${serverUser.name}`,
       `Verified ID: ${serverUser.shortUserId} · Room: ${serverUser.fixedRoomId} · Gaming ID: ${serverUser.fixedGamingId}`,
@@ -1624,9 +1673,10 @@ export default function App() {
                   onLogoutPlayer={handlePlayerLogout}
                   onOpenEditProfile={() => {
                     setShowEditProfile(true);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                    window.scrollTo({ top: 0, behavior: 'auto' });
                   }}
                   onOpenGoldShop={() => setIsGoldShopOpen(true)}
+                  onOpenGiftSheet={() => setShowBottomGiftSheet(true)}
                   onClose={() => setShowProfileDashboard(false)}
                   isFullView
                 />
@@ -1680,7 +1730,7 @@ export default function App() {
                       setActiveTab('home');
                       setShowEditProfile(false);
                       setShowProfileDashboard(true);
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                      window.scrollTo({ top: 0, behavior: 'auto' });
                     }}
                     onOpenEditProfile={() => {
                       if (!isPlayerLoggedIn) {
@@ -1690,7 +1740,7 @@ export default function App() {
                       setActiveTab('home');
                       setShowProfileDashboard(true);
                       setShowEditProfile(true);
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                      window.scrollTo({ top: 0, behavior: 'auto' });
                     }}
                     onOpenGoldShop={() => {
                       if (!isPlayerLoggedIn) {
@@ -1829,7 +1879,7 @@ export default function App() {
                 soundEngine.playClick();
                 if (item.id === 'menu') {
                   setIsMenuOpen((prev) => !prev);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                  window.scrollTo({ top: 0, behavior: 'auto' });
                   return;
                 }
                 setIsMenuOpen(false);
@@ -1837,7 +1887,7 @@ export default function App() {
                   setShowEditProfile(false);
                   setShowProfileDashboard(false);
                   setActiveTab('home');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                  window.scrollTo({ top: 0, behavior: 'auto' });
                   return;
                 }
                 if (!isPlayerLoggedIn) {
@@ -1848,7 +1898,7 @@ export default function App() {
                   setShowEditProfile(false);
                   setActiveTab('home');
                   setShowProfileDashboard(true);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                  window.scrollTo({ top: 0, behavior: 'auto' });
                   return;
                 }
                 handleTabSwitch(item.id);
@@ -2052,6 +2102,53 @@ export default function App() {
       />
 
       <CoinFlipLogoBurstOverlay />
+      <LiveGiftOverlay currentUserId={user.id} />
+      {isPlayerLoggedIn && (
+        <GiftComboLauncher
+          user={user}
+          coinsBalance={coinsBalance}
+          playerToken={playerToken}
+          onApplyServerUser={applyServerUserRecord}
+          onNotify={(title, msg, type) =>
+            triggerNotification(title, msg, type || 'reward')
+          }
+          onOpenGoldShop={() => setIsGoldShopOpen(true)}
+        />
+      )}
+
+      {/* Global Quick Gift Icon Button (Slides Gift List Up from Bottom) */}
+      {isPlayerLoggedIn && activeTab !== 'voice' && activeTab !== 'admin' && (
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playClick();
+            setShowBottomGiftSheet(true);
+          }}
+          aria-label="Open Gifts Drawer"
+          title="Send Gift & Flirt"
+          className="fixed right-3 bottom-[max(8.75rem,calc(7.75rem+env(safe-area-inset-bottom)))] z-30 w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-500 via-pink-500 to-amber-500 text-white shadow-[0_10px_28px_-6px_rgba(244,63,94,0.65)] border-2 border-white/60 flex items-center justify-center hover:scale-105 active:scale-95 transition-transform"
+        >
+          <Gift className="w-5 h-5" />
+        </button>
+      )}
+
+      {/* Global Bottom-Sheet Slide-Up Gifts Drawer */}
+      <BottomGiftSheet
+        isOpen={showBottomGiftSheet && isPlayerLoggedIn}
+        onClose={() => setShowBottomGiftSheet(false)}
+        user={user}
+        coinsBalance={coinsBalance}
+        playerToken={playerToken}
+        onApplyServerUser={applyServerUserRecord}
+        onNotify={(title, msg, type) =>
+          triggerNotification(
+            title,
+            msg,
+            type === 'system' || type === 'message' ? 'social' : type || 'reward'
+          )
+        }
+        onOpenGoldShop={() => setIsGoldShopOpen(true)}
+      />
 
       {controlUnlockOpen && canShowControlButton && (
         <ControlUnlockModal

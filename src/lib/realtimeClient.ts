@@ -877,24 +877,77 @@ export const LiveApi = {
     });
   },
 
-  sendVirtualGift(payload: {
-    fromUid: string;
-    toUid?: string;
-    toName: string;
-    giftId: string;
-    giftName: string;
-    giftIcon: string;
-    costCoins: number;
-    charmBoost: number;
-    comboCount?: number;
-  }): Promise<{
+  sendVirtualGift(
+    payload: {
+      fromUid: string;
+      toUid?: string;
+      toName: string;
+      giftId: string;
+      giftName: string;
+      giftIcon: string;
+      costCoins: number;
+      charmBoost: number;
+      comboCount?: number;
+      flirtLine?: string;
+      isPrivate?: boolean;
+      roomId?: string;
+    },
+    playerToken?: string | null
+  ): Promise<{
     user: ServerUserRecord;
     refundedCoins: number;
+    receiverCoins: number;
+    senderNetDeduct: number;
+    grossCost: number;
+    platformFee: number;
+    charmGain: number;
+    comboStreak?: number;
     comboMessage?: string;
+    liveGiftEvent: {
+      id: string;
+      roomId?: string;
+      fromUid: string;
+      fromName: string;
+      fromShortId?: string;
+      toUid?: string;
+      toName: string;
+      toShortId?: string;
+      toAvatarUrl?: string;
+      giftId: string;
+      giftName: string;
+      giftIcon: string;
+      category?: 'flirt' | 'romantic' | 'party' | 'luxury';
+      quantity: number;
+      comboStreak?: number;
+      isPrivate?: boolean;
+      flirtLine: string;
+      grossCost: number;
+      senderCashbackPct: number;
+      senderCashback: number;
+      senderNetDeduct: number;
+      senderBalanceAfter: number;
+      receiverReturnPct: number;
+      receiverCoins: number;
+      receiverBalanceAfter?: number;
+      platformFee: number;
+      charmGain: number;
+      timestamp: string;
+    };
   }> {
     return jsonRequest('/api/gifts/send', {
       method: 'POST',
+      headers: playerToken ? { Authorization: `Bearer ${playerToken}` } : undefined,
       body: JSON.stringify(payload),
+    });
+  },
+
+  activateVip(
+    playerToken: string
+  ): Promise<{ user: ServerUserRecord; vipLevel: number; message: string }> {
+    return jsonRequest('/api/vip/activate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${playerToken}` },
+      body: JSON.stringify({}),
     });
   },
 
@@ -1380,6 +1433,14 @@ export const LiveApi = {
   }> {
     return jsonRequest('/api/admin/dashboard', {
       headers: { Authorization: `Bearer ${adminToken}` },
+      timeoutMs: 15000,
+    });
+  },
+
+  exportAdminBackup(adminToken: string): Promise<Record<string, unknown>> {
+    return jsonRequest('/api/admin/backup-export', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      timeoutMs: 20000,
     });
   },
 

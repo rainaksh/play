@@ -89,7 +89,7 @@ export const VIRTUAL_GIFTS: VirtualGift[] = [
 const AVATAR_PRESETS: { label: string; url: string }[] = [
   {
     label: 'RGN Official Logo',
-    url: '/assets/rgn-logo.jpg',
+    url: './assets/rgn-logo.jpg',
   },
   {
     label: 'Classic Studio',
@@ -227,7 +227,7 @@ export const GiftAndProfileModal: React.FC<GiftAndProfileModalProps> = ({
         </div>
 
         {/* Sub-tabs */}
-        <div className="flex overflow-x-auto scrollbar-none border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 text-xs font-semibold shrink-0">
+        <div className="grid grid-cols-2 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 text-xs font-semibold shrink-0">
           <button
             type="button"
             onClick={() => setModalTab('avatar_studio')}
@@ -505,7 +505,7 @@ export const GiftAndProfileModal: React.FC<GiftAndProfileModalProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        onUpdateAvatar('/assets/rgn-logo.jpg');
+                        onUpdateAvatar('./assets/rgn-logo.jpg');
                         setAvatarSavedMsg('Official RGN platform logo set as your profile photo!');
                         soundEngine.playChime();
                       }}

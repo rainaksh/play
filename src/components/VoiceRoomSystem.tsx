@@ -45,6 +45,7 @@ import { LiveApi, realtimeHub, type RoomSnapshot } from '../lib/realtimeClient';
 import { getAvatarFrameClass } from '../utils/avatarStudio';
 import { soundEngine } from '../utils/sound';
 import { resolvePlayerAvatar } from '../services/storage';
+import { BottomGiftSheet, type GiftRecipientOption } from './BottomGiftSheet';
 
 interface VoiceRoomSystemProps {
   user: UserProfile;
@@ -61,15 +62,6 @@ interface VoiceRoomSystemProps {
   onOpenGoldShop: () => void;
 }
 
-interface GiftCatalogEntry {
-  id: string;
-  name: string;
-  icon: string;
-  costCoins: number;
-  charmBoost: number;
-  badgeColor: string;
-}
-
 interface FloatingEmote {
   id: string;
   emoji: string;
@@ -84,15 +76,6 @@ interface OnlineTrackItem {
   previewUrl: string;
   artworkUrl?: string;
 }
-
-const VOICE_GIFT_CATALOG: GiftCatalogEntry[] = [
-  { id: 'rose', name: 'Red Rose', icon: '🌹', costCoins: 10, charmBoost: 15, badgeColor: 'from-rose-500 to-pink-500' },
-  { id: 'mic_glow', name: 'Golden Mic', icon: '🎤', costCoins: 30, charmBoost: 45, badgeColor: 'from-amber-400 to-orange-500' },
-  { id: 'perfume', name: 'Crystal Perfume', icon: '💎', costCoins: 60, charmBoost: 95, badgeColor: 'from-cyan-400 to-sky-500' },
-  { id: 'crown', name: 'Party Crown', icon: '👑', costCoins: 150, charmBoost: 240, badgeColor: 'from-yellow-400 to-amber-500' },
-  { id: 'supercar', name: 'Neon Supercar', icon: '🏎️', costCoins: 500, charmBoost: 850, badgeColor: 'from-emerald-400 to-teal-500' },
-  { id: 'yacht', name: 'Royal Yacht', icon: '🛥️', costCoins: 1200, charmBoost: 2100, badgeColor: 'from-indigo-500 to-violet-600' },
-];
 
 const QUICK_REACTIONS = ['👏', '🔥', '😂', '❤️', '👑', '🎉', '🎤', '💎'];
 
@@ -174,8 +157,6 @@ export const VoiceRoomSystem: React.FC<VoiceRoomSystemProps> = ({
   const [selectedSeatNum, setSelectedSeatNum] = useState<number | null>(null);
   const [showGiftDrawer, setShowGiftDrawer] = useState(false);
   const [giftTargetSeat, setGiftTargetSeat] = useState<LiveRoomSeat | null>(null);
-  const [giftComboCount, setGiftComboCount] = useState(1);
-  const [giftSending, setGiftSending] = useState(false);
 
   // Create / Host & Room Settings modal
   const [showCreateRoomModal, setShowCreateRoomModal] = useState(false);
@@ -619,51 +600,24 @@ export const VoiceRoomSystem: React.FC<VoiceRoomSystemProps> = ({
     });
   };
 
-  const handleSendGift = async (gift: GiftCatalogEntry) => {
-    const totalCost = gift.costCoins * giftComboCount;
-    if (coinsBalance < totalCost) {
-      onNotify('Not Enough Gold Coins', `Need ${totalCost} Gold Coins to send ${gift.name}. Top up in Gold Shop!`, 'reward');
-      onOpenGoldShop();
-      return;
+  const giftRecipients: GiftRecipientOption[] = useMemo(() => {
+    const list: GiftRecipientOption[] = snapshot.seats.map((s) => ({
+      uid: s.userId,
+      name: s.occupantName,
+      seatLabel: `#${s.seatNumber}`,
+    }));
+    if (
+      snapshot.hostUid &&
+      snapshot.hostUid !== 'system' &&
+      !list.some((r) => r.uid === snapshot.hostUid)
+    ) {
+      list.unshift({ uid: snapshot.hostUid, name: snapshot.hostName || 'Room Host', seatLabel: 'HOST' });
     }
-    const targetName = giftTargetSeat?.occupantName || snapshot.hostName || 'Party Stage';
-    const targetUid = giftTargetSeat?.userId || (snapshot.hostUid !== 'system' ? snapshot.hostUid : undefined);
-    setGiftSending(true);
-    try {
-      const res = await LiveApi.sendVirtualGift({
-        fromUid: user.id,
-        toUid: targetUid,
-        toName: targetName,
-        giftId: gift.id,
-        giftName: gift.name,
-        giftIcon: gift.icon,
-        costCoins: gift.costCoins,
-        charmBoost: gift.charmBoost,
-        comboCount: giftComboCount,
-      });
-      if (res.user) {
-        onApplyServerUser(res.user);
-      }
-      realtimeHub.send('room:gift_event', {
-        roomId: currentRoomId,
-        fromUid: user.id,
-        fromName: user.name,
-        toUid: targetUid,
-        toName: targetName,
-        giftId: gift.id,
-        giftName: gift.name,
-        giftIcon: gift.icon,
-        costCoins: totalCost,
-        comboCount: giftComboCount,
-      });
-      soundEngine.playCashSound();
-      setShowGiftDrawer(false);
-    } catch (err) {
-      onNotify('Gift Failed', err instanceof Error ? err.message : 'Unable to send gift right now.', 'security');
-    } finally {
-      setGiftSending(false);
+    if (list.length === 0) {
+      list.push({ uid: undefined, name: snapshot.hostName || 'Party Stage' });
     }
-  };
+    return list;
+  }, [snapshot.seats, snapshot.hostUid, snapshot.hostName]);
 
   const handleCreateRoomSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -902,6 +856,7 @@ export const VoiceRoomSystem: React.FC<VoiceRoomSystemProps> = ({
               <img
                 src={resolvePlayerAvatar(occupant.avatarUrl)}
                 alt={occupant.occupantName}
+                data-gift-target-uid={occupant.userId}
                 referrerPolicy="no-referrer"
                 className="w-full h-full rounded-full object-cover select-none"
               />
@@ -1082,7 +1037,7 @@ export const VoiceRoomSystem: React.FC<VoiceRoomSystemProps> = ({
           </div>
 
           {/* Category Filter Strip */}
-          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-1">
+          <div className="flex flex-wrap items-center gap-1.5 pb-1">
             {CATEGORIES.map((cat) => (
               <button
                 key={cat}
@@ -1331,7 +1286,7 @@ export const VoiceRoomSystem: React.FC<VoiceRoomSystemProps> = ({
               </div>
 
               {/* Quick Floating Emotes Strip */}
-              <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
+              <div className="flex flex-wrap items-center gap-1">
                 {QUICK_REACTIONS.slice(0, 5).map((emoji) => (
                   <button
                     key={emoji}
@@ -1349,7 +1304,6 @@ export const VoiceRoomSystem: React.FC<VoiceRoomSystemProps> = ({
                 type="button"
                 onClick={() => {
                   setGiftTargetSeat(snapshot.seats.find((s) => s.userId !== user.id) || hostSeatData);
-                  setGiftComboCount(1);
                   setShowGiftDrawer(true);
                 }}
                 className="min-h-[44px] px-3.5 rounded-2xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-400 hover:to-pink-400 text-white font-black text-xs inline-flex items-center gap-1.5 shadow-md whitespace-nowrap shrink-0"
@@ -1361,11 +1315,11 @@ export const VoiceRoomSystem: React.FC<VoiceRoomSystemProps> = ({
           </div>
 
           {/* Room Emotes Full Strip */}
-          <div className="iois-card p-2.5 flex items-center justify-between gap-2 overflow-x-auto scrollbar-none">
+          <div className="iois-card p-2.5 flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-extrabold text-slate-500 dark:text-slate-400 whitespace-nowrap pl-1">
               Quick Stage Emotes:
             </span>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               {QUICK_REACTIONS.map((emoji) => (
                 <button
                   key={emoji}
@@ -1440,7 +1394,7 @@ export const VoiceRoomSystem: React.FC<VoiceRoomSystemProps> = ({
               </div>
 
               {/* Quick Chat Phrases */}
-              <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {QUICK_CHAT_CHIPS.map((phrase) => (
                   <button
                     key={phrase}
@@ -1752,7 +1706,6 @@ export const VoiceRoomSystem: React.FC<VoiceRoomSystemProps> = ({
                     type="button"
                     onClick={() => {
                       setGiftTargetSeat(selectedSeatOccupant);
-                      setGiftComboCount(1);
                       setSelectedSeatNum(null);
                       setShowGiftDrawer(true);
                     }}
@@ -1798,95 +1751,30 @@ export const VoiceRoomSystem: React.FC<VoiceRoomSystemProps> = ({
         </div>
       )}
 
-      {/* Send Gift Drawer Modal */}
-      {showGiftDrawer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full border border-rose-200 dark:border-rose-800 shadow-2xl overflow-hidden">
-            <div className="p-4 bg-gradient-to-r from-rose-500 via-pink-500 to-amber-500 text-white flex items-center justify-between gap-3">
-              <div>
-                <h3 className="text-base font-black flex items-center gap-1.5">
-                  <Heart className="w-4 h-4 fill-white" />
-                  <span>Send Party Gift</span>
-                </h3>
-                <p className="text-[11px] text-white/90">
-                  To: <strong>{giftTargetSeat?.occupantName || snapshot.hostName || 'Room Stage'}</strong> · Balance: <strong className="tabular-nums">{coinsBalance.toLocaleString()} Gold</strong>
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowGiftDrawer(false)}
-                className="p-1.5 rounded-full bg-white/20 text-white"
-                aria-label="Close gift drawer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-4 space-y-4">
-              {/* Target selector if multiple users seated */}
-              {snapshot.seats.length > 0 && (
-                <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
-                  {snapshot.seats.map((s) => (
-                    <button
-                      key={s.seatNumber}
-                      type="button"
-                      onClick={() => setGiftTargetSeat(s)}
-                      className={`px-2.5 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap shrink-0 border ${
-                        giftTargetSeat?.userId === s.userId
-                          ? 'bg-rose-500 text-white border-rose-500'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-transparent'
-                      }`}
-                    >
-                      #{s.seatNumber} {s.occupantName}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {/* Combo Multiplier */}
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-bold text-slate-600 dark:text-slate-300">Combo Quantity:</span>
-                <div className="flex items-center gap-1.5">
-                  {[1, 5, 10].map((q) => (
-                    <button
-                      key={q}
-                      type="button"
-                      onClick={() => setGiftComboCount(q)}
-                      className={`px-2.5 py-1 rounded-lg font-extrabold tabular-nums ${
-                        giftComboCount === q
-                          ? 'bg-amber-500 text-slate-950'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                      }`}
-                    >
-                      ×{q}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                {VOICE_GIFT_CATALOG.map((g) => (
-                  <button
-                    key={g.id}
-                    type="button"
-                    disabled={giftSending}
-                    onClick={() => void handleSendGift(g)}
-                    className="p-3 rounded-2xl border border-slate-200 dark:border-slate-800 hover:border-rose-400 bg-slate-50/80 dark:bg-slate-800/70 flex flex-col items-center gap-1 text-center transition-all disabled:opacity-60"
-                  >
-                    <span className="text-3xl">{g.icon}</span>
-                    <span className="text-xs font-extrabold text-slate-900 dark:text-white">
-                      {g.name}
-                    </span>
-                    <span className="text-[11px] font-black text-amber-600 dark:text-amber-400 tabular-nums">
-                      {(g.costCoins * giftComboCount).toLocaleString()} Gold
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Bottom-Sheet Slide-Up Gift & Flirt Drawer */}
+      <BottomGiftSheet
+        isOpen={showGiftDrawer}
+        onClose={() => setShowGiftDrawer(false)}
+        user={user}
+        coinsBalance={coinsBalance}
+        playerToken={playerToken}
+        roomId={currentRoomId}
+        recipients={giftRecipients}
+        initialRecipient={
+          giftTargetSeat
+            ? {
+                uid: giftTargetSeat.userId,
+                name: giftTargetSeat.occupantName,
+                seatLabel: `#${giftTargetSeat.seatNumber}`,
+              }
+            : giftRecipients[0] || null
+        }
+        onApplyServerUser={onApplyServerUser}
+        onNotify={(title, msg, type) =>
+          onNotify(title, msg, type === 'system' || type === 'message' ? 'social' : type || 'reward')
+        }
+        onOpenGoldShop={onOpenGoldShop}
+      />
 
       {/* Host / Create Room Modal */}
       {showCreateRoomModal && (

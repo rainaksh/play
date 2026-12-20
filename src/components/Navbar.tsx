@@ -364,6 +364,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {isPlayerLoggedIn && (
               <button
                 type="button"
+                data-gift-target-uid={user.id}
                 onClick={onOpenProfileEditor}
                 title={`${user.name} (${user.shortUserId})`}
                 className={`hidden sm:flex w-9 h-9 rounded-full overflow-hidden shrink-0 border-2 border-amber-400 bg-slate-950 shadow-[0_0_12px_rgba(250,204,21,0.3)] ${getAvatarFrameClass(

@@ -1004,7 +1004,7 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
                         disabled={saving}
                         onClick={() => {
                           setAvatarError(false);
-                          void persistPatch({ avatarUrl: '/assets/rgn-logo.jpg' });
+                          void persistPatch({ avatarUrl: './assets/rgn-logo.jpg' });
                         }}
                         className="w-full min-h-[40px] px-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs font-bold flex items-center justify-center gap-2"
                       >

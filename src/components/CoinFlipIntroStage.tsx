@@ -138,7 +138,7 @@ export const CoinFlipIntroStage: React.FC<CoinFlipIntroStageProps> = ({
       <div className="w-full max-w-lg flex flex-col items-center gap-3.5 max-h-[94dvh] overflow-y-auto scrollbar-none py-1">
         {/* Top Segmented Step Control + Pause / Skip */}
         <div className="w-full flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-white/10 border border-white/10 overflow-x-auto scrollbar-none">
+          <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-white/10 border border-white/10">
             {PHASE_STEPS.map((step) => {
               const active = phase === step.id;
               return (

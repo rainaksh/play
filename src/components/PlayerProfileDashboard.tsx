@@ -46,6 +46,13 @@ import { RGN_LOGO_URL, resolvePlayerAvatar, xpForNextLevel } from '../services/s
 import { getAvatarFrameClass } from '../utils/avatarStudio';
 import { soundEngine } from '../utils/sound';
 import { VIRTUAL_GIFTS } from './GiftAndProfileModal';
+import { GiftArtwork } from './GiftArtwork';
+import { GiftWallModal } from './GiftWallModal';
+import { AboutGiftModal } from './AboutGiftModal';
+import { VipPrivilegesModal } from './VipPrivilegesModal';
+import { FamilyGuideModal } from './FamilyGuideModal';
+import { BottomGiftSheet } from './BottomGiftSheet';
+import { normalizeGiftId } from '../data/giftCatalog';
 import type { ArenaGameTab } from './GamingArena';
 import type { AuthModalTab } from './AuthModal';
 
@@ -78,6 +85,7 @@ interface PlayerProfileDashboardProps {
   onLogoutPlayer: () => Promise<void>;
   onOpenEditProfile?: () => void;
   onOpenGoldShop?: () => void;
+  onOpenGiftSheet?: () => void;
   onClose?: () => void;
   isFullView?: boolean;
 }
@@ -136,6 +144,7 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
   onLogoutPlayer,
   onOpenEditProfile,
   onOpenGoldShop,
+  onOpenGiftSheet,
   onClose,
   isFullView = false,
 }) => {
@@ -149,15 +158,70 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
   const [moments, setMoments] = useState<Array<{ id: string; text: string; createdAt: string }>>([]);
   const [momentDraft, setMomentDraft] = useState('');
 
-  // Gift Wall counts
-  const [giftCounts, setGiftCounts] = useState<Record<string, number>>({
-    gift_rose: 1,
-    gift_crown: 0,
-    gift_heart: 0,
-    gift_rocket: 0,
-    gift_ring_box: 0,
-    gift_mic: 0,
-  });
+  // Screenshot-matched dedicated modals (Gift Wall · About Gift · VIP · Family Guide · Gift Sheet)
+  const [showGiftWall, setShowGiftWall] = useState(false);
+  const [showAboutGift, setShowAboutGift] = useState(false);
+  const [showVipPrivileges, setShowVipPrivileges] = useState(false);
+  const [showFamilyGuide, setShowFamilyGuide] = useState(false);
+  const [profileGiftSheetOpen, setProfileGiftSheetOpen] = useState(false);
+  const [profileGiftInitialId, setProfileGiftInitialId] = useState<string | null>(null);
+
+  // Gift Wall counts (synced from real server vault!)
+  const [giftCounts, setGiftCounts] = useState<Record<string, number>>({});
+  const [receivedHistory, setReceivedHistory] = useState<
+    Array<{
+      id: string;
+      giftId: string;
+      giftName: string;
+      senderName: string;
+      count: number;
+      charmBoost: number;
+      receivedCoins: number;
+      isPrivate?: boolean;
+      timestamp: string;
+    }>
+  >([]);
+
+  useEffect(() => {
+    if (!user.id || !playerToken) return;
+    let alive = true;
+    LiveApi.getUserVault(user.id, playerToken)
+      .then((res) => {
+        if (!alive) return;
+        const vault = res.vault;
+        const merged: Record<string, number> = {};
+        const recCounts = vault?.giftWall?.giftsReceivedCounts || {};
+        const sentCounts = vault?.giftWall?.giftsSentCounts || {};
+        Object.entries(recCounts).forEach(([k, v]) => {
+          const nk = normalizeGiftId(k);
+          merged[nk] = (merged[nk] || 0) + (Number(v) || 0);
+        });
+        Object.entries(sentCounts).forEach(([k, v]) => {
+          const nk = normalizeGiftId(k);
+          merged[nk] = (merged[nk] || 0) + (Number(v) || 0);
+        });
+        setGiftCounts(merged);
+        const hist = (vault?.giftHistory || [])
+          .filter((h) => h.direction === 'received')
+          .slice(0, 40)
+          .map((h) => ({
+            id: h.id,
+            giftId: h.giftId,
+            giftName: h.giftName,
+            senderName: h.counterpartName || 'Player',
+            count: h.comboCount || 1,
+            charmBoost: h.charmBoost || 0,
+            receivedCoins: h.refundedCoins || 0,
+            isPrivate: String(h.note || '').includes('[PRIVATE]'),
+            timestamp: new Date(h.timestamp).toLocaleString(),
+          }));
+        setReceivedHistory(hist);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [user.id, playerToken, showGiftWall, profileGiftSheetOpen]);
 
   // BFF Slot assignments
   const [bffAssignments, setBffAssignments] = useState<Record<string, string>>({});
@@ -359,6 +423,12 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
   };
 
   const handleSendGiftWallItem = (giftId: string, giftName: string) => {
+    if (onOpenGiftSheet) {
+      soundEngine.playClick();
+      setSubModal(null);
+      onOpenGiftSheet();
+      return;
+    }
     soundEngine.playCashSound();
     setGiftCounts((prev) => ({ ...prev, [giftId]: (prev[giftId] || 0) + 1 }));
     showToast(`Added ${giftName} to your Gift Wall!`);
@@ -499,6 +569,7 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
         >
           <div className="relative mb-5 flex items-center justify-center">
             <div
+              data-gift-target-uid={user.id}
               className={`w-40 h-40 sm:w-44 sm:h-44 rounded-full overflow-hidden border-4 border-amber-300/95 shadow-2xl bg-slate-950 ${getAvatarFrameClass(
                 user.avatarFrame
               )}`}
@@ -665,7 +736,7 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
             type="button"
             onClick={() => {
               soundEngine.playClick();
-              setSubModal('gift_wall');
+              setShowGiftWall(true);
             }}
             className="w-full py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded-xl px-1 transition-colors"
           >
@@ -817,7 +888,12 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
             type="button"
             onClick={() => {
               soundEngine.playClick();
-              setSubModal('gift_wall');
+              setProfileGiftInitialId(null);
+              if (onOpenGiftSheet) {
+                setProfileGiftSheetOpen(true);
+              } else {
+                setProfileGiftSheetOpen(true);
+              }
             }}
             className="min-h-[48px] rounded-full bg-gradient-to-r from-[#FF7A9C] to-[#FF5683] hover:brightness-105 active:translate-y-0.5 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-rose-500/25 transition-all"
           >
@@ -835,6 +911,43 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
           >
             <MessageCircle className="w-4 h-4" />
             <span>Chat</span>
+          </button>
+        </div>
+
+        {/* Screenshot-Matched Quick Hub Buttons: VIP Privileges · Family Guide · About Gift */}
+        <div className="grid grid-cols-3 gap-2 pt-1">
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setShowVipPrivileges(true);
+            }}
+            className="py-2 px-2 rounded-xl bg-gradient-to-r from-amber-100 to-yellow-100 dark:from-amber-950/60 dark:to-yellow-950/40 border border-amber-300/70 dark:border-amber-700/60 text-amber-800 dark:text-amber-300 text-[11px] font-extrabold flex items-center justify-center gap-1"
+          >
+            <Crown className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">VIP Perks</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setShowFamilyGuide(true);
+            }}
+            className="py-2 px-2 rounded-xl bg-gradient-to-r from-indigo-100 to-purple-100 dark:from-indigo-950/60 dark:to-purple-950/40 border border-indigo-300/70 dark:border-indigo-700/60 text-indigo-800 dark:text-indigo-300 text-[11px] font-extrabold flex items-center justify-center gap-1"
+          >
+            <Users className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Family Guide</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setShowAboutGift(true);
+            }}
+            className="py-2 px-2 rounded-xl bg-gradient-to-r from-sky-100 to-cyan-100 dark:from-sky-950/60 dark:to-cyan-950/40 border border-sky-300/70 dark:border-sky-700/60 text-sky-800 dark:text-sky-300 text-[11px] font-extrabold flex items-center justify-center gap-1"
+          >
+            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">About Gift</span>
           </button>
         </div>
 
@@ -947,7 +1060,7 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
                       key={gift.id}
                       className="p-3 rounded-2xl border border-rose-200/80 dark:border-rose-900/60 bg-rose-50/40 dark:bg-slate-800/70 flex flex-col items-center text-center gap-1.5"
                     >
-                      <span className="text-2xl">{gift.icon}</span>
+                      <GiftArtwork giftId={gift.id} size={46} />
                       <div className="text-xs font-extrabold text-slate-900 dark:text-white">
                         {gift.name}
                       </div>
@@ -1457,6 +1570,85 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
           </div>
         </div>
       )}
+
+      {/* Full Screenshot-Matched Dedicated Modals */}
+      <GiftWallModal
+        isOpen={showGiftWall}
+        onClose={() => setShowGiftWall(false)}
+        user={user}
+        giftCounts={giftCounts}
+        receivedHistory={receivedHistory}
+        onOpenAboutGift={() => setShowAboutGift(true)}
+        onSelectGiftToSend={(gift) => {
+          setShowGiftWall(false);
+          setProfileGiftInitialId(gift.id);
+          setProfileGiftSheetOpen(true);
+        }}
+      />
+
+      <AboutGiftModal isOpen={showAboutGift} onClose={() => setShowAboutGift(false)} />
+
+      <VipPrivilegesModal
+        isOpen={showVipPrivileges}
+        onClose={() => setShowVipPrivileges(false)}
+        userVipLevel={
+          user.membershipTier === 'PREMIUM' ? 7 : user.membershipTier === 'VIP' ? 3 : 0
+        }
+        coinsBalance={coinsBalance}
+        onSendToFriend={() => {
+          setProfileGiftInitialId('vip_card');
+          setProfileGiftSheetOpen(true);
+        }}
+        onActivateVip={async () => {
+          if (!playerToken) {
+            onNotify('Sign In Required', 'Please sign in first to activate VIP.', 'security');
+            onOpenAuth('login');
+            return;
+          }
+          try {
+            const res = await LiveApi.activateVip(playerToken);
+            onApplyServerUser(res.user);
+            soundEngine.playCashSound();
+            onNotify('👑 VIP Activated!', res.message, 'reward');
+          } catch (err) {
+            onNotify(
+              'VIP Activation',
+              err instanceof Error ? err.message : 'Insufficient Gold Coins for VIP.',
+              'security'
+            );
+            onOpenGoldShop?.();
+          }
+        }}
+      />
+
+      <FamilyGuideModal
+        isOpen={showFamilyGuide}
+        onClose={() => setShowFamilyGuide(false)}
+        onOpenGiftSheet={() => {
+          setProfileGiftInitialId('flying_watch');
+          setProfileGiftSheetOpen(true);
+        }}
+        onOpenVoiceRoom={() => onNavigateTab('rooms')}
+      />
+
+      <BottomGiftSheet
+        isOpen={profileGiftSheetOpen}
+        onClose={() => setProfileGiftSheetOpen(false)}
+        user={user}
+        coinsBalance={coinsBalance}
+        playerToken={playerToken}
+        initialGiftId={profileGiftInitialId}
+        onApplyServerUser={onApplyServerUser}
+        onNotify={(title, message, type) =>
+          onNotify(title, message, type === 'message' || type === 'system' ? 'social' : type || 'reward')
+        }
+        onOpenGoldShop={onOpenGoldShop}
+        onOpenVipPrivileges={() => setShowVipPrivileges(true)}
+        onGiftSentSuccess={(giftId, _giftName, qty) => {
+          const nk = normalizeGiftId(giftId);
+          setGiftCounts((prev) => ({ ...prev, [nk]: (prev[nk] || 0) + qty }));
+        }}
+      />
     </div>
   );
 };
