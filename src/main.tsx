@@ -87,7 +87,12 @@ class ErrorBoundary extends Component<
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     if (import.meta.env.PROD) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker
+        .register('./sw.js', { updateViaCache: 'none' })
+        .then((reg) => {
+          void reg.update();
+        })
+        .catch(() => {});
     } else {
       navigator.serviceWorker
         .getRegistrations()

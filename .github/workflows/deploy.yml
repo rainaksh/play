@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -31,7 +31,7 @@ jobs:
           if [ -f package-lock.json ]; then
             npm ci --no-audit --no-fund
           else
-            npm install --no-audit --no-fund
+            npm install --no-audit --no-fund --legacy-peer-deps
           fi
 
       - name: TypeScript typecheck
@@ -40,17 +40,20 @@ jobs:
       - name: Security rules check
         run: npx eslint firestore.rules
 
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
       - name: Build production client for GitHub Pages
         env:
+          VITE_BASE_PATH: './'
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://ais-pre-jgsstesqltnihpbzijen45-933559967706.asia-southeast1.run.app' }}
           VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
         run: |
-          npm run build
-          cp dist/index.html dist/404.html
-          touch dist/.nojekyll
-
-      - name: Setup Pages
-        uses: actions/configure-pages@v5
+          npm run build:pages
+          if grep -q 'src="/src/' dist/index.html; then
+            echo "ERROR: Built index.html still references raw /src/!"
+            exit 1
+          fi
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

@@ -1,19 +1,21 @@
-# RAINAKSH GAMING NETWORK (RGN) — GitHub & Live Sync Guide
+# RAINAKSH GAMING NETWORK (RGN) — GitHub Pages Live Deploy Guide
 
-This repository runs both **RAINAKSH GAMING NETWORK (RGN)** and **RemoteDesk Live** seamlessly across **GitHub Pages** and your **Live Backend Server** so every player — old and new — appears together in one shared Admin Panel.
+This project is pre-configured so pushing to GitHub automatically builds and publishes the exact same live view you see here (relative `./` assets, Tailwind CSS bundle, SPA `404.html`, `.nojekyll`, and automatic cache refresh via `rgn-shell-v4`).
 
-## How Shared Player Sync Works (Zero Split Data)
+## 1. One-Time GitHub Pages Setting (REQUIRED)
+If GitHub Pages is set to **"Deploy from a branch"**, GitHub shows the raw source HTML instead of the built app!
+1. Open your GitHub repository → **Settings → Pages**.
+2. Under **Build and deployment → Source**, select **`GitHub Actions`** (NOT `Deploy from a branch`).
+3. Push your code to `main` (or `master`).
+4. Open the **Actions** tab and wait ~1–2 minutes for **"Verify & Deploy RAINAKSH GAMING NETWORK (RGN) to GitHub Pages"** to turn green.
+
+## 2. Live Backend Sync (Same Admin Panel & Player List)
 - **Live Backend URL:** `https://ais-pre-jgsstesqltnihpbzijen45-933559967706.asia-southeast1.run.app`
-- **GitHub Pages Frontend:** `https://rainaksh.github.io/play/`
-- Whenever a player registers, logs in, buys coins, or submits a recovery request on **GitHub Pages** OR **AI Studio**, the frontend connects directly to the exact same live server and updates the **Admin Panel** in real time.
-- All `RGN{seq}{initials}` IDs (e.g., `RGN01DR`), 50 starter coins, Sponsor links, and Recovery Keys stay 100% synced in one place.
+- **Optional Override:** Set GitHub Repository Variable `VITE_API_BASE_URL` under **Settings → Secrets and variables → Actions → Variables** if you host the Node backend elsewhere.
+- **Note:** Remember to click **Publish** in AI Studio so the shared backend URL stays live for GitHub Pages logins, gifts, VIP activation, and Admin Panel sync.
 
-## One-Time GitHub Pages Setup
-1. Open your GitHub repository → **Settings → Pages → Build and deployment → Source** → select **`GitHub Actions`**.
-2. Push your latest code to the `main` branch.
-3. `.github/workflows/deploy.yml` runs TypeScript typecheck, Firestore security rules ESLint, and Vite production build, then publishes to `https://rainaksh.github.io/play/`.
-
-## Security Notes Before Scaling Publicly
-- Never commit `data/` or `.env` files to GitHub (already excluded in `.gitignore`).
-- Configure `ADMIN_SESSION_SECRET`, `PLAYER_SESSION_SECRET`, `TELEGRAM_BOT_TOKEN`, and `TELEGRAM_CHAT_ID` on your backend host for persistent sessions across redeploys and instant phone alerts.
-- Use the **Backup JSON** button in the Master Owner Admin Panel to keep periodic portable snapshots of your player roster and orders.
+## 3. Local Verification Command
+```bash
+npm run lint && npm run build:pages
+```
+This outputs the ready-to-host site inside `dist/` (with `dist/404.html`, `dist/.nojekyll`, and relative `./assets/*` links).
