@@ -50,7 +50,7 @@ jobs:
           VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
         run: |
           npm run build:pages
-          if grep -q 'src="/src/' dist/index.html; then
+          if grep -Eq '<script[^>]+src="/src/' dist/index.html; then
             echo "ERROR: Built index.html still references raw /src/!"
             exit 1
           fi

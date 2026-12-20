@@ -1,0 +1,18 @@
+{
+  "name": "RAINAKSH GAMING NETWORK",
+  "short_name": "RGN",
+  "description": "RAINAKSH GAMING NETWORK (RGN) real-time multiplayer gaming arena, voice rooms, custom rooms, profile cards, and verified player IDs.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#059669",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "./assets/rgn-logo.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    }
+  ]
+}

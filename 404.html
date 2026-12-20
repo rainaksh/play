@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RAINAKSH GAMING NETWORK (RGN)</title>
+    <script>
+      (function () {
+        var path = (window.location.pathname || '').replace(/\/+$/, '');
+        var suffix = window.location.search + window.location.hash;
+        if (/\/docs$/i.test(path)) return;
+        var parts = path.split('/').filter(Boolean);
+        if (parts.length === 0) {
+          window.location.replace('/docs/' + suffix);
+          return;
+        }
+        var candidate = '/' + parts[0] + '/docs/';
+        fetch(candidate + 'index.html', { method: 'HEAD' })
+          .then(function (res) {
+            window.location.replace((res.ok ? candidate : '/docs/') + suffix);
+          })
+          .catch(function () {
+            window.location.replace('/docs/' + suffix);
+          });
+      })();
+    </script>
+  </head>
+  <body style="background:#050a14;color:#f8fafc;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0">
+    <p>Redirecting to RAINAKSH GAMING NETWORK (RGN)...</p>
+  </body>
+</html>

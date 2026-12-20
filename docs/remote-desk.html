@@ -1,0 +1,4362 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Rainaksh Desk System — Screen Sharing &amp; Remote Control</title>
+    <meta
+      name="description"
+      content="Rainaksh Desk System: Full screen and window sharing, remote mouse and keyboard control, live chat, and 25MB P2P file transfer across Windows, Desktop, and Tablet."
+    />
+    <meta name="theme-color" content="#EF443B" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="RainakshDesk" />
+    <link rel="manifest" href="./desk-manifest.json" />
+    <link rel="apple-touch-icon" href="./desk-apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./desk-icon-192.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- Apply stored theme before first paint -->
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('rainaksh_desk_theme');
+          var prefersDark =
+            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          if (saved === 'dark' || (!saved && prefersDark)) {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {
+          // ignore
+        }
+      })();
+    </script>
+
+    <!-- Tailwind CSS via CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            colors: {
+              coral: {
+                50: '#FEF2F2',
+                100: '#FEE2E2',
+                500: '#EF443B',
+                600: '#DC2626',
+                700: '#B91C1C',
+              },
+            },
+            fontFamily: {
+              sans: ['Plus Jakarta Sans', 'system-ui', '-apple-system', 'sans-serif'],
+              mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+            },
+          },
+        },
+      };
+    </script>
+
+    <!-- PeerJS via CDN -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" crossorigin="anonymous"></script>
+
+    <style>
+      .tabular-nums {
+        font-variant-numeric: tabular-nums;
+      }
+
+      .desk-scroll::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+      .desk-scroll::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      .desk-scroll::-webkit-scrollbar-thumb {
+        background: rgba(148, 163, 184, 0.35);
+        border-radius: 9999px;
+      }
+      .desk-scroll::-webkit-scrollbar-thumb:hover {
+        background: rgba(148, 163, 184, 0.55);
+      }
+
+      #viewerStage:fullscreen {
+        width: 100vw;
+        height: 100vh;
+        border-radius: 0;
+        border: none;
+      }
+
+      @keyframes clickRipple {
+        0% {
+          transform: translate(-50%, -50%) scale(0.4);
+          opacity: 0.95;
+        }
+        100% {
+          transform: translate(-50%, -50%) scale(2.2);
+          opacity: 0;
+        }
+      }
+      .remote-click-ripple {
+        animation: clickRipple 450ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          transition-duration: 0.01ms !important;
+          animation-duration: 0.01ms !important;
+        }
+      }
+    </style>
+  </head>
+
+  <body
+    class="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 font-sans antialiased transition-colors duration-200 selection:bg-[#EF443B] selection:text-white"
+  >
+    <!-- Top Navbar -->
+    <header
+      class="sticky top-0 z-30 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md"
+    >
+      <div
+        class="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 min-h-[64px] py-2 flex flex-wrap items-center justify-between gap-3"
+      >
+        <!-- Brand Logo & Title -->
+        <div class="flex items-center gap-3 min-w-0">
+          <div
+            class="w-9 h-9 rounded-lg bg-[#1E293B] dark:bg-slate-800 border border-slate-700/60 flex items-center justify-center shrink-0"
+            aria-hidden="true"
+          >
+            <svg class="w-5 h-5" viewBox="0 0 32 32" fill="none">
+              <rect
+                x="4"
+                y="6"
+                width="15"
+                height="11"
+                rx="2"
+                stroke="#EF443B"
+                stroke-width="2.2"
+              />
+              <rect x="13" y="15" width="15" height="11" rx="2" fill="#EF443B" />
+              <path d="M18.5 18.2L23 20.5L18.5 22.8V18.2Z" fill="#FFFFFF" />
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <div
+              class="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap truncate"
+            >
+              Rainaksh Desk System
+            </div>
+            <div class="text-[11px] font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
+              Screen Sharing &amp; Remote Control
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Controls: Install/Download + Status Badge + Gaming Link + Theme Toggle -->
+        <div class="flex items-center gap-2 sm:gap-2.5 shrink-0 flex-wrap">
+          <button
+            id="openInstallModalBtn"
+            type="button"
+            class="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#1E293B] hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+          >
+            <svg
+              class="w-3.5 h-3.5 text-[#EF443B]"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" x2="12" y1="15" y2="3"></line>
+            </svg>
+            <span>Download &amp; Install</span>
+          </button>
+
+          <a
+            href="./"
+            class="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+          >
+            <span>IOIS Gaming</span>
+          </a>
+
+          <div
+            id="statusBadge"
+            role="status"
+            aria-live="polite"
+            class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/50 dark:border-amber-800/60 dark:text-amber-300"
+          >
+            <span id="statusDot" class="w-2 h-2 rounded-full bg-amber-500"></span>
+            <span id="statusText">Connecting...</span>
+          </div>
+
+          <button
+            id="themeToggleBtn"
+            type="button"
+            aria-label="Toggle dark and light theme"
+            class="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700/80 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+          >
+            <svg
+              class="w-4 h-4 hidden dark:block"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2"></path>
+              <path d="M12 20v2"></path>
+              <path d="m4.93 4.93 1.41 1.41"></path>
+              <path d="m17.66 17.66 1.41 1.41"></path>
+              <path d="M2 12h2"></path>
+              <path d="M20 12h2"></path>
+              <path d="m6.34 17.66-1.41 1.41"></path>
+              <path d="m19.07 4.93-1.41 1.41"></path>
+            </svg>
+            <svg
+              class="w-4 h-4 block dark:hidden"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+            </svg>
+            <span id="themeToggleLabel" class="hidden sm:inline">Dark</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+      <!-- 2-Column Responsive Dashboard -->
+      <section
+        aria-label="Desk Connections"
+        class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch"
+      >
+        <!-- Left Card: This Desk - Share Your Full Screen / Window -->
+        <div
+          class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 flex flex-col justify-between gap-5"
+        >
+          <div class="space-y-4">
+            <div class="flex items-start justify-between gap-4">
+              <div>
+                <h1 class="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+                  This Desk - Share Full Screen / Window
+                </h1>
+                <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+                  Share your 9-digit Desk ID so a trusted partner can view your complete Windows screen or control it remotely.
+                </p>
+              </div>
+              <button
+                id="regenerateIdBtn"
+                type="button"
+                title="Generate new Desk ID"
+                aria-label="Generate new Desk ID"
+                class="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+              >
+                <svg
+                  class="w-4 h-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+                  <path d="M3 3v5h5"></path>
+                  <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
+                  <path d="M16 16h5v5"></path>
+                </svg>
+              </button>
+            </div>
+
+            <!-- 9-Digit Desk ID Display -->
+            <div
+              class="rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            >
+              <div class="min-w-0">
+                <div class="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  Your 9-Digit Rainaksh Desk ID
+                </div>
+                <div
+                  id="localDeskIdDisplay"
+                  class="mt-1 font-mono tabular-nums text-3xl sm:text-4xl font-bold tracking-wider text-slate-900 dark:text-white select-all truncate"
+                >
+                  --- --- ---
+                </div>
+              </div>
+
+              <button
+                id="copyIdBtn"
+                type="button"
+                class="min-h-[42px] px-4 py-2 rounded-lg bg-[#1E293B] hover:bg-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+              >
+                <svg
+                  id="copyIcon"
+                  class="w-4 h-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect>
+                  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path>
+                </svg>
+                <svg
+                  id="copiedIcon"
+                  class="w-4 h-4 hidden text-emerald-400"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <polyline points="20 6 9 17 4 12"></polyline>
+                </svg>
+                <span id="copyBtnLabel">Copy ID</span>
+              </button>
+            </div>
+
+            <!-- Toggle 1: Auto-accept vs Ask Permission -->
+            <div class="flex items-center justify-between gap-4">
+              <div class="min-w-0">
+                <div
+                  id="autoAcceptTitle"
+                  class="text-sm font-semibold text-slate-900 dark:text-slate-100"
+                >
+                  Ask permission before sharing
+                </div>
+                <p id="autoAcceptSubtitle" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Shows an Accept / Decline prompt when a partner requests access.
+                </p>
+              </div>
+              <button
+                id="autoAcceptToggle"
+                type="button"
+                role="switch"
+                aria-checked="false"
+                aria-labelledby="autoAcceptTitle"
+                class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-slate-300 dark:bg-slate-700 transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+              >
+                <span
+                  id="autoAcceptKnob"
+                  class="pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow transition-transform duration-200 translate-x-0"
+                ></span>
+              </button>
+            </div>
+
+            <!-- Toggle 2: Allow Remote Mouse & Keyboard Control -->
+            <div class="flex items-center justify-between gap-4">
+              <div class="min-w-0">
+                <div
+                  id="allowControlTitle"
+                  class="text-sm font-semibold text-slate-900 dark:text-slate-100"
+                >
+                  Allow remote mouse &amp; keyboard control
+                </div>
+                <p
+                  id="allowControlSubtitle"
+                  class="text-xs text-slate-500 dark:text-slate-400 mt-0.5"
+                >
+                  Lets connected partner point, click, scroll &amp; type (run Windows/Desktop Agent for full OS control).
+                </p>
+              </div>
+              <button
+                id="allowControlToggle"
+                type="button"
+                role="switch"
+                aria-checked="true"
+                aria-labelledby="allowControlTitle"
+                class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-[#EF443B] transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+              >
+                <span
+                  id="allowControlKnob"
+                  class="pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow transition-transform duration-200 translate-x-5"
+                ></span>
+              </button>
+            </div>
+
+            <!-- Local Windows/Desktop OS Bridge Status -->
+            <div
+              class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5"
+            >
+              <div class="min-w-0">
+                <div
+                  id="agentStatusTitle"
+                  class="text-xs font-semibold text-slate-800 dark:text-slate-200"
+                >
+                  Desktop OS Control Bridge: Checking...
+                </div>
+                <div
+                  id="agentStatusSub"
+                  class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5"
+                >
+                  Run the Windows / Desktop Agent on this PC to grant full OS mouse &amp; keyboard control.
+                </div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button
+                  id="recheckAgentBtn"
+                  type="button"
+                  class="min-h-[34px] px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                >
+                  Check Agent
+                </button>
+                <button
+                  id="quickInstallAgentBtn"
+                  type="button"
+                  class="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#EF443B] hover:bg-[#DC2626] text-white text-[11px] font-semibold transition-colors"
+                >
+                  Get Windows Agent
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Host Screen Share Primary CTA -->
+          <div
+            class="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3"
+          >
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <button
+                id="screenShareBtn"
+                type="button"
+                class="min-h-[44px] px-5 py-2.5 rounded-lg bg-[#1E293B] hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+              >
+                <svg
+                  class="w-4 h-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect width="20" height="14" x="2" y="3" rx="2"></rect>
+                  <line x1="8" x2="16" y1="21" y2="21"></line>
+                  <line x1="12" x2="12" y1="17" y2="21"></line>
+                </svg>
+                <span id="screenShareBtnLabel">Share Entire Screen / Window</span>
+              </button>
+
+              <button
+                id="switchScreenBtn"
+                type="button"
+                class="hidden min-h-[44px] px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold items-center gap-2 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+              >
+                Switch Window
+              </button>
+            </div>
+
+            <div
+              id="localStreamMeta"
+              class="text-xs text-slate-500 dark:text-slate-400 tabular-nums"
+            >
+              Choose Entire Screen or Window when sharing
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Card: Remote Desk - Connect to Partner -->
+        <div
+          class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 flex flex-col justify-between gap-5"
+        >
+          <div class="space-y-4">
+            <div>
+              <h2 class="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+                Remote Desk - Connect &amp; Control Partner
+              </h2>
+              <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+                Enter your partner's 9-digit Rainaksh Desk ID to view their complete window, control mouse/keyboard, chat, or send files.
+              </p>
+            </div>
+
+            <!-- Partner ID Input -->
+            <div>
+              <label
+                for="remoteIdInput"
+                class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2"
+              >
+                Partner Desk ID
+              </label>
+              <div class="relative">
+                <input
+                  id="remoteIdInput"
+                  type="text"
+                  inputmode="numeric"
+                  autocomplete="off"
+                  maxlength="11"
+                  placeholder="123 456 789"
+                  class="w-full h-14 px-4 pr-11 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/70 text-slate-900 dark:text-white font-mono tabular-nums text-2xl font-bold tracking-wider placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-[#EF443B] focus:ring-2 focus:ring-[#EF443B]/20 transition-colors"
+                />
+                <button
+                  id="clearRemoteInputBtn"
+                  type="button"
+                  aria-label="Clear partner Desk ID"
+                  class="hidden absolute right-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800 items-center justify-center transition-colors"
+                >
+                  <svg
+                    class="w-4 h-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6 6 18"></path>
+                    <path d="m6 6 12 12"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Permission Checkboxes -->
+            <fieldset class="space-y-2">
+              <legend class="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Requested Session Permissions
+              </legend>
+              <div class="grid grid-cols-2 gap-2.5 pt-1">
+                <label
+                  class="min-h-[42px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 hover:border-slate-300 dark:hover:border-slate-700 flex items-center gap-2.5 cursor-pointer select-none transition-colors"
+                >
+                  <input
+                    id="permViewScreen"
+                    type="checkbox"
+                    checked
+                    class="w-4 h-4 rounded border-slate-300 text-[#EF443B] accent-[#EF443B] focus:ring-[#EF443B]"
+                  />
+                  <span class="text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                    View Screen
+                  </span>
+                </label>
+
+                <label
+                  class="min-h-[42px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 hover:border-slate-300 dark:hover:border-slate-700 flex items-center gap-2.5 cursor-pointer select-none transition-colors"
+                >
+                  <input
+                    id="permRemoteControl"
+                    type="checkbox"
+                    checked
+                    class="w-4 h-4 rounded border-slate-300 text-[#EF443B] accent-[#EF443B] focus:ring-[#EF443B]"
+                  />
+                  <span class="text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                    Remote Control
+                  </span>
+                </label>
+
+                <label
+                  class="min-h-[42px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 hover:border-slate-300 dark:hover:border-slate-700 flex items-center gap-2.5 cursor-pointer select-none transition-colors"
+                >
+                  <input
+                    id="permEnableChat"
+                    type="checkbox"
+                    checked
+                    class="w-4 h-4 rounded border-slate-300 text-[#EF443B] accent-[#EF443B] focus:ring-[#EF443B]"
+                  />
+                  <span class="text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                    Enable Chat
+                  </span>
+                </label>
+
+                <label
+                  class="min-h-[42px] px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 hover:border-slate-300 dark:hover:border-slate-700 flex items-center gap-2.5 cursor-pointer select-none transition-colors"
+                >
+                  <input
+                    id="permFileTransfer"
+                    type="checkbox"
+                    checked
+                    class="w-4 h-4 rounded border-slate-300 text-[#EF443B] accent-[#EF443B] focus:ring-[#EF443B]"
+                  />
+                  <span class="text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                    File Transfer
+                  </span>
+                </label>
+              </div>
+            </fieldset>
+
+            <!-- Multi-Device Compatibility Info Strip -->
+            <div
+              class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 px-4 py-3 text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2"
+            >
+              <span id="detectedDeviceBadge" class="font-semibold">
+                Device: Detecting...
+              </span>
+              <span class="text-[11px] text-slate-500 dark:text-slate-400">
+                Works on Windows PC · Mac · Linux · Android Tablet · iPad
+              </span>
+            </div>
+          </div>
+
+          <!-- Connect / Disconnect Actions -->
+          <div
+            class="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3"
+          >
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <button
+                id="connectBtn"
+                type="button"
+                class="min-h-[44px] px-6 py-2.5 rounded-lg bg-[#EF443B] hover:bg-[#DC2626] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#EF443B]"
+              >
+                <svg
+                  class="w-4 h-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M5 12h14"></path>
+                  <path d="m12 5 7 7-7 7"></path>
+                </svg>
+                <span id="connectBtnLabel">Connect</span>
+              </button>
+
+              <button
+                id="disconnectCardBtn"
+                type="button"
+                class="hidden min-h-[44px] px-5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-sm font-semibold items-center gap-2 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+              >
+                Disconnect
+              </button>
+            </div>
+
+            <div class="text-xs text-slate-500 dark:text-slate-400">
+              End-to-end WebRTC Data, Media &amp; Control
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Active Session Workspace (Revealed when connected) -->
+      <section
+        id="sessionWorkspace"
+        aria-label="Active Rainaksh Desk Session"
+        class="hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden transition-all duration-200"
+      >
+        <!-- Session Toolbar -->
+        <div
+          class="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-50/80 dark:bg-slate-900"
+        >
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span class="font-bold text-slate-900 dark:text-white">Rainaksh Desk Session</span>
+            <span class="text-slate-400" aria-hidden="true">·</span>
+            <span
+              id="sessionPeerLabel"
+              class="font-mono tabular-nums font-semibold text-slate-700 dark:text-slate-200"
+            >
+              --- --- ---
+            </span>
+            <span class="text-slate-400" aria-hidden="true">·</span>
+            <span id="sessionRoleLabel" class="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Connected
+            </span>
+            <span class="text-slate-400" aria-hidden="true">·</span>
+            <span
+              id="sessionTimer"
+              class="font-mono tabular-nums text-xs font-semibold text-slate-600 dark:text-slate-300"
+            >
+              00:00
+            </span>
+            <span class="text-slate-400" aria-hidden="true">·</span>
+            <span
+              id="sessionControlStatusBadge"
+              class="text-xs font-semibold text-emerald-600 dark:text-emerald-400"
+            >
+              Control Active
+            </span>
+          </div>
+
+          <div class="flex items-center gap-2 shrink-0 flex-wrap">
+            <button
+              id="toggleDrawerBtn"
+              type="button"
+              class="min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+            >
+              <svg
+                class="w-4 h-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect width="18" height="18" x="3" y="3" rx="2"></rect>
+                <path d="M15 3v18"></path>
+              </svg>
+              <span id="toggleDrawerLabel">Hide Panel</span>
+              <span
+                id="drawerUnreadCount"
+                class="hidden font-mono tabular-nums text-[11px] font-bold text-[#EF443B]"
+              ></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Workspace Body: Live Screen Viewer + Collapsible Side Drawer -->
+        <div class="p-4 sm:p-5 flex flex-col lg:flex-row gap-4">
+          <div class="flex-1 min-w-0 flex flex-col gap-3">
+            <!-- Responsive Live Screen Viewer -->
+            <div
+              id="viewerStage"
+              tabindex="0"
+              class="relative rounded-xl bg-slate-950 border border-slate-800 overflow-hidden min-h-[320px] sm:min-h-[440px] lg:h-[560px] flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B] select-none touch-none"
+            >
+              <!-- Remote Stream Video (Viewer) -->
+              <video
+                id="remoteVideo"
+                autoplay
+                playsinline
+                class="hidden w-full h-full object-contain bg-black"
+              ></video>
+
+              <!-- Host Local Preview Video -->
+              <video
+                id="localPreviewVideo"
+                autoplay
+                playsinline
+                muted
+                class="hidden w-full h-full object-contain bg-black opacity-95"
+              ></video>
+
+              <!-- Host Visual Remote Pointer Overlay (shows partner cursor & clicks in real time) -->
+              <div
+                id="hostRemoteCursorLayer"
+                class="hidden absolute inset-0 pointer-events-none overflow-hidden"
+              >
+                <div
+                  id="hostRemoteCursor"
+                  class="hidden absolute -translate-x-1 -translate-y-1 transition-transform duration-75"
+                >
+                  <svg class="w-6 h-6 drop-shadow-md" viewBox="0 0 24 24" fill="none">
+                    <path
+                      d="M4 3L20 11L12.5 13.5L10 21L4 3Z"
+                      fill="#EF443B"
+                      stroke="#FFFFFF"
+                      stroke-width="1.8"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                  <span
+                    class="ml-5 -mt-1 inline-block px-1.5 py-0.5 rounded bg-[#EF443B] text-white text-[10px] font-bold whitespace-nowrap shadow"
+                  >
+                    Partner
+                  </span>
+                </div>
+              </div>
+
+              <!-- Host Live Keystroke / OS Status Banner -->
+              <div
+                id="hostPreviewNotice"
+                class="hidden absolute top-3 left-3 px-3 py-1.5 rounded-lg bg-slate-900/90 border border-slate-700 text-xs font-semibold text-slate-100 pointer-events-none"
+              >
+                Broadcasting Screen · <span id="hostAgentInlineBadge">Browser Pointer</span>
+              </div>
+
+              <!-- Viewer Interactive Control Status Banner -->
+              <div
+                id="viewerControlHint"
+                class="hidden absolute top-3 left-3 px-3 py-1.5 rounded-lg bg-slate-900/90 border border-slate-700 text-[11px] font-semibold text-slate-100 pointer-events-none"
+              >
+                Click inside screen to send keyboard &amp; mouse input
+              </div>
+
+              <!-- Waiting / Placeholder Overlay -->
+              <div
+                id="viewerPlaceholder"
+                class="px-6 py-10 text-center max-w-md mx-auto space-y-3"
+              >
+                <div
+                  class="w-12 h-12 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 flex items-center justify-center mx-auto"
+                >
+                  <svg
+                    class="w-6 h-6"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect width="20" height="14" x="2" y="3" rx="2"></rect>
+                    <line x1="8" x2="16" y1="21" y2="21"></line>
+                    <line x1="12" x2="12" y1="17" y2="21"></line>
+                  </svg>
+                </div>
+                <h3 id="viewerPlaceholderTitle" class="text-base font-semibold text-white">
+                  Waiting for live screen stream
+                </h3>
+                <p id="viewerPlaceholderDesc" class="text-xs text-slate-400 leading-relaxed">
+                  The peer-to-peer connection is active. Screen video will appear here as soon as sharing starts.
+                </p>
+                <div id="viewerPlaceholderActions" class="pt-1 hidden">
+                  <button
+                    id="workspaceStartShareBtn"
+                    type="button"
+                    class="min-h-[40px] px-4 py-2 rounded-lg bg-[#EF443B] hover:bg-[#DC2626] text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors"
+                  >
+                    Share Entire Screen / Window
+                  </button>
+                </div>
+              </div>
+
+              <!-- Floating Viewer Control Bar -->
+              <div
+                id="viewerControlBar"
+                class="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 max-w-[96%] px-2.5 py-2 rounded-xl bg-slate-900/92 backdrop-blur-md border border-slate-700/80 shadow-xl flex flex-wrap items-center justify-center gap-1.5"
+              >
+                <button
+                  id="btnToggleControlMode"
+                  type="button"
+                  class="hidden min-h-[38px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                >
+                  <span id="controlModeLabel">Control: ON</span>
+                </button>
+
+                <button
+                  id="btnTouchRightClick"
+                  type="button"
+                  title="Toggle Right-Click mode for Tablet/Touchscreens"
+                  class="hidden min-h-[38px] px-2.5 py-1.5 rounded-lg text-slate-200 hover:bg-slate-800 text-xs font-semibold items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+                >
+                  Right Click
+                </button>
+
+                <button
+                  id="btnToggleRemoteKeyboard"
+                  type="button"
+                  class="hidden min-h-[38px] px-2.5 py-1.5 rounded-lg text-slate-200 hover:bg-slate-800 text-xs font-semibold items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+                >
+                  Keyboard / Keys
+                </button>
+
+                <button
+                  id="btnFullscreen"
+                  type="button"
+                  class="min-h-[38px] px-3 py-1.5 rounded-lg text-slate-200 hover:bg-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+                >
+                  <svg
+                    class="w-4 h-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M8 3H5a2 2 0 0 0-2 2v3"></path>
+                    <path d="M21 8V5a2 2 0 0 0-2-2h-3"></path>
+                    <path d="M3 16v3a2 2 0 0 0 2 2h3"></path>
+                    <path d="M16 21h3a2 2 0 0 0 2-2v-3"></path>
+                  </svg>
+                  <span id="fullscreenBtnLabel">Fullscreen</span>
+                </button>
+
+                <button
+                  id="btnToggleMute"
+                  type="button"
+                  class="min-h-[38px] px-3 py-1.5 rounded-lg text-slate-200 hover:bg-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+                >
+                  <svg
+                    id="iconAudioOn"
+                    class="w-4 h-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                  </svg>
+                  <svg
+                    id="iconAudioMuted"
+                    class="w-4 h-4 hidden text-amber-400"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                    <line x1="22" x2="16" y1="9" y2="15"></line>
+                    <line x1="16" x2="22" y1="9" y2="15"></line>
+                  </svg>
+                  <span id="muteBtnLabel">Mute</span>
+                </button>
+
+                <button
+                  id="btnScreenshot"
+                  type="button"
+                  class="min-h-[38px] px-3 py-1.5 rounded-lg text-slate-200 hover:bg-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+                >
+                  <svg
+                    class="w-4 h-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"
+                    ></path>
+                    <circle cx="12" cy="13" r="3"></circle>
+                  </svg>
+                  <span>Screenshot</span>
+                </button>
+
+                <button
+                  id="btnEndSession"
+                  type="button"
+                  class="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#EF443B] hover:bg-[#DC2626] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                >
+                  <svg
+                    class="w-4 h-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
+                    <line x1="12" x2="12" y1="2" y2="12"></line>
+                  </svg>
+                  <span>End Session</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Virtual Keyboard & Shortcuts Bar (for Tablet, Mobile, or quick Windows shortcuts) -->
+            <div
+              id="remoteKeyboardBar"
+              class="hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3 space-y-2.5"
+            >
+              <form id="remoteTextForm" class="flex flex-wrap items-center gap-2">
+                <input
+                  id="remoteTextInput"
+                  type="text"
+                  placeholder="Type text to send directly to partner's active window..."
+                  class="flex-1 min-w-[200px] h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#EF443B]"
+                />
+                <button
+                  type="submit"
+                  class="min-h-[40px] px-4 py-2 rounded-lg bg-[#EF443B] hover:bg-[#DC2626] text-white text-xs font-semibold whitespace-nowrap"
+                >
+                  Send Text
+                </button>
+                <button
+                  id="btnSyncClipboard"
+                  type="button"
+                  class="min-h-[40px] px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                >
+                  Sync Clipboard
+                </button>
+              </form>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  data-shortcut="Enter"
+                  class="remote-shortcut-btn min-h-[32px] px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold hover:border-[#EF443B]"
+                >
+                  Enter
+                </button>
+                <button
+                  type="button"
+                  data-shortcut="Backspace"
+                  class="remote-shortcut-btn min-h-[32px] px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold hover:border-[#EF443B]"
+                >
+                  Backspace
+                </button>
+                <button
+                  type="button"
+                  data-shortcut="Tab"
+                  class="remote-shortcut-btn min-h-[32px] px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold hover:border-[#EF443B]"
+                >
+                  Tab
+                </button>
+                <button
+                  type="button"
+                  data-shortcut="Escape"
+                  class="remote-shortcut-btn min-h-[32px] px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold hover:border-[#EF443B]"
+                >
+                  Esc
+                </button>
+                <button
+                  type="button"
+                  data-shortcut="Win"
+                  class="remote-shortcut-btn min-h-[32px] px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold hover:border-[#EF443B]"
+                >
+                  Win Start
+                </button>
+                <button
+                  type="button"
+                  data-shortcut="AltTab"
+                  class="remote-shortcut-btn min-h-[32px] px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold hover:border-[#EF443B]"
+                >
+                  Alt + Tab
+                </button>
+                <button
+                  type="button"
+                  data-shortcut="CtrlC"
+                  class="remote-shortcut-btn min-h-[32px] px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold hover:border-[#EF443B]"
+                >
+                  Ctrl + C
+                </button>
+                <button
+                  type="button"
+                  data-shortcut="CtrlV"
+                  class="remote-shortcut-btn min-h-[32px] px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold hover:border-[#EF443B]"
+                >
+                  Ctrl + V
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Collapsible Side Drawer (Chat + File Transfer) -->
+          <aside
+            id="sideDrawer"
+            class="w-full lg:w-[360px] xl:w-[380px] shrink-0 border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50 dark:bg-slate-950/60 flex flex-col h-[460px] lg:h-[560px] overflow-hidden"
+          >
+            <!-- Segmented Tabs -->
+            <div
+              role="tablist"
+              aria-label="Session Collaboration Tools"
+              class="p-1.5 bg-slate-100 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 grid grid-cols-2 gap-1 shrink-0"
+            >
+              <button
+                id="tabChatBtn"
+                type="button"
+                role="tab"
+                aria-selected="true"
+                class="min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm transition-colors whitespace-nowrap"
+              >
+                Live Chat <span id="tabChatBadge" class="hidden ml-1 text-[#EF443B] tabular-nums"></span>
+              </button>
+              <button
+                id="tabFilesBtn"
+                type="button"
+                role="tab"
+                aria-selected="false"
+                class="min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap"
+              >
+                File Transfer
+              </button>
+            </div>
+
+            <!-- Tab 1: Live Chat -->
+            <div id="panelChat" role="tabpanel" class="flex-1 min-h-0 flex flex-col">
+              <div
+                id="chatDisabledNotice"
+                class="hidden m-3 p-3 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 text-xs text-amber-800 dark:text-amber-300"
+              >
+                Live Chat permission is disabled for this session.
+              </div>
+
+              <div
+                id="chatMessages"
+                class="flex-1 min-h-0 overflow-y-auto desk-scroll p-3.5 space-y-3"
+              >
+                <div
+                  id="chatEmptyState"
+                  class="h-full flex flex-col items-center justify-center text-center px-4 text-xs text-slate-400 dark:text-slate-500"
+                >
+                  No messages yet. Send a message below to collaborate in real time.
+                </div>
+              </div>
+
+              <form
+                id="chatForm"
+                class="p-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-2 shrink-0"
+              >
+                <input
+                  id="chatInput"
+                  type="text"
+                  maxlength="1000"
+                  placeholder="Type a message..."
+                  aria-label="Chat message"
+                  class="flex-1 min-w-0 h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#EF443B]"
+                />
+                <button
+                  id="chatSendBtn"
+                  type="submit"
+                  class="min-h-[40px] px-4 py-2 rounded-lg bg-[#EF443B] hover:bg-[#DC2626] text-white text-xs font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                >
+                  Send
+                </button>
+              </form>
+            </div>
+
+            <!-- Tab 2: File Transfer -->
+            <div id="panelFiles" role="tabpanel" class="hidden flex-1 min-h-0 flex-col">
+              <div
+                id="fileDisabledNotice"
+                class="hidden m-3 p-3 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 text-xs text-amber-800 dark:text-amber-300"
+              >
+                File Transfer permission is disabled for this session.
+              </div>
+
+              <div class="p-3.5 space-y-3 flex-1 min-h-0 flex flex-col">
+                <div
+                  id="fileDropZone"
+                  tabindex="0"
+                  role="button"
+                  aria-label="Select or drop a file up to 25 MB to send"
+                  class="rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-[#EF443B] dark:hover:border-[#EF443B] bg-white dark:bg-slate-900 p-4 text-center cursor-pointer transition-colors shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]"
+                >
+                  <input id="fileInput" type="file" class="hidden" />
+                  <svg
+                    class="w-6 h-6 mx-auto text-slate-400 dark:text-slate-500"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="17 8 12 3 7 8"></polyline>
+                    <line x1="12" x2="12" y1="3" y2="15"></line>
+                  </svg>
+                  <div class="mt-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                    Drop a file here or click to browse
+                  </div>
+                  <div class="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    Direct WebRTC P2P transfer · Max 25 MB
+                  </div>
+                </div>
+
+                <div
+                  id="fileProgressBox"
+                  class="hidden rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2 shrink-0"
+                >
+                  <div class="flex items-center justify-between gap-2 text-xs">
+                    <span
+                      id="fileProgressName"
+                      class="font-semibold text-slate-800 dark:text-slate-200 truncate"
+                    >
+                      Transferring...
+                    </span>
+                    <span
+                      id="fileProgressPct"
+                      class="font-mono tabular-nums font-bold text-[#EF443B] shrink-0"
+                    >
+                      0%
+                    </span>
+                  </div>
+                  <div class="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      id="fileProgressBar"
+                      class="h-full bg-[#EF443B] transition-all duration-150"
+                      style="width: 0%"
+                    ></div>
+                  </div>
+                  <div
+                    id="fileProgressMeta"
+                    class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums"
+                  >
+                    Preparing chunks...
+                  </div>
+                </div>
+
+                <div id="fileList" class="flex-1 min-h-0 overflow-y-auto desk-scroll space-y-2">
+                  <div
+                    id="fileEmptyState"
+                    class="py-8 text-center text-xs text-slate-400 dark:text-slate-500"
+                  >
+                    Sent and received files will appear here.
+                  </div>
+                </div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- Bottom Section: Recent Sessions -->
+      <section
+        aria-label="Recent Sessions"
+        class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+              Recent Sessions
+            </h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Last 5 connected Desk IDs saved locally in your browser for one-click reconnect.
+            </p>
+          </div>
+
+          <button
+            id="clearHistoryBtn"
+            type="button"
+            class="min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 transition-colors disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+          >
+            Clear History
+          </button>
+        </div>
+
+        <div id="recentSessionsList" class="divide-y divide-slate-200 dark:divide-slate-800"></div>
+      </section>
+    </main>
+
+    <!-- Download & Install Center Modal (Windows PC, Desktop, Mac/Linux & Tablet) -->
+    <div
+      id="installModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="installModalTitle"
+      class="hidden fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4"
+    >
+      <div
+        class="w-full max-w-2xl max-h-[90vh] overflow-y-auto desk-scroll rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-5"
+      >
+        <div class="flex items-start justify-between gap-4">
+          <div>
+            <h3 id="installModalTitle" class="text-lg font-bold text-slate-900 dark:text-white">
+              Rainaksh Desk System · Download &amp; Install Setup
+            </h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              Install as a standalone app on Desktop, Windows PC, Android Tablet &amp; iPad, plus enable full OS remote control.
+            </p>
+          </div>
+          <button
+            id="closeInstallModalBtn"
+            type="button"
+            aria-label="Close Install modal"
+            class="min-h-[36px] min-w-[36px] rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-slate-900 dark:hover:text-white flex items-center justify-center"
+          >
+            ×
+          </button>
+        </div>
+
+        <!-- Tabs: App Install | Windows Agent | Mac & Linux -->
+        <div
+          role="tablist"
+          class="p-1 rounded-lg bg-slate-100 dark:bg-slate-800 grid grid-cols-3 gap-1 text-xs font-semibold"
+        >
+          <button
+            type="button"
+            data-install-tab="pwa"
+            class="install-tab-btn min-h-[38px] px-3 py-1.5 rounded-md bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm"
+          >
+            Install App (All Devices)
+          </button>
+          <button
+            type="button"
+            data-install-tab="windows"
+            class="install-tab-btn min-h-[38px] px-3 py-1.5 rounded-md text-slate-600 dark:text-slate-300"
+          >
+            Windows PC Agent
+          </button>
+          <button
+            type="button"
+            data-install-tab="maclinux"
+            class="install-tab-btn min-h-[38px] px-3 py-1.5 rounded-md text-slate-600 dark:text-slate-300"
+          >
+            Mac &amp; Linux Agent
+          </button>
+        </div>
+
+        <!-- Panel 1: PWA Install for Windows, Desktop & Tablet -->
+        <div id="installPanelPwa" class="space-y-4">
+          <div
+            class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-4 flex flex-wrap items-center justify-between gap-4"
+          >
+            <div class="space-y-1">
+              <div class="text-sm font-bold text-slate-900 dark:text-white">
+                Standalone Desktop &amp; Tablet App
+              </div>
+              <p id="pwaInstallStatusText" class="text-xs text-slate-500 dark:text-slate-400">
+                Runs in its own native window on Windows 10/11, macOS, Android Tablet, and iPad without browser tabs.
+              </p>
+            </div>
+            <button
+              id="pwaNativeInstallBtn"
+              type="button"
+              class="min-h-[42px] px-4 py-2 rounded-lg bg-[#EF443B] hover:bg-[#DC2626] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+            >
+              Install Rainaksh Desk App
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div class="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1.5">
+              <div class="font-bold text-slate-900 dark:text-white">
+                Windows / Mac / Desktop Chrome &amp; Edge
+              </div>
+              <p class="text-slate-600 dark:text-slate-300 leading-relaxed">
+                Click <strong>Install Rainaksh Desk App</strong> above or click the <strong>Install icon</strong> in the browser address bar to create a Windows Start Menu &amp; Desktop shortcut.
+              </p>
+            </div>
+            <div class="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1.5">
+              <div class="font-bold text-slate-900 dark:text-white">
+                Android Tablet &amp; iPad / iPhone
+              </div>
+              <p class="text-slate-600 dark:text-slate-300 leading-relaxed">
+                <strong>Android:</strong> Tap <em>Install App</em> or browser menu -&gt; <em>Install app</em>.<br />
+                <strong>iPad / iOS Safari:</strong> Tap <strong>Share</strong> -&gt; <strong>Add to Home Screen</strong>.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel 2: Windows PC Full Remote Control Agent -->
+        <div id="installPanelWindows" class="hidden space-y-4">
+          <div
+            class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-4 space-y-3"
+          >
+            <div class="text-sm font-bold text-slate-900 dark:text-white">
+              Full Windows PC Mouse &amp; Keyboard Control Agent
+            </div>
+            <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              Web browsers sandbox websites so remote tabs cannot move your Windows cursor outside the browser. Run this official lightweight PowerShell bridge on the <strong>Host Windows 10/11 PC</strong> (<span class="font-mono">127.0.0.1:9876</span>) — zero third-party runtime needed — so your partner can move the real Windows mouse, click any window/app, scroll, and type anywhere!
+            </p>
+
+            <div class="flex flex-wrap items-center gap-2.5 pt-1">
+              <button
+                id="downloadWinBatBtn"
+                type="button"
+                class="min-h-[42px] px-4 py-2 rounded-lg bg-[#EF443B] hover:bg-[#DC2626] text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors"
+              >
+                Download Windows Setup (.bat)
+              </button>
+              <button
+                id="downloadWinPs1Btn"
+                type="button"
+                class="min-h-[42px] px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold transition-colors"
+              >
+                Download Script (.ps1)
+              </button>
+              <button
+                id="modalCheckAgentBtn"
+                type="button"
+                class="min-h-[42px] px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                Test Agent Connection
+              </button>
+            </div>
+          </div>
+
+          <ol class="text-xs text-slate-600 dark:text-slate-300 space-y-1.5 list-decimal pl-5">
+            <li>Download <strong>RainakshDesk-Windows-Setup.bat</strong> on the Windows PC you want controlled.</li>
+            <li>Double-click the file (if SmartScreen asks, click <em>More info -&gt; Run anyway</em>).</li>
+            <li>Keep the small status console open and click <strong>Share Entire Screen / Window</strong> — choose <strong>Entire Screen</strong> so your complete Windows desktop transfers.</li>
+          </ol>
+        </div>
+
+        <!-- Panel 3: macOS & Linux Desktop Agent -->
+        <div id="installPanelMacLinux" class="hidden space-y-4">
+          <div
+            class="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-4 space-y-3"
+          >
+            <div class="text-sm font-bold text-slate-900 dark:text-white">
+              macOS &amp; Linux Desktop Control Agent (Python 3)
+            </div>
+            <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              For macOS or Ubuntu/Linux hosts, download the Python local bridge (<span class="font-mono">127.0.0.1:9876</span>) to enable real desktop cursor &amp; keyboard control across all windows.
+            </p>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <button
+                id="downloadPyAgentBtn"
+                type="button"
+                class="min-h-[42px] px-4 py-2 rounded-lg bg-[#EF443B] hover:bg-[#DC2626] text-white text-xs font-semibold transition-colors"
+              >
+                Download rainaksh-desk-agent.py
+              </button>
+            </div>
+            <pre
+              class="rounded-lg bg-slate-900 text-slate-100 p-3 text-[11px] font-mono overflow-x-auto"
+            >pip3 install pynput &amp;&amp; python3 rainaksh-desk-agent.py</pre>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Incoming Connection Modal -->
+    <div
+      id="incomingModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="incomingModalTitle"
+      class="hidden fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4"
+    >
+      <div
+        class="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-5"
+      >
+        <div class="flex items-start gap-3.5">
+          <div
+            class="w-11 h-11 rounded-xl bg-[#EF443B]/10 text-[#EF443B] flex items-center justify-center shrink-0"
+          >
+            <svg
+              class="w-6 h-6"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect width="20" height="14" x="2" y="3" rx="2"></rect>
+              <line x1="8" x2="16" y1="21" y2="21"></line>
+              <line x1="12" x2="12" y1="17" y2="21"></line>
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <h3 id="incomingModalTitle" class="text-lg font-bold text-slate-900 dark:text-white">
+              Incoming Rainaksh Desk Request
+            </h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              A remote partner would like to connect to your session.
+            </p>
+          </div>
+        </div>
+
+        <div
+          class="rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 p-4 space-y-2"
+        >
+          <div class="text-xs text-slate-500 dark:text-slate-400">Requester Desk ID</div>
+          <div
+            id="incomingDeskId"
+            class="font-mono tabular-nums text-2xl font-bold tracking-wider text-slate-900 dark:text-white"
+          >
+            --- --- ---
+          </div>
+          <div
+            id="incomingPermsSummary"
+            class="text-xs font-medium text-slate-600 dark:text-slate-300 pt-1"
+          >
+            View Screen · Remote Control · Enable Chat · File Transfer
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end gap-3 pt-1">
+          <button
+            id="declineIncomingBtn"
+            type="button"
+            class="min-h-[42px] px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold transition-colors whitespace-nowrap"
+          >
+            Decline
+          </button>
+          <button
+            id="acceptIncomingBtn"
+            type="button"
+            class="min-h-[42px] px-5 py-2 rounded-lg bg-[#EF443B] hover:bg-[#DC2626] text-white text-sm font-semibold transition-colors whitespace-nowrap"
+          >
+            Accept
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notifications Stack -->
+    <div
+      id="toastContainer"
+      aria-live="polite"
+      class="fixed bottom-4 right-4 z-50 flex flex-col gap-2.5 max-w-sm w-[calc(100%-2rem)] pointer-events-none"
+    ></div>
+
+    <script>
+      (function () {
+        'use strict';
+
+        // ---------- Constants & Storage Keys ----------
+        var STORAGE_KEYS = {
+          THEME: 'rainaksh_desk_theme',
+          AUTO_ACCEPT: 'rainaksh_desk_auto_accept',
+          ALLOW_CONTROL: 'rainaksh_desk_allow_control',
+          RECENT_SESSIONS: 'rainaksh_desk_recent_sessions',
+        };
+        var MAX_FILE_BYTES = 25 * 1024 * 1024;
+        var FILE_CHUNK_SIZE = 64 * 1024;
+        var MAX_ID_RETRIES = 6;
+        var CONNECT_TIMEOUT_MS = 20000;
+        var LOCAL_AGENT_URL = 'http://127.0.0.1:9876';
+
+        var ICE_SERVERS = [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' },
+        ];
+
+        // ---------- Application State ----------
+        var state = {
+          peer: null,
+          localDigits: '',
+          idRetries: 0,
+          autoAccept: loadBoolean(STORAGE_KEYS.AUTO_ACCEPT, false),
+          allowRemoteControl: loadBoolean(STORAGE_KEYS.ALLOW_CONTROL, true),
+          viewerControlActive: true,
+          touchRightClickMode: false,
+          localAgentConnected: false,
+          deferredInstallPrompt: null,
+          localStream: null,
+          activeDataConn: null,
+          activeMediaConn: null,
+          pendingIncomingConn: null,
+          pendingIncomingPayload: null,
+          connectTimeoutId: null,
+          sessionRole: null,
+          sessionAccepted: false,
+          sessionPermissions: {
+            viewScreen: true,
+            remoteControl: true,
+            enableChat: true,
+            fileTransfer: true,
+          },
+          sessionStartTime: null,
+          sessionTimerInterval: null,
+          drawerOpen: true,
+          activeTab: 'chat',
+          unreadChatCount: 0,
+          isTransferringFile: false,
+          incomingFiles: Object.create(null),
+          objectUrls: [],
+          copyResetTimer: null,
+          lastMoveSentAt: 0,
+          hostAgentPingTimer: null,
+        };
+
+        // ---------- DOM Elements ----------
+        var el = {
+          statusBadge: document.getElementById('statusBadge'),
+          statusDot: document.getElementById('statusDot'),
+          statusText: document.getElementById('statusText'),
+          themeToggleBtn: document.getElementById('themeToggleBtn'),
+          themeToggleLabel: document.getElementById('themeToggleLabel'),
+          openInstallModalBtn: document.getElementById('openInstallModalBtn'),
+
+          localDeskIdDisplay: document.getElementById('localDeskIdDisplay'),
+          regenerateIdBtn: document.getElementById('regenerateIdBtn'),
+          copyIdBtn: document.getElementById('copyIdBtn'),
+          copyIcon: document.getElementById('copyIcon'),
+          copiedIcon: document.getElementById('copiedIcon'),
+          copyBtnLabel: document.getElementById('copyBtnLabel'),
+
+          autoAcceptToggle: document.getElementById('autoAcceptToggle'),
+          autoAcceptKnob: document.getElementById('autoAcceptKnob'),
+          autoAcceptTitle: document.getElementById('autoAcceptTitle'),
+          autoAcceptSubtitle: document.getElementById('autoAcceptSubtitle'),
+
+          allowControlToggle: document.getElementById('allowControlToggle'),
+          allowControlKnob: document.getElementById('allowControlKnob'),
+          allowControlTitle: document.getElementById('allowControlTitle'),
+          allowControlSubtitle: document.getElementById('allowControlSubtitle'),
+
+          agentStatusTitle: document.getElementById('agentStatusTitle'),
+          agentStatusSub: document.getElementById('agentStatusSub'),
+          recheckAgentBtn: document.getElementById('recheckAgentBtn'),
+          quickInstallAgentBtn: document.getElementById('quickInstallAgentBtn'),
+
+          screenShareBtn: document.getElementById('screenShareBtn'),
+          screenShareBtnLabel: document.getElementById('screenShareBtnLabel'),
+          switchScreenBtn: document.getElementById('switchScreenBtn'),
+          localStreamMeta: document.getElementById('localStreamMeta'),
+
+          remoteIdInput: document.getElementById('remoteIdInput'),
+          clearRemoteInputBtn: document.getElementById('clearRemoteInputBtn'),
+          permViewScreen: document.getElementById('permViewScreen'),
+          permRemoteControl: document.getElementById('permRemoteControl'),
+          permEnableChat: document.getElementById('permEnableChat'),
+          permFileTransfer: document.getElementById('permFileTransfer'),
+          detectedDeviceBadge: document.getElementById('detectedDeviceBadge'),
+          connectBtn: document.getElementById('connectBtn'),
+          connectBtnLabel: document.getElementById('connectBtnLabel'),
+          disconnectCardBtn: document.getElementById('disconnectCardBtn'),
+
+          sessionWorkspace: document.getElementById('sessionWorkspace'),
+          sessionPeerLabel: document.getElementById('sessionPeerLabel'),
+          sessionRoleLabel: document.getElementById('sessionRoleLabel'),
+          sessionTimer: document.getElementById('sessionTimer'),
+          sessionControlStatusBadge: document.getElementById('sessionControlStatusBadge'),
+          toggleDrawerBtn: document.getElementById('toggleDrawerBtn'),
+          toggleDrawerLabel: document.getElementById('toggleDrawerLabel'),
+          drawerUnreadCount: document.getElementById('drawerUnreadCount'),
+
+          viewerStage: document.getElementById('viewerStage'),
+          remoteVideo: document.getElementById('remoteVideo'),
+          localPreviewVideo: document.getElementById('localPreviewVideo'),
+          hostRemoteCursorLayer: document.getElementById('hostRemoteCursorLayer'),
+          hostRemoteCursor: document.getElementById('hostRemoteCursor'),
+          hostPreviewNotice: document.getElementById('hostPreviewNotice'),
+          hostAgentInlineBadge: document.getElementById('hostAgentInlineBadge'),
+          viewerControlHint: document.getElementById('viewerControlHint'),
+          viewerPlaceholder: document.getElementById('viewerPlaceholder'),
+          viewerPlaceholderTitle: document.getElementById('viewerPlaceholderTitle'),
+          viewerPlaceholderDesc: document.getElementById('viewerPlaceholderDesc'),
+          viewerPlaceholderActions: document.getElementById('viewerPlaceholderActions'),
+          workspaceStartShareBtn: document.getElementById('workspaceStartShareBtn'),
+
+          btnToggleControlMode: document.getElementById('btnToggleControlMode'),
+          controlModeLabel: document.getElementById('controlModeLabel'),
+          btnTouchRightClick: document.getElementById('btnTouchRightClick'),
+          btnToggleRemoteKeyboard: document.getElementById('btnToggleRemoteKeyboard'),
+          remoteKeyboardBar: document.getElementById('remoteKeyboardBar'),
+          remoteTextForm: document.getElementById('remoteTextForm'),
+          remoteTextInput: document.getElementById('remoteTextInput'),
+          btnSyncClipboard: document.getElementById('btnSyncClipboard'),
+
+          btnFullscreen: document.getElementById('btnFullscreen'),
+          fullscreenBtnLabel: document.getElementById('fullscreenBtnLabel'),
+          btnToggleMute: document.getElementById('btnToggleMute'),
+          iconAudioOn: document.getElementById('iconAudioOn'),
+          iconAudioMuted: document.getElementById('iconAudioMuted'),
+          muteBtnLabel: document.getElementById('muteBtnLabel'),
+          btnScreenshot: document.getElementById('btnScreenshot'),
+          btnEndSession: document.getElementById('btnEndSession'),
+
+          sideDrawer: document.getElementById('sideDrawer'),
+          tabChatBtn: document.getElementById('tabChatBtn'),
+          tabChatBadge: document.getElementById('tabChatBadge'),
+          tabFilesBtn: document.getElementById('tabFilesBtn'),
+          panelChat: document.getElementById('panelChat'),
+          panelFiles: document.getElementById('panelFiles'),
+
+          chatDisabledNotice: document.getElementById('chatDisabledNotice'),
+          chatMessages: document.getElementById('chatMessages'),
+          chatEmptyState: document.getElementById('chatEmptyState'),
+          chatForm: document.getElementById('chatForm'),
+          chatInput: document.getElementById('chatInput'),
+          chatSendBtn: document.getElementById('chatSendBtn'),
+
+          fileDisabledNotice: document.getElementById('fileDisabledNotice'),
+          fileDropZone: document.getElementById('fileDropZone'),
+          fileInput: document.getElementById('fileInput'),
+          fileProgressBox: document.getElementById('fileProgressBox'),
+          fileProgressName: document.getElementById('fileProgressName'),
+          fileProgressPct: document.getElementById('fileProgressPct'),
+          fileProgressBar: document.getElementById('fileProgressBar'),
+          fileProgressMeta: document.getElementById('fileProgressMeta'),
+          fileList: document.getElementById('fileList'),
+          fileEmptyState: document.getElementById('fileEmptyState'),
+
+          recentSessionsList: document.getElementById('recentSessionsList'),
+          clearHistoryBtn: document.getElementById('clearHistoryBtn'),
+
+          installModal: document.getElementById('installModal'),
+          closeInstallModalBtn: document.getElementById('closeInstallModalBtn'),
+          installPanelPwa: document.getElementById('installPanelPwa'),
+          installPanelWindows: document.getElementById('installPanelWindows'),
+          installPanelMacLinux: document.getElementById('installPanelMacLinux'),
+          pwaInstallStatusText: document.getElementById('pwaInstallStatusText'),
+          pwaNativeInstallBtn: document.getElementById('pwaNativeInstallBtn'),
+          downloadWinBatBtn: document.getElementById('downloadWinBatBtn'),
+          downloadWinPs1Btn: document.getElementById('downloadWinPs1Btn'),
+          modalCheckAgentBtn: document.getElementById('modalCheckAgentBtn'),
+          downloadPyAgentBtn: document.getElementById('downloadPyAgentBtn'),
+
+          incomingModal: document.getElementById('incomingModal'),
+          incomingDeskId: document.getElementById('incomingDeskId'),
+          incomingPermsSummary: document.getElementById('incomingPermsSummary'),
+          declineIncomingBtn: document.getElementById('declineIncomingBtn'),
+          acceptIncomingBtn: document.getElementById('acceptIncomingBtn'),
+
+          toastContainer: document.getElementById('toastContainer'),
+        };
+
+        // ---------- Utility Helpers ----------
+        function loadBoolean(key, fallback) {
+          try {
+            var val = localStorage.getItem(key);
+            if (val === 'true') return true;
+            if (val === 'false') return false;
+          } catch (e) {
+            // ignore
+          }
+          return fallback;
+        }
+
+        function saveBoolean(key, val) {
+          try {
+            localStorage.setItem(key, String(Boolean(val)));
+          } catch (e) {
+            // ignore
+          }
+        }
+
+        function generateNineDigits() {
+          var num;
+          if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+            var arr = new Uint32Array(1);
+            window.crypto.getRandomValues(arr);
+            num = 100000000 + (arr[0] % 900000000);
+          } else {
+            num = Math.floor(100000000 + Math.random() * 900000000);
+          }
+          return String(num);
+        }
+
+        function stripToDigits(value) {
+          return String(value || '').replace(/\D/g, '').slice(0, 9);
+        }
+
+        function formatDeskId(raw) {
+          var digits = stripToDigits(raw);
+          if (!digits) return '';
+          return digits.replace(/(\d{3})(?=\d)/g, '$1 ');
+        }
+
+        function toPeerId(digits) {
+          return 'desk-' + stripToDigits(digits);
+        }
+
+        function fromPeerId(peerId) {
+          var raw = String(peerId || '').replace(/^desk-/i, '');
+          var digits = stripToDigits(raw);
+          return digits.length === 9 ? formatDeskId(digits) : String(peerId || '');
+        }
+
+        function formatBytes(bytes) {
+          if (!bytes || bytes <= 0) return '0 B';
+          var units = ['B', 'KB', 'MB', 'GB'];
+          var idx = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
+          var val = bytes / Math.pow(1024, idx);
+          return (idx === 0 ? val : val.toFixed(val >= 10 ? 1 : 2)) + ' ' + units[idx];
+        }
+
+        function formatTime(ts) {
+          try {
+            return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          } catch (e) {
+            return '';
+          }
+        }
+
+        function formatDateTime(ts) {
+          try {
+            return new Date(ts).toLocaleString([], {
+              month: 'short',
+              day: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+            });
+          } catch (e) {
+            return '';
+          }
+        }
+
+        function formatDuration(ms) {
+          var totalSec = Math.max(0, Math.floor(ms / 1000));
+          var mins = Math.floor(totalSec / 60);
+          var secs = totalSec % 60;
+          var hrs = Math.floor(mins / 60);
+          var pad = function (n) {
+            return n < 10 ? '0' + n : String(n);
+          };
+          if (hrs > 0) return pad(hrs) + ':' + pad(mins % 60) + ':' + pad(secs);
+          return pad(mins) + ':' + pad(secs);
+        }
+
+        function detectDeviceLabel() {
+          var ua = navigator.userAgent || '';
+          if (/iPad|Macintosh.*Mobile/i.test(ua)) return 'iPad / Tablet';
+          if (/iPhone|iPod/i.test(ua)) return 'iPhone (iOS)';
+          if (/Android/i.test(ua)) {
+            return /Mobile/i.test(ua) ? 'Android Phone' : 'Android Tablet';
+          }
+          if (/Windows/i.test(ua)) return 'Windows PC';
+          if (/Macintosh|Mac OS/i.test(ua)) return 'macOS Desktop';
+          if (/Linux/i.test(ua)) return 'Linux Desktop';
+          return 'Web Browser';
+        }
+
+        // ---------- Toast Notifications ----------
+        function showToast(message, type) {
+          var kind = type || 'info';
+          var styles = {
+            info: 'bg-slate-900 text-white border-slate-700 dark:bg-slate-800 dark:border-slate-700',
+            success: 'bg-emerald-600 text-white border-emerald-500',
+            warning: 'bg-amber-600 text-white border-amber-500',
+            error: 'bg-[#EF443B] text-white border-red-400',
+          };
+
+          var toast = document.createElement('div');
+          toast.className =
+            'pointer-events-auto rounded-xl border px-4 py-3 shadow-lg text-xs sm:text-sm font-medium flex items-start justify-between gap-3 transition-all duration-200 opacity-0 translate-y-2 ' +
+            (styles[kind] || styles.info);
+
+          var msgSpan = document.createElement('span');
+          msgSpan.className = 'leading-snug';
+          msgSpan.textContent = message;
+
+          var closeBtn = document.createElement('button');
+          closeBtn.type = 'button';
+          closeBtn.setAttribute('aria-label', 'Dismiss notification');
+          closeBtn.className =
+            'text-white/80 hover:text-white shrink-0 font-bold text-sm leading-none px-1';
+          closeBtn.textContent = '×';
+
+          var removeToast = function () {
+            toast.classList.add('opacity-0', 'translate-y-2');
+            setTimeout(function () {
+              if (toast.parentNode) toast.parentNode.removeChild(toast);
+            }, 180);
+          };
+
+          closeBtn.addEventListener('click', removeToast);
+          toast.appendChild(msgSpan);
+          toast.appendChild(closeBtn);
+          el.toastContainer.appendChild(toast);
+
+          requestAnimationFrame(function () {
+            toast.classList.remove('opacity-0', 'translate-y-2');
+          });
+          setTimeout(removeToast, 4600);
+        }
+
+        // ---------- Theme Toggle ----------
+        function syncThemeLabel() {
+          var isDark = document.documentElement.classList.contains('dark');
+          el.themeToggleLabel.textContent = isDark ? 'Light' : 'Dark';
+        }
+
+        function toggleTheme() {
+          var isDark = document.documentElement.classList.toggle('dark');
+          try {
+            localStorage.setItem(STORAGE_KEYS.THEME, isDark ? 'dark' : 'light');
+          } catch (e) {
+            // ignore
+          }
+          syncThemeLabel();
+        }
+
+        // ---------- Navbar Status Badge ----------
+        function setStatusBadge(status) {
+          var badgeBase =
+            'inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap';
+          var dotBase = 'w-2 h-2 rounded-full';
+
+          if (status === 'ready') {
+            el.statusBadge.className =
+              badgeBase +
+              ' bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/50 dark:border-emerald-800/60 dark:text-emerald-300';
+            el.statusDot.className = dotBase + ' bg-emerald-500';
+            el.statusText.textContent = 'Ready';
+          } else if (status === 'connected') {
+            el.statusBadge.className =
+              badgeBase +
+              ' bg-blue-50 border-blue-200 text-blue-800 dark:bg-blue-950/50 dark:border-blue-800/60 dark:text-blue-300';
+            el.statusDot.className = dotBase + ' bg-blue-500';
+            el.statusText.textContent = 'Connected';
+          } else if (status === 'error') {
+            el.statusBadge.className =
+              badgeBase +
+              ' bg-rose-50 border-rose-200 text-rose-800 dark:bg-rose-950/50 dark:border-rose-800/60 dark:text-rose-300';
+            el.statusDot.className = dotBase + ' bg-rose-500';
+            el.statusText.textContent = 'Disconnected';
+          } else {
+            el.statusBadge.className =
+              badgeBase +
+              ' bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/50 dark:border-amber-800/60 dark:text-amber-300';
+            el.statusDot.className = dotBase + ' bg-amber-500';
+            el.statusText.textContent = 'Connecting...';
+          }
+        }
+
+        // ---------- Switches UI ----------
+        function renderAutoAcceptSwitch() {
+          el.autoAcceptToggle.setAttribute('aria-checked', String(state.autoAccept));
+          if (state.autoAccept) {
+            el.autoAcceptToggle.classList.remove('bg-slate-300', 'dark:bg-slate-700');
+            el.autoAcceptToggle.classList.add('bg-[#EF443B]');
+            el.autoAcceptKnob.classList.remove('translate-x-0');
+            el.autoAcceptKnob.classList.add('translate-x-5');
+            el.autoAcceptTitle.textContent = 'Auto-accept incoming connections';
+            el.autoAcceptSubtitle.textContent =
+              'Incoming partners join immediately without a permission popup.';
+          } else {
+            el.autoAcceptToggle.classList.remove('bg-[#EF443B]');
+            el.autoAcceptToggle.classList.add('bg-slate-300', 'dark:bg-slate-700');
+            el.autoAcceptKnob.classList.remove('translate-x-5');
+            el.autoAcceptKnob.classList.add('translate-x-0');
+            el.autoAcceptTitle.textContent = 'Ask permission before sharing';
+            el.autoAcceptSubtitle.textContent =
+              'Shows an Accept / Decline prompt when a partner requests access.';
+          }
+        }
+
+        function renderAllowControlSwitch() {
+          el.allowControlToggle.setAttribute('aria-checked', String(state.allowRemoteControl));
+          if (state.allowRemoteControl) {
+            el.allowControlToggle.classList.remove('bg-slate-300', 'dark:bg-slate-700');
+            el.allowControlToggle.classList.add('bg-[#EF443B]');
+            el.allowControlKnob.classList.remove('translate-x-0');
+            el.allowControlKnob.classList.add('translate-x-5');
+          } else {
+            el.allowControlToggle.classList.remove('bg-[#EF443B]');
+            el.allowControlToggle.classList.add('bg-slate-300', 'dark:bg-slate-700');
+            el.allowControlKnob.classList.remove('translate-x-5');
+            el.allowControlKnob.classList.add('translate-x-0');
+          }
+        }
+
+        // ---------- Windows / Desktop OS Control Agent Probe ----------
+        async function checkLocalControlAgent(silent) {
+          try {
+            var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            var timer = controller
+              ? setTimeout(function () {
+                  controller.abort();
+                }, 1400)
+              : null;
+
+            var res = await fetch(LOCAL_AGENT_URL + '/health', {
+              method: 'GET',
+              mode: 'cors',
+              signal: controller ? controller.signal : undefined,
+            });
+            if (timer) clearTimeout(timer);
+
+            if (res.ok) {
+              var info = await res.json().catch(function () {
+                return {};
+              });
+              state.localAgentConnected = true;
+              el.agentStatusTitle.textContent =
+                'Desktop OS Control Bridge: Active (' + (info.agent || 'Connected') + ')';
+              el.agentStatusTitle.className =
+                'text-xs font-semibold text-emerald-600 dark:text-emerald-400';
+              el.agentStatusSub.textContent =
+                'Full OS remote mouse, click, scroll & keyboard control is ready across all Windows/Desktop apps.';
+              el.hostAgentInlineBadge.textContent = 'Full OS Mouse & Keyboard Active';
+              if (!silent) {
+                showToast('Desktop Control Agent connected on 127.0.0.1:9876!', 'success');
+              }
+              return true;
+            }
+          } catch (e) {
+            // Not running locally
+          }
+
+          state.localAgentConnected = false;
+          el.agentStatusTitle.textContent = 'Desktop OS Control Bridge: Browser Pointer Only';
+          el.agentStatusTitle.className = 'text-xs font-semibold text-slate-800 dark:text-slate-200';
+          el.agentStatusSub.textContent =
+            'Download & run the Windows / Desktop Agent on this PC to let partners move your real mouse & type everywhere.';
+          el.hostAgentInlineBadge.textContent = 'Browser Pointer Overlay';
+          if (!silent) {
+            showToast(
+              'Local Desktop Agent not detected on port 9876. Download & run the Windows Setup first.',
+              'warning'
+            );
+          }
+          return false;
+        }
+
+        function forwardInputToLocalAgent(evt) {
+          if (!state.localAgentConnected) return;
+          try {
+            fetch(LOCAL_AGENT_URL + '/input', {
+              method: 'POST',
+              mode: 'cors',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(evt),
+            }).catch(function () {
+              // Ignore transient drops
+            });
+          } catch (e) {
+            // ignore
+          }
+        }
+
+        // ---------- Windows (.bat / .ps1) & Mac/Linux (.py) Real Installers ----------
+        function buildWindowsPowerShellScript() {
+          return [
+            "Add-Type -AssemblyName System.Windows.Forms",
+            "$code = @'",
+            "using System;",
+            "using System.Runtime.InteropServices;",
+            "public class RainakshWin {",
+            "  [DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware();",
+            "  [DllImport(\"user32.dll\")] public static extern bool SetCursorPos(int X, int Y);",
+            "  [DllImport(\"user32.dll\")] public static extern void mouse_event(uint dwFlags, int dx, int dy, int dwData, UIntPtr dwExtraInfo);",
+            "  [DllImport(\"user32.dll\")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);",
+            "}",
+            "'@",
+            "Add-Type -TypeDefinition $code",
+            "[RainakshWin]::SetProcessDPIAware() | Out-Null",
+            "",
+            "function Escape-SendKeys([string]$s) {",
+            "  if ([string]::IsNullOrEmpty($s)) { return '' }",
+            "  $out = ''",
+            "  foreach ($ch in $s.ToCharArray()) {",
+            "    if ('+^%~()[]{}'.IndexOf($ch) -ge 0) { $out += '{' + $ch + '}' }",
+            "    else { $out += $ch }",
+            "  }",
+            "  return $out",
+            "}",
+            "",
+            "$listener = New-Object System.Net.HttpListener",
+            "$listener.Prefixes.Add('http://127.0.0.1:9876/')",
+            "$listener.Start()",
+            "Write-Host 'Rainaksh Desk Windows Control Agent running at http://127.0.0.1:9876' -ForegroundColor Green",
+            "Write-Host 'Keep this window open while sharing your screen. Press Ctrl+C to stop.' -ForegroundColor Cyan",
+            "",
+            "while ($listener.IsListening) {",
+            "  try {",
+            "    $ctx = $listener.GetContext()",
+            "    $req = $ctx.Request",
+            "    $res = $ctx.Response",
+            "    $res.Headers.Add('Access-Control-Allow-Origin', '*')",
+            "    $res.Headers.Add('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')",
+            "    $res.Headers.Add('Access-Control-Allow-Headers', 'Content-Type, Access-Control-Request-Private-Network')",
+            "    $res.Headers.Add('Access-Control-Allow-Private-Network', 'true')",
+            "",
+            "    if ($req.HttpMethod -eq 'OPTIONS') {",
+            "      $res.StatusCode = 204",
+            "      $res.Close()",
+            "      continue",
+            "    }",
+            "",
+            "    if ($req.Url.AbsolutePath -eq '/health') {",
+            "      $bytes = [System.Text.Encoding]::UTF8.GetBytes('{\"ok\":true,\"agent\":\"Windows PC\",\"version\":\"1.0\"}')",
+            "      $res.ContentType = 'application/json'",
+            "      $res.StatusCode = 200",
+            "      $res.OutputStream.Write($bytes, 0, $bytes.Length)",
+            "      $res.Close()",
+            "      continue",
+            "    }",
+            "",
+            "    if ($req.Url.AbsolutePath -eq '/input' -and $req.HttpMethod -eq 'POST') {",
+            "      $reader = New-Object System.IO.StreamReader($req.InputStream, $req.ContentEncoding)",
+            "      $raw = $reader.ReadToEnd()",
+            "      $ev = $raw | ConvertFrom-Json",
+            "      $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds",
+            "      if ($null -ne $ev.x -and $null -ne $ev.y) {",
+            "        $px = [int]($bounds.X + [double]$ev.x * $bounds.Width)",
+            "        $py = [int]($bounds.Y + [double]$ev.y * $bounds.Height)",
+            "        [RainakshWin]::SetCursorPos($px, $py) | Out-Null",
+            "      }",
+            "      switch ($ev.kind) {",
+            "        'mousedown' {",
+            "          if ($ev.button -eq 2) { [RainakshWin]::mouse_event(0x0008,0,0,0,[UIntPtr]::Zero) }",
+            "          else { [RainakshWin]::mouse_event(0x0002,0,0,0,[UIntPtr]::Zero) }",
+            "        }",
+            "        'mouseup' {",
+            "          if ($ev.button -eq 2) { [RainakshWin]::mouse_event(0x0010,0,0,0,[UIntPtr]::Zero) }",
+            "          else { [RainakshWin]::mouse_event(0x0004,0,0,0,[UIntPtr]::Zero) }",
+            "        }",
+            "        'click' {",
+            "          [RainakshWin]::mouse_event(0x0002,0,0,0,[UIntPtr]::Zero)",
+            "          [RainakshWin]::mouse_event(0x0004,0,0,0,[UIntPtr]::Zero)",
+            "        }",
+            "        'dblclick' {",
+            "          [RainakshWin]::mouse_event(0x0002,0,0,0,[UIntPtr]::Zero)",
+            "          [RainakshWin]::mouse_event(0x0004,0,0,0,[UIntPtr]::Zero)",
+            "          Start-Sleep -Milliseconds 35",
+            "          [RainakshWin]::mouse_event(0x0002,0,0,0,[UIntPtr]::Zero)",
+            "          [RainakshWin]::mouse_event(0x0004,0,0,0,[UIntPtr]::Zero)",
+            "        }",
+            "        'rightclick' {",
+            "          [RainakshWin]::mouse_event(0x0008,0,0,0,[UIntPtr]::Zero)",
+            "          [RainakshWin]::mouse_event(0x0010,0,0,0,[UIntPtr]::Zero)",
+            "        }",
+            "        'wheel' {",
+            "          $delta = [int](-120 * [Math]::Sign([double]$ev.deltaY))",
+            "          [RainakshWin]::mouse_event(0x0800,0,0,$delta,[UIntPtr]::Zero)",
+            "        }",
+            "        'text' {",
+            "          $escaped = Escape-SendKeys ([string]$ev.text)",
+            "          if ($escaped) { [System.Windows.Forms.SendKeys]::SendWait($escaped) }",
+            "        }",
+            "        'key' {",
+            "          $k = [string]$ev.key",
+            "          if ($k -eq 'Enter') { [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }",
+            "          elseif ($k -eq 'Backspace') { [System.Windows.Forms.SendKeys]::SendWait('{BS}') }",
+            "          elseif ($k -eq 'Tab') { [System.Windows.Forms.SendKeys]::SendWait('{TAB}') }",
+            "          elseif ($k -eq 'Escape') { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }",
+            "          elseif ($k -eq 'Delete') { [System.Windows.Forms.SendKeys]::SendWait('{DEL}') }",
+            "          elseif ($k -eq 'ArrowUp') { [System.Windows.Forms.SendKeys]::SendWait('{UP}') }",
+            "          elseif ($k -eq 'ArrowDown') { [System.Windows.Forms.SendKeys]::SendWait('{DOWN}') }",
+            "          elseif ($k -eq 'ArrowLeft') { [System.Windows.Forms.SendKeys]::SendWait('{LEFT}') }",
+            "          elseif ($k -eq 'ArrowRight') { [System.Windows.Forms.SendKeys]::SendWait('{RIGHT}') }",
+            "          elseif ($k -eq ' ') { [System.Windows.Forms.SendKeys]::SendWait(' ') }",
+            "          elseif ($ev.ctrlKey -and $k.Length -eq 1) { [System.Windows.Forms.SendKeys]::SendWait('^' + $k.ToLower()) }",
+            "          elseif ($ev.altKey -and $k.Length -eq 1) { [System.Windows.Forms.SendKeys]::SendWait('%' + $k.ToLower()) }",
+            "          elseif ($k.Length -eq 1) { [System.Windows.Forms.SendKeys]::SendWait((Escape-SendKeys $k)) }",
+            "        }",
+            "        'shortcut' {",
+            "          if ($ev.shortcut -eq 'Win') {",
+            "            [RainakshWin]::keybd_event(0x5B,0,0,[UIntPtr]::Zero)",
+            "            [RainakshWin]::keybd_event(0x5B,0,2,[UIntPtr]::Zero)",
+            "          } elseif ($ev.shortcut -eq 'AltTab') {",
+            "            [System.Windows.Forms.SendKeys]::SendWait('%{TAB}')",
+            "          } elseif ($ev.shortcut -eq 'CtrlC') {",
+            "            [System.Windows.Forms.SendKeys]::SendWait('^c')",
+            "          } elseif ($ev.shortcut -eq 'CtrlV') {",
+            "            [System.Windows.Forms.SendKeys]::SendWait('^v')",
+            "          } else {",
+            "            [System.Windows.Forms.SendKeys]::SendWait('{' + $ev.shortcut.ToUpper() + '}')",
+            "          }",
+            "        }",
+            "      }",
+            "      $okBytes = [System.Text.Encoding]::UTF8.GetBytes('{\"ok\":true}')",
+            "      $res.ContentType = 'application/json'",
+            "      $res.StatusCode = 200",
+            "      $res.OutputStream.Write($okBytes, 0, $okBytes.Length)",
+            "      $res.Close()",
+            "      continue",
+            "    }",
+            "    $res.StatusCode = 404",
+            "    $res.Close()",
+            "  } catch {",
+            "    # Keep listening on minor parse errors",
+            "  }",
+            "}",
+          ].join('\r\n');
+        }
+
+        function toUtf16LeBase64(str) {
+          var bytes = new Uint8Array(str.length * 2);
+          for (var i = 0; i < str.length; i++) {
+            var code = str.charCodeAt(i);
+            bytes[i * 2] = code & 0xff;
+            bytes[i * 2 + 1] = (code >> 8) & 0xff;
+          }
+          var bin = '';
+          for (var j = 0; j < bytes.length; j++) {
+            bin += String.fromCharCode(bytes[j]);
+          }
+          return btoa(bin);
+        }
+
+        function triggerTextDownload(filename, content) {
+          var blob = new Blob([content], { type: 'application/octet-stream' });
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(function () {
+            URL.revokeObjectURL(url);
+          }, 1500);
+        }
+
+        function downloadWindowsBat() {
+          var ps = buildWindowsPowerShellScript();
+          var encoded = toUtf16LeBase64(ps);
+          var bat = [
+            '@echo off',
+            'title Rainaksh Desk System - Windows Remote Control Agent',
+            'echo Starting Rainaksh Desk Windows Control Agent on http://127.0.0.1:9876 ...',
+            'powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ' + encoded,
+            'pause',
+          ].join('\r\n');
+          triggerTextDownload('RainakshDesk-Windows-Setup.bat', bat);
+          showToast('Downloaded RainakshDesk-Windows-Setup.bat!', 'success');
+        }
+
+        function downloadWindowsPs1() {
+          triggerTextDownload('RainakshDesk-Windows-Agent.ps1', buildWindowsPowerShellScript());
+          showToast('Downloaded RainakshDesk-Windows-Agent.ps1!', 'success');
+        }
+
+        function downloadPythonAgent() {
+          var py = [
+            '#!/usr/bin/env python3',
+            '"""Rainaksh Desk System - macOS & Linux Local Control Bridge (127.0.0.1:9876)"""',
+            'import json',
+            'from http.server import BaseHTTPRequestHandler, HTTPServer',
+            'from pynput.mouse import Button, Controller as MouseController',
+            'from pynput.keyboard import Key, Controller as KeyController',
+            'import tkinter as tk',
+            '',
+            'root = tk.Tk()',
+            'SCREEN_W = root.winfo_screenwidth()',
+            'SCREEN_H = root.winfo_screenheight()',
+            'root.destroy()',
+            'mouse = MouseController()',
+            'keyboard = KeyController()',
+            '',
+            'SPECIAL = {',
+            '  "Enter": Key.enter, "Backspace": Key.backspace, "Tab": Key.tab,',
+            '  "Escape": Key.esc, "Delete": Key.delete, "ArrowUp": Key.up,',
+            '  "ArrowDown": Key.down, "ArrowLeft": Key.left, "ArrowRight": Key.right,',
+            '  " ": Key.space',
+            '}',
+            '',
+            'class Handler(BaseHTTPRequestHandler):',
+            '  def _cors(self):',
+            '    self.send_header("Access-Control-Allow-Origin", "*")',
+            '    self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")',
+            '    self.send_header("Access-Control-Allow-Headers", "Content-Type, Access-Control-Request-Private-Network")',
+            '    self.send_header("Access-Control-Allow-Private-Network", "true")',
+            '  def do_OPTIONS(self):',
+            '    self.send_response(204); self._cors(); self.end_headers()',
+            '  def do_GET(self):',
+            '    if self.path == "/health":',
+            '      self.send_response(200); self._cors(); self.send_header("Content-Type","application/json"); self.end_headers()',
+            '      self.wfile.write(b\'{"ok":true,"agent":"Desktop Python","version":"1.0"}\')',
+            '  def do_POST(self):',
+            '    if self.path == "/input":',
+            '      length = int(self.headers.get("Content-Length", 0))',
+            '      ev = json.loads(self.rfile.read(length).decode("utf-8") or "{}")',
+            '      if "x" in ev and "y" in ev and ev["x"] is not None:',
+            '        mouse.position = (int(ev["x"] * SCREEN_W), int(ev["y"] * SCREEN_H))',
+            '      kind = ev.get("kind")',
+            '      if kind == "click": mouse.click(Button.left, 1)',
+            '      elif kind == "dblclick": mouse.click(Button.left, 2)',
+            '      elif kind == "rightclick": mouse.click(Button.right, 1)',
+            '      elif kind == "mousedown": mouse.press(Button.right if ev.get("button")==2 else Button.left)',
+            '      elif kind == "mouseup": mouse.release(Button.right if ev.get("button")==2 else Button.left)',
+            '      elif kind == "wheel": mouse.scroll(0, -1 if ev.get("deltaY",0)>0 else 1)',
+            '      elif kind == "text": keyboard.type(ev.get("text",""))',
+            '      elif kind == "key":',
+            '        k = ev.get("key","")',
+            '        if k in SPECIAL: keyboard.tap(SPECIAL[k])',
+            '        elif len(k) == 1: keyboard.tap(k)',
+            '      self.send_response(200); self._cors(); self.end_headers(); self.wfile.write(b\'{"ok":true}\')',
+            '  def log_message(self, *args): pass',
+            '',
+            'print("Rainaksh Desk Control Agent running on http://127.0.0.1:9876")',
+            'HTTPServer(("127.0.0.1", 9876), Handler).serve_forever()',
+          ].join('\n');
+          triggerTextDownload('rainaksh-desk-agent.py', py);
+          showToast('Downloaded rainaksh-desk-agent.py!', 'success');
+        }
+
+        // ---------- PWA Install Handling ----------
+        window.addEventListener('beforeinstallprompt', function (e) {
+          e.preventDefault();
+          state.deferredInstallPrompt = e;
+          el.pwaInstallStatusText.textContent =
+            'Ready to install! Click the button to add Rainaksh Desk System to your device.';
+        });
+
+        window.addEventListener('appinstalled', function () {
+          state.deferredInstallPrompt = null;
+          el.pwaInstallStatusText.textContent = 'Rainaksh Desk System installed as a standalone app!';
+          showToast('Rainaksh Desk System installed successfully!', 'success');
+        });
+
+        async function triggerPwaInstall() {
+          var isStandalone =
+            window.matchMedia('(display-mode: standalone)').matches ||
+            window.navigator.standalone === true;
+          if (isStandalone) {
+            showToast('Already running in standalone app mode!', 'info');
+            return;
+          }
+          if (state.deferredInstallPrompt) {
+            try {
+              await state.deferredInstallPrompt.prompt();
+              var choice = await state.deferredInstallPrompt.userChoice;
+              if (choice && choice.outcome === 'accepted') {
+                state.deferredInstallPrompt = null;
+              }
+              return;
+            } catch (err) {
+              // Fall through to helpful instructions
+            }
+          }
+          var ua = (navigator.userAgent || '').toLowerCase();
+          if (/iphone|ipad|ipod/.test(ua)) {
+            showToast('On iPad/iPhone Safari: tap Share -> Add to Home Screen.', 'info');
+          } else {
+            showToast(
+              'Click the browser address bar Install icon (or browser menu -> Install Rainaksh Desk System).',
+              'info'
+            );
+          }
+        }
+
+        // ---------- Recent Sessions (localStorage) ----------
+        function getRecentSessions() {
+          try {
+            var raw = localStorage.getItem(STORAGE_KEYS.RECENT_SESSIONS);
+            var parsed = raw ? JSON.parse(raw) : [];
+            return Array.isArray(parsed) ? parsed : [];
+          } catch (e) {
+            return [];
+          }
+        }
+
+        function saveRecentSession(deskDigits, role) {
+          var clean = stripToDigits(deskDigits);
+          if (clean.length !== 9) return;
+          var list = getRecentSessions().filter(function (item) {
+            return item && item.id !== clean;
+          });
+          list.unshift({ id: clean, role: role || 'Outgoing', timestamp: Date.now() });
+          try {
+            localStorage.setItem(STORAGE_KEYS.RECENT_SESSIONS, JSON.stringify(list.slice(0, 5)));
+          } catch (e) {
+            // ignore
+          }
+          renderRecentSessions();
+        }
+
+        function renderRecentSessions() {
+          var list = getRecentSessions();
+          el.recentSessionsList.innerHTML = '';
+          el.clearHistoryBtn.disabled = list.length === 0;
+
+          if (list.length === 0) {
+            var empty = document.createElement('div');
+            empty.className = 'py-6 text-center text-xs text-slate-400 dark:text-slate-500';
+            empty.textContent =
+              'No recent sessions yet. Connect to a Desk ID above to save quick-reconnect history.';
+            el.recentSessionsList.appendChild(empty);
+            return;
+          }
+
+          list.forEach(function (entry) {
+            var row = document.createElement('div');
+            row.className =
+              'py-3 flex flex-wrap items-center justify-between gap-3 first:pt-1 last:pb-1';
+
+            var left = document.createElement('div');
+            left.className = 'min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1';
+
+            var idSpan = document.createElement('span');
+            idSpan.className =
+              'font-mono tabular-nums text-sm font-bold text-slate-900 dark:text-white tracking-wide';
+            idSpan.textContent = formatDeskId(entry.id);
+
+            var sep1 = document.createElement('span');
+            sep1.className = 'text-slate-400 text-xs';
+            sep1.setAttribute('aria-hidden', 'true');
+            sep1.textContent = '·';
+
+            var roleSpan = document.createElement('span');
+            roleSpan.className = 'text-xs font-medium text-slate-600 dark:text-slate-300';
+            roleSpan.textContent = entry.role || 'Session';
+
+            var sep2 = document.createElement('span');
+            sep2.className = 'text-slate-400 text-xs';
+            sep2.setAttribute('aria-hidden', 'true');
+            sep2.textContent = '·';
+
+            var timeSpan = document.createElement('span');
+            timeSpan.className = 'text-xs text-slate-500 dark:text-slate-400 tabular-nums';
+            timeSpan.textContent = formatDateTime(entry.timestamp);
+
+            left.appendChild(idSpan);
+            left.appendChild(sep1);
+            left.appendChild(roleSpan);
+            left.appendChild(sep2);
+            left.appendChild(timeSpan);
+
+            var reconnectBtn = document.createElement('button');
+            reconnectBtn.type = 'button';
+            reconnectBtn.className =
+              'min-h-[40px] px-4 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-[#EF443B] hover:text-[#EF443B] text-slate-800 dark:text-slate-100 text-xs font-semibold transition-colors whitespace-nowrap shrink-0';
+            reconnectBtn.textContent = 'Reconnect';
+            reconnectBtn.addEventListener('click', function () {
+              el.remoteIdInput.value = formatDeskId(entry.id);
+              syncClearInputButton();
+              initiateConnection();
+            });
+
+            row.appendChild(left);
+            row.appendChild(reconnectBtn);
+            el.recentSessionsList.appendChild(row);
+          });
+        }
+
+        // ---------- PeerJS Signaling ----------
+        function initPeer(preferredDigits) {
+          if (typeof window.Peer === 'undefined') {
+            setStatusBadge('error');
+            showToast('PeerJS library failed to load. Check internet connection and reload.', 'error');
+            return;
+          }
+
+          if (state.peer) {
+            try {
+              state.peer.destroy();
+            } catch (e) {
+              // ignore
+            }
+            state.peer = null;
+          }
+
+          setStatusBadge('connecting');
+          var digits = preferredDigits || generateNineDigits();
+          state.localDigits = digits;
+          el.localDeskIdDisplay.textContent = formatDeskId(digits);
+
+          var peerInstance;
+          try {
+            peerInstance = new window.Peer(toPeerId(digits), {
+              debug: 0,
+              config: { iceServers: ICE_SERVERS },
+            });
+          } catch (err) {
+            setStatusBadge('error');
+            showToast('Unable to initialize WebRTC peer: ' + (err.message || err), 'error');
+            return;
+          }
+
+          state.peer = peerInstance;
+
+          peerInstance.on('open', function (assignedId) {
+            state.idRetries = 0;
+            state.localDigits = stripToDigits(assignedId.replace(/^desk-/i, '')) || digits;
+            el.localDeskIdDisplay.textContent = formatDeskId(state.localDigits);
+            if (!state.sessionAccepted) setStatusBadge('ready');
+          });
+
+          peerInstance.on('connection', function (incomingConn) {
+            handleIncomingDataConnection(incomingConn);
+          });
+
+          peerInstance.on('call', function (incomingCall) {
+            handleIncomingMediaCall(incomingCall);
+          });
+
+          peerInstance.on('disconnected', function () {
+            if (!state.peer || state.peer.destroyed) return;
+            setStatusBadge('connecting');
+            try {
+              state.peer.reconnect();
+            } catch (e) {
+              setStatusBadge('error');
+            }
+          });
+
+          peerInstance.on('close', function () {
+            if (state.peer === peerInstance) setStatusBadge('error');
+          });
+
+          peerInstance.on('error', function (err) {
+            var errType = err && err.type ? err.type : 'unknown';
+
+            if (errType === 'unavailable-id') {
+              if (state.idRetries < MAX_ID_RETRIES) {
+                state.idRetries += 1;
+                showToast('Desk ID collision detected. Assigning a fresh Desk ID...', 'warning');
+                initPeer(generateNineDigits());
+              } else {
+                setStatusBadge('error');
+                showToast('Could not reserve a unique Desk ID. Click regenerate to retry.', 'error');
+              }
+              return;
+            }
+
+            if (errType === 'peer-unavailable') {
+              clearConnectTimeout();
+              cleanupPartialDial();
+              setStatusBadge(state.peer && state.peer.open ? 'ready' : 'error');
+              showToast('Partner Desk ID not found or offline.', 'error');
+              return;
+            }
+
+            if (errType === 'network' || errType === 'server-error' || errType === 'socket-error') {
+              setStatusBadge('error');
+              showToast('Signaling issue (' + errType + '). Check your connection.', 'error');
+              return;
+            }
+
+            showToast('Connection notice: ' + (err.message || errType), 'warning');
+          });
+        }
+
+        // ---------- Full Screen / Window Capture ----------
+        async function startOrSwitchScreenShare(isSwitch) {
+          if (
+            !navigator.mediaDevices ||
+            typeof navigator.mediaDevices.getDisplayMedia !== 'function'
+          ) {
+            showToast(
+              'Screen capture is unavailable on this browser/device. Tablets can view & remotely control Desktop PCs.',
+              'warning'
+            );
+            return;
+          }
+
+          var capturedStream = null;
+          try {
+            capturedStream = await navigator.mediaDevices.getDisplayMedia({
+              video: { displaySurface: 'monitor', cursor: 'always' },
+              audio: true,
+            });
+          } catch (firstErr) {
+            if (firstErr && firstErr.name !== 'NotAllowedError' && firstErr.name !== 'AbortError') {
+              try {
+                capturedStream = await navigator.mediaDevices.getDisplayMedia({
+                  video: true,
+                  audio: false,
+                });
+              } catch (fallbackErr) {
+                handleCaptureError(fallbackErr);
+                return;
+              }
+            } else {
+              handleCaptureError(firstErr);
+              return;
+            }
+          }
+
+          if (!capturedStream) return;
+
+          if (state.localStream) stopStreamTracksOnly(state.localStream);
+          state.localStream = capturedStream;
+
+          capturedStream.getVideoTracks().forEach(function (track) {
+            track.addEventListener('ended', function () {
+              if (state.localStream === capturedStream) stopScreenShare(true);
+            });
+          });
+
+          updateScreenShareControls();
+          updateViewerStage();
+
+          if (state.activeDataConn && state.activeDataConn.open && state.sessionAccepted) {
+            if (state.sessionPermissions.viewScreen === false) {
+              showToast('Partner connected without View Screen permission.', 'warning');
+            } else {
+              pushLocalStreamToActivePeer();
+              showToast(
+                isSwitch ? 'Switched screen/window for partner.' : 'Full screen/window stream live!',
+                'success'
+              );
+            }
+          } else {
+            showToast('Screen capture ready! Share your 9-digit Desk ID.', 'success');
+          }
+        }
+
+        function handleCaptureError(err) {
+          var name = err && err.name ? err.name : '';
+          if (name === 'NotAllowedError' || name === 'AbortError') {
+            showToast('Screen sharing cancelled.', 'info');
+          } else {
+            showToast(
+              'Screen capture error: ' + (err && err.message ? err.message : 'Permission denied'),
+              'error'
+            );
+          }
+        }
+
+        function stopStreamTracksOnly(stream) {
+          if (!stream) return;
+          try {
+            stream.getTracks().forEach(function (t) {
+              t.stop();
+            });
+          } catch (e) {
+            // ignore
+          }
+        }
+
+        function stopScreenShare(fromBrowserBar) {
+          if (state.localStream) {
+            stopStreamTracksOnly(state.localStream);
+            state.localStream = null;
+          }
+          if (state.sessionRole === 'host' && state.activeMediaConn) {
+            try {
+              state.activeMediaConn.close();
+            } catch (e) {
+              // ignore
+            }
+            state.activeMediaConn = null;
+          }
+          if (state.activeDataConn && state.activeDataConn.open) {
+            safeSendData(state.activeDataConn, { type: 'screen-stopped' });
+          }
+          updateScreenShareControls();
+          updateViewerStage();
+          showToast(
+            fromBrowserBar ? 'Screen sharing stopped from browser bar.' : 'Screen sharing stopped.',
+            'info'
+          );
+        }
+
+        function updateScreenShareControls() {
+          if (state.localStream) {
+            el.screenShareBtnLabel.textContent = 'Stop Sharing';
+            el.screenShareBtn.className =
+              'min-h-[44px] px-5 py-2.5 rounded-lg bg-[#EF443B] hover:bg-[#DC2626] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]';
+            el.switchScreenBtn.classList.remove('hidden');
+            el.switchScreenBtn.classList.add('inline-flex');
+
+            var vTrack = state.localStream.getVideoTracks()[0];
+            var aTracks = state.localStream.getAudioTracks();
+            var settings = vTrack && typeof vTrack.getSettings === 'function' ? vTrack.getSettings() : {};
+            var surface = settings.displaySurface ? ' (' + settings.displaySurface + ')' : '';
+            var resText =
+              settings.width && settings.height ? settings.width + '×' + settings.height : 'Live video';
+            el.localStreamMeta.textContent =
+              'Sharing active' +
+              surface +
+              ' · ' +
+              resText +
+              (aTracks.length > 0 ? ' · Audio on' : ' · Video only');
+          } else {
+            el.screenShareBtnLabel.textContent = 'Share Entire Screen / Window';
+            el.screenShareBtn.className =
+              'min-h-[44px] px-5 py-2.5 rounded-lg bg-[#1E293B] hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EF443B]';
+            el.switchScreenBtn.classList.add('hidden');
+            el.switchScreenBtn.classList.remove('inline-flex');
+            el.localStreamMeta.textContent = 'Choose Entire Screen or Window when sharing';
+          }
+        }
+
+        function pushLocalStreamToActivePeer() {
+          if (!state.peer || !state.localStream || !state.activeDataConn || !state.activeDataConn.open) {
+            return;
+          }
+          if (state.activeMediaConn) {
+            try {
+              state.activeMediaConn.close();
+            } catch (e) {
+              // ignore
+            }
+            state.activeMediaConn = null;
+          }
+          try {
+            var call = state.peer.call(state.activeDataConn.peer, state.localStream, {
+              metadata: { deskId: state.localDigits },
+            });
+            state.activeMediaConn = call;
+            call.on('close', function () {
+              if (state.activeMediaConn === call) state.activeMediaConn = null;
+            });
+            call.on('error', function (err) {
+              showToast('Media stream error: ' + (err.message || err.type || 'Unknown'), 'warning');
+            });
+          } catch (err) {
+            showToast('Failed to send screen stream: ' + (err.message || err), 'error');
+          }
+        }
+
+        // ---------- Outgoing Connection (Viewer) ----------
+        function clearConnectTimeout() {
+          if (state.connectTimeoutId) {
+            clearTimeout(state.connectTimeoutId);
+            state.connectTimeoutId = null;
+          }
+        }
+
+        function cleanupPartialDial() {
+          if (state.activeDataConn && !state.sessionAccepted) {
+            try {
+              state.activeDataConn.close();
+            } catch (e) {
+              // ignore
+            }
+            state.activeDataConn = null;
+          }
+          el.connectBtn.disabled = false;
+          el.connectBtnLabel.textContent = 'Connect';
+          if (!state.sessionAccepted) {
+            el.disconnectCardBtn.classList.add('hidden');
+            el.disconnectCardBtn.classList.remove('inline-flex');
+          }
+        }
+
+        function initiateConnection() {
+          if (!state.peer || !state.peer.open) {
+            showToast('Still connecting to signaling network. Please wait.', 'warning');
+            return;
+          }
+          if (state.activeDataConn) {
+            showToast('A session or connection attempt is already active.', 'warning');
+            return;
+          }
+
+          var targetDigits = stripToDigits(el.remoteIdInput.value);
+          if (targetDigits.length !== 9) {
+            showToast('Please enter a valid 9-digit partner Desk ID.', 'error');
+            el.remoteIdInput.focus();
+            return;
+          }
+          if (targetDigits === state.localDigits) {
+            showToast('Cannot connect to your own Desk ID.', 'warning');
+            return;
+          }
+
+          var permissions = {
+            viewScreen: Boolean(el.permViewScreen.checked),
+            remoteControl: Boolean(el.permRemoteControl.checked),
+            enableChat: Boolean(el.permEnableChat.checked),
+            fileTransfer: Boolean(el.permFileTransfer.checked),
+          };
+
+          if (
+            !permissions.viewScreen &&
+            !permissions.remoteControl &&
+            !permissions.enableChat &&
+            !permissions.fileTransfer
+          ) {
+            showToast('Enable at least one session permission before connecting.', 'warning');
+            return;
+          }
+
+          setStatusBadge('connecting');
+          el.connectBtn.disabled = true;
+          el.connectBtnLabel.textContent = 'Connecting...';
+          el.disconnectCardBtn.classList.remove('hidden');
+          el.disconnectCardBtn.classList.add('inline-flex');
+
+          var conn;
+          try {
+            conn = state.peer.connect(toPeerId(targetDigits), {
+              reliable: true,
+              metadata: { fromDeskId: state.localDigits, permissions: permissions },
+            });
+          } catch (err) {
+            cleanupPartialDial();
+            setStatusBadge('ready');
+            showToast('Could not initiate connection: ' + (err.message || err), 'error');
+            return;
+          }
+
+          state.activeDataConn = conn;
+          state.sessionRole = 'viewer';
+          state.sessionAccepted = false;
+          state.sessionPermissions = permissions;
+
+          clearConnectTimeout();
+          state.connectTimeoutId = setTimeout(function () {
+            if (!state.sessionAccepted && state.activeDataConn === conn) {
+              cleanupPartialDial();
+              setStatusBadge(state.peer && state.peer.open ? 'ready' : 'error');
+              showToast('Connection timed out. Ensure partner is online.', 'error');
+            }
+          }, CONNECT_TIMEOUT_MS);
+
+          conn.on('open', function () {
+            safeSendData(conn, {
+              type: 'session-request',
+              fromDeskId: state.localDigits,
+              permissions: permissions,
+            });
+            showToast('Waiting for partner (' + formatDeskId(targetDigits) + ') to accept...', 'info');
+          });
+
+          conn.on('data', function (payload) {
+            handleDataMessage(conn, payload);
+          });
+
+          conn.on('close', function () {
+            handleConnectionClosed(conn, 'Partner closed the connection.');
+          });
+
+          conn.on('error', function (err) {
+            clearConnectTimeout();
+            if (!state.sessionAccepted) {
+              cleanupPartialDial();
+              setStatusBadge(state.peer && state.peer.open ? 'ready' : 'error');
+            }
+            showToast('Connection error: ' + (err.message || err.type || 'Unknown'), 'error');
+          });
+        }
+
+        // ---------- Incoming Data Connection (Host) ----------
+        function handleIncomingDataConnection(conn) {
+          if (state.activeDataConn || state.pendingIncomingConn) {
+            conn.on('open', function () {
+              safeSendData(conn, {
+                type: 'session-rejected',
+                reason: 'Partner is busy in another session.',
+              });
+              setTimeout(function () {
+                try {
+                  conn.close();
+                } catch (e) {
+                  // ignore
+                }
+              }, 200);
+            });
+            return;
+          }
+
+          var meta = conn.metadata || {};
+          var initialPerms = sanitizePermissions(meta.permissions);
+
+          conn.on('data', function (payload) {
+            if (payload && payload.type === 'session-request' && !state.sessionAccepted) {
+              processSessionRequest(conn, payload);
+              return;
+            }
+            handleDataMessage(conn, payload);
+          });
+
+          conn.on('close', function () {
+            if (state.pendingIncomingConn === conn) {
+              hideIncomingModal();
+              state.pendingIncomingConn = null;
+              state.pendingIncomingPayload = null;
+              showToast('Caller disconnected before accepting.', 'info');
+              return;
+            }
+            handleConnectionClosed(conn, 'Partner disconnected.');
+          });
+
+          conn.on('error', function (err) {
+            if (state.pendingIncomingConn === conn) {
+              hideIncomingModal();
+              state.pendingIncomingConn = null;
+            }
+            showToast('Incoming error: ' + (err.message || err.type || 'Unknown'), 'error');
+          });
+
+          conn.on('open', function () {
+            if (!state.sessionAccepted && !state.pendingIncomingConn && meta.fromDeskId) {
+              setTimeout(function () {
+                if (
+                  conn.open &&
+                  !state.sessionAccepted &&
+                  !state.pendingIncomingConn &&
+                  state.activeDataConn !== conn
+                ) {
+                  processSessionRequest(conn, {
+                    type: 'session-request',
+                    fromDeskId: meta.fromDeskId,
+                    permissions: initialPerms,
+                  });
+                }
+              }, 350);
+            }
+          });
+        }
+
+        function sanitizePermissions(raw) {
+          var p = raw || {};
+          return {
+            viewScreen: p.viewScreen !== false,
+            remoteControl: p.remoteControl !== false,
+            enableChat: p.enableChat !== false,
+            fileTransfer: p.fileTransfer !== false,
+          };
+        }
+
+        function processSessionRequest(conn, payload) {
+          if (state.activeDataConn || state.pendingIncomingConn) return;
+          var perms = sanitizePermissions(payload.permissions);
+          // Host policy overrides remoteControl if host disabled it
+          if (!state.allowRemoteControl) perms.remoteControl = false;
+
+          if (state.autoAccept) {
+            acceptSessionRequest(conn, perms);
+          } else {
+            state.pendingIncomingConn = conn;
+            state.pendingIncomingPayload = {
+              fromDeskId: payload.fromDeskId || fromPeerId(conn.peer),
+              permissions: perms,
+            };
+            showIncomingModal(state.pendingIncomingPayload);
+          }
+        }
+
+        function showIncomingModal(info) {
+          el.incomingDeskId.textContent = formatDeskId(info.fromDeskId || '');
+          var labels = [];
+          if (info.permissions.viewScreen) labels.push('View Screen');
+          if (info.permissions.remoteControl) labels.push('Remote Control');
+          if (info.permissions.enableChat) labels.push('Enable Chat');
+          if (info.permissions.fileTransfer) labels.push('File Transfer');
+          el.incomingPermsSummary.textContent =
+            labels.length > 0 ? 'Requested: ' + labels.join(' · ') : 'Basic Connection';
+          el.incomingModal.classList.remove('hidden');
+          el.acceptIncomingBtn.focus();
+        }
+
+        function hideIncomingModal() {
+          el.incomingModal.classList.add('hidden');
+        }
+
+        function acceptSessionRequest(conn, perms) {
+          state.pendingIncomingConn = null;
+          state.pendingIncomingPayload = null;
+          hideIncomingModal();
+
+          if (!state.allowRemoteControl) perms.remoteControl = false;
+
+          state.activeDataConn = conn;
+          state.sessionRole = 'host';
+          state.sessionAccepted = true;
+          state.sessionPermissions = perms;
+
+          safeSendData(conn, {
+            type: 'session-accepted',
+            hostDeskId: state.localDigits,
+            permissions: perms,
+          });
+
+          enterActiveSession(conn.peer, 'host', perms);
+          saveRecentSession(conn.peer.replace(/^desk-/i, ''), 'Incoming');
+          checkLocalControlAgent(true);
+
+          if (state.localStream && perms.viewScreen) {
+            pushLocalStreamToActivePeer();
+          }
+          showToast('Connected to Desk ' + fromPeerId(conn.peer) + '.', 'success');
+        }
+
+        function declineIncomingRequest() {
+          var conn = state.pendingIncomingConn;
+          state.pendingIncomingConn = null;
+          state.pendingIncomingPayload = null;
+          hideIncomingModal();
+          if (conn) {
+            safeSendData(conn, {
+              type: 'session-rejected',
+              reason: 'Host declined your connection request.',
+            });
+            setTimeout(function () {
+              try {
+                conn.close();
+              } catch (e) {
+                // ignore
+              }
+            }, 200);
+          }
+          showToast('Incoming connection declined.', 'info');
+        }
+
+        // ---------- Incoming MediaConnection (Viewer) ----------
+        function handleIncomingMediaCall(call) {
+          if (
+            !state.activeDataConn ||
+            !state.sessionAccepted ||
+            call.peer !== state.activeDataConn.peer ||
+            !state.sessionPermissions.viewScreen
+          ) {
+            try {
+              call.close();
+            } catch (e) {
+              // ignore
+            }
+            return;
+          }
+
+          if (state.activeMediaConn && state.activeMediaConn !== call) {
+            try {
+              state.activeMediaConn.close();
+            } catch (e) {
+              // ignore
+            }
+          }
+
+          state.activeMediaConn = call;
+
+          try {
+            call.answer();
+          } catch (err) {
+            showToast('Failed to answer stream: ' + (err.message || err), 'error');
+            return;
+          }
+
+          call.on('stream', function (remoteStream) {
+            attachRemoteStream(remoteStream);
+          });
+
+          call.on('close', function () {
+            if (state.activeMediaConn === call) {
+              state.activeMediaConn = null;
+              clearRemoteVideo();
+            }
+          });
+
+          call.on('error', function (err) {
+            showToast('Stream error: ' + (err.message || err.type || 'Unknown'), 'warning');
+          });
+        }
+
+        function attachRemoteStream(stream) {
+          el.remoteVideo.srcObject = stream;
+          el.remoteVideo.classList.remove('hidden');
+          el.localPreviewVideo.classList.add('hidden');
+          el.hostPreviewNotice.classList.add('hidden');
+          el.hostRemoteCursorLayer.classList.add('hidden');
+          el.viewerPlaceholder.classList.add('hidden');
+          syncViewerControlUI();
+
+          var playPromise = el.remoteVideo.play();
+          if (playPromise && typeof playPromise.catch === 'function') {
+            playPromise.catch(function () {
+              el.remoteVideo.muted = true;
+              syncMuteButtonUI();
+              el.remoteVideo.play().catch(function () {});
+              showToast('Browser muted remote audio automatically. Click Unmute to listen.', 'info');
+            });
+          }
+
+          stream.getTracks().forEach(function (track) {
+            track.addEventListener('ended', function () {
+              if (el.remoteVideo.srcObject === stream) clearRemoteVideo();
+            });
+          });
+        }
+
+        function clearRemoteVideo() {
+          el.remoteVideo.pause();
+          el.remoteVideo.srcObject = null;
+          el.remoteVideo.classList.add('hidden');
+          el.viewerControlHint.classList.add('hidden');
+          updateViewerStage();
+        }
+
+        // ---------- Remote Mouse, Touch & Keyboard Control ----------
+        function getVideoContentRect(videoEl) {
+          var rect = videoEl.getBoundingClientRect();
+          if (!rect.width || !rect.height) return null;
+          var vw = videoEl.videoWidth || rect.width;
+          var vh = videoEl.videoHeight || rect.height;
+          var videoRatio = vw / vh;
+          var boxRatio = rect.width / rect.height;
+
+          var drawW, drawH, offsetX, offsetY;
+          if (videoRatio > boxRatio) {
+            drawW = rect.width;
+            drawH = rect.width / videoRatio;
+            offsetX = 0;
+            offsetY = (rect.height - drawH) / 2;
+          } else {
+            drawH = rect.height;
+            drawW = rect.height * videoRatio;
+            offsetX = (rect.width - drawW) / 2;
+            offsetY = 0;
+          }
+
+          return {
+            left: rect.left + offsetX,
+            top: rect.top + offsetY,
+            width: drawW,
+            height: drawH,
+          };
+        }
+
+        function getNormalizedPointerCoords(clientX, clientY) {
+          if (!el.remoteVideo.srcObject || el.remoteVideo.classList.contains('hidden')) return null;
+          var box = getVideoContentRect(el.remoteVideo);
+          if (!box || box.width <= 0 || box.height <= 0) return null;
+          var nx = (clientX - box.left) / box.width;
+          var ny = (clientY - box.top) / box.height;
+          if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return null;
+          return { x: Number(nx.toFixed(4)), y: Number(ny.toFixed(4)) };
+        }
+
+        function isViewerControlReady() {
+          return (
+            state.sessionRole === 'viewer' &&
+            state.sessionAccepted &&
+            state.sessionPermissions.remoteControl &&
+            state.viewerControlActive &&
+            state.activeDataConn &&
+            state.activeDataConn.open
+          );
+        }
+
+        function sendRemoteInput(evt) {
+          if (!isViewerControlReady()) return;
+          safeSendData(state.activeDataConn, { type: 'remote-input', event: evt });
+        }
+
+        function renderHostRemoteInput(evt) {
+          if (!evt || !state.allowRemoteControl) return;
+
+          // 1. Forward to real Windows / Desktop OS Control Agent if active
+          forwardInputToLocalAgent(evt);
+
+          // 2. Render live partner cursor & click ripple on Host preview
+          if (
+            typeof evt.x === 'number' &&
+            typeof evt.y === 'number' &&
+            !el.hostRemoteCursorLayer.classList.contains('hidden')
+          ) {
+            var box = getVideoContentRect(el.localPreviewVideo);
+            var stageRect = el.viewerStage.getBoundingClientRect();
+            if (box && stageRect.width > 0) {
+              var localLeft = box.left - stageRect.left + evt.x * box.width;
+              var localTop = box.top - stageRect.top + evt.y * box.height;
+
+              el.hostRemoteCursor.classList.remove('hidden');
+              el.hostRemoteCursor.style.left = localLeft + 'px';
+              el.hostRemoteCursor.style.top = localTop + 'px';
+
+              if (evt.kind === 'click' || evt.kind === 'rightclick' || evt.kind === 'dblclick') {
+                var ripple = document.createElement('div');
+                ripple.className =
+                  'remote-click-ripple absolute w-7 h-7 rounded-full border-2 pointer-events-none ' +
+                  (evt.kind === 'rightclick' ? 'border-sky-400' : 'border-[#EF443B]');
+                ripple.style.left = localLeft + 'px';
+                ripple.style.top = localTop + 'px';
+                el.hostRemoteCursorLayer.appendChild(ripple);
+                setTimeout(function () {
+                  if (ripple.parentNode) ripple.parentNode.removeChild(ripple);
+                }, 480);
+              }
+            }
+          }
+
+          if (evt.kind === 'clipboard-sync' && evt.text) {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(String(evt.text)).catch(function () {});
+            }
+            showToast('Partner synced clipboard text.', 'info');
+          }
+        }
+
+        function syncViewerControlUI() {
+          var isViewer = state.sessionRole === 'viewer';
+          var allowed = Boolean(state.sessionPermissions.remoteControl);
+          var hasStream = Boolean(el.remoteVideo.srcObject);
+
+          el.btnToggleControlMode.classList.toggle('hidden', !isViewer);
+          el.btnToggleControlMode.classList.toggle('inline-flex', isViewer);
+          el.btnTouchRightClick.classList.toggle('hidden', !(isViewer && allowed));
+          el.btnTouchRightClick.classList.toggle('inline-flex', isViewer && allowed);
+          el.btnToggleRemoteKeyboard.classList.toggle('hidden', !(isViewer && allowed));
+          el.btnToggleRemoteKeyboard.classList.toggle('inline-flex', isViewer && allowed);
+
+          if (!allowed) {
+            el.btnToggleControlMode.className =
+              'min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-700 text-slate-300 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0';
+            el.controlModeLabel.textContent = 'View Only (Host)';
+            el.sessionControlStatusBadge.textContent = 'View Only';
+            el.sessionControlStatusBadge.className = 'text-xs font-semibold text-amber-500';
+            el.viewerControlHint.classList.add('hidden');
+            el.remoteKeyboardBar.classList.add('hidden');
+            return;
+          }
+
+          if (isViewer) {
+            if (state.viewerControlActive) {
+              el.btnToggleControlMode.className =
+                'min-h-[38px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0';
+              el.controlModeLabel.textContent = 'Control: ON';
+              el.sessionControlStatusBadge.textContent = 'Remote Control ON';
+              el.sessionControlStatusBadge.className =
+                'text-xs font-semibold text-emerald-600 dark:text-emerald-400';
+              el.viewerControlHint.classList.toggle('hidden', !hasStream);
+            } else {
+              el.btnToggleControlMode.className =
+                'min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0';
+              el.controlModeLabel.textContent = 'Control: OFF';
+              el.sessionControlStatusBadge.textContent = 'View Only';
+              el.sessionControlStatusBadge.className = 'text-xs font-semibold text-slate-500';
+              el.viewerControlHint.classList.add('hidden');
+            }
+          } else {
+            el.sessionControlStatusBadge.textContent = state.allowRemoteControl
+              ? 'Partner Control Allowed'
+              : 'View Only';
+            el.sessionControlStatusBadge.className = state.allowRemoteControl
+              ? 'text-xs font-semibold text-emerald-600 dark:text-emerald-400'
+              : 'text-xs font-semibold text-amber-500';
+            el.viewerControlHint.classList.add('hidden');
+          }
+        }
+
+        // ---------- Data Message Router ----------
+        function safeSendData(conn, payload) {
+          if (!conn || !conn.open) return false;
+          try {
+            conn.send(payload);
+            return true;
+          } catch (err) {
+            showToast('Failed to send data: ' + (err.message || err), 'error');
+            return false;
+          }
+        }
+
+        function handleDataMessage(conn, payload) {
+          if (!payload || typeof payload !== 'object') return;
+
+          switch (payload.type) {
+            case 'session-accepted': {
+              clearConnectTimeout();
+              state.sessionAccepted = true;
+              state.sessionPermissions = sanitizePermissions(payload.permissions);
+              enterActiveSession(conn.peer, 'viewer', state.sessionPermissions);
+              saveRecentSession(conn.peer.replace(/^desk-/i, ''), 'Outgoing');
+              showToast('Connected to Desk ' + fromPeerId(conn.peer) + '!', 'success');
+              break;
+            }
+
+            case 'session-rejected': {
+              clearConnectTimeout();
+              var reason = payload.reason || 'Partner declined connection.';
+              cleanupPartialDial();
+              state.activeDataConn = null;
+              state.sessionRole = null;
+              setStatusBadge(state.peer && state.peer.open ? 'ready' : 'error');
+              showToast(reason, 'warning');
+              break;
+            }
+
+            case 'control-policy': {
+              state.sessionPermissions.remoteControl = Boolean(payload.allowRemoteControl);
+              syncViewerControlUI();
+              showToast(
+                payload.allowRemoteControl
+                  ? 'Host enabled remote control.'
+                  : 'Host switched session to View Only.',
+                'info'
+              );
+              break;
+            }
+
+            case 'remote-input': {
+              if (state.sessionRole === 'host') {
+                renderHostRemoteInput(payload.event);
+              }
+              break;
+            }
+
+            case 'session-end': {
+              handleConnectionClosed(conn, payload.reason || 'Partner ended the session.');
+              break;
+            }
+
+            case 'screen-stopped': {
+              if (state.activeMediaConn && state.sessionRole === 'viewer') {
+                try {
+                  state.activeMediaConn.close();
+                } catch (e) {
+                  // ignore
+                }
+                state.activeMediaConn = null;
+              }
+              clearRemoteVideo();
+              showToast('Partner stopped screen sharing.', 'info');
+              break;
+            }
+
+            case 'chat-message': {
+              if (!state.sessionPermissions.enableChat) return;
+              appendChatMessage({
+                text: String(payload.text || ''),
+                senderLabel: 'Desk ' + fromPeerId(conn.peer),
+                isSelf: false,
+                timestamp: payload.timestamp || Date.now(),
+              });
+              if (!state.drawerOpen || state.activeTab !== 'chat') {
+                state.unreadChatCount += 1;
+                syncUnreadBadges();
+              }
+              break;
+            }
+
+            case 'file-meta': {
+              if (!state.sessionPermissions.fileTransfer) return;
+              handleIncomingFileMeta(payload);
+              break;
+            }
+
+            case 'file-chunk': {
+              if (!state.sessionPermissions.fileTransfer) return;
+              handleIncomingFileChunk(payload);
+              break;
+            }
+
+            case 'file-complete': {
+              if (!state.sessionPermissions.fileTransfer) return;
+              handleIncomingFileComplete(payload);
+              break;
+            }
+
+            default:
+              break;
+          }
+        }
+
+        // ---------- Session Lifecycle UI ----------
+        function enterActiveSession(remotePeerId, role, perms) {
+          setStatusBadge('connected');
+          el.connectBtn.disabled = true;
+          el.connectBtnLabel.textContent = 'Connected';
+          el.disconnectCardBtn.classList.remove('hidden');
+          el.disconnectCardBtn.classList.add('inline-flex');
+          el.regenerateIdBtn.disabled = true;
+
+          el.sessionPeerLabel.textContent = fromPeerId(remotePeerId);
+          el.sessionRoleLabel.textContent =
+            role === 'host' ? 'Host · Sharing Desk' : 'Viewer · Controlling Desk';
+
+          resetSessionWorkspaceContent(perms);
+          syncViewerControlUI();
+
+          el.sessionWorkspace.classList.remove('hidden');
+          startSessionTimer();
+          updateViewerStage();
+
+          setTimeout(function () {
+            try {
+              el.sessionWorkspace.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            } catch (e) {
+              // ignore
+            }
+          }, 80);
+        }
+
+        function resetSessionWorkspaceContent(perms) {
+          state.unreadChatCount = 0;
+          syncUnreadBadges();
+
+          el.chatMessages.innerHTML = '';
+          el.chatMessages.appendChild(el.chatEmptyState);
+          el.chatEmptyState.classList.remove('hidden');
+
+          el.fileList.innerHTML = '';
+          el.fileList.appendChild(el.fileEmptyState);
+          el.fileEmptyState.classList.remove('hidden');
+          el.fileProgressBox.classList.add('hidden');
+          el.remoteKeyboardBar.classList.add('hidden');
+          state.incomingFiles = Object.create(null);
+
+          var chatAllowed = Boolean(perms.enableChat);
+          el.chatDisabledNotice.classList.toggle('hidden', chatAllowed);
+          el.chatInput.disabled = !chatAllowed;
+          el.chatSendBtn.disabled = !chatAllowed;
+
+          var filesAllowed = Boolean(perms.fileTransfer);
+          el.fileDisabledNotice.classList.toggle('hidden', filesAllowed);
+          el.fileDropZone.classList.toggle('pointer-events-none', !filesAllowed);
+          el.fileDropZone.classList.toggle('opacity-50', !filesAllowed);
+        }
+
+        function updateViewerStage() {
+          var hasRemote = Boolean(el.remoteVideo.srcObject);
+          if (hasRemote) {
+            el.remoteVideo.classList.remove('hidden');
+            el.localPreviewVideo.classList.add('hidden');
+            el.hostPreviewNotice.classList.add('hidden');
+            el.hostRemoteCursorLayer.classList.add('hidden');
+            el.viewerPlaceholder.classList.add('hidden');
+            return;
+          }
+
+          if (state.sessionRole === 'host' && state.localStream) {
+            el.localPreviewVideo.srcObject = state.localStream;
+            el.localPreviewVideo.classList.remove('hidden');
+            el.hostPreviewNotice.classList.remove('hidden');
+            el.hostRemoteCursorLayer.classList.remove('hidden');
+            el.viewerPlaceholder.classList.add('hidden');
+            return;
+          }
+
+          el.localPreviewVideo.pause();
+          el.localPreviewVideo.srcObject = null;
+          el.localPreviewVideo.classList.add('hidden');
+          el.hostPreviewNotice.classList.add('hidden');
+          el.hostRemoteCursorLayer.classList.add('hidden');
+          el.viewerPlaceholder.classList.remove('hidden');
+
+          if (state.sessionRole === 'host') {
+            el.viewerPlaceholderTitle.textContent = 'Ready to share your complete screen or window';
+            el.viewerPlaceholderDesc.textContent = state.sessionPermissions.viewScreen
+              ? 'Click Share Entire Screen / Window and choose Entire Screen for full Windows remote control.'
+              : 'Partner connected for Chat and File Transfer.';
+            el.viewerPlaceholderActions.classList.toggle(
+              'hidden',
+              !state.sessionPermissions.viewScreen
+            );
+          } else {
+            el.viewerPlaceholderActions.classList.add('hidden');
+            if (!state.sessionPermissions.viewScreen) {
+              el.viewerPlaceholderTitle.textContent = 'Screen viewing disabled';
+              el.viewerPlaceholderDesc.textContent =
+                'You joined with Live Chat / File Transfer permissions.';
+            } else {
+              el.viewerPlaceholderTitle.textContent = 'Waiting for partner to share screen';
+              el.viewerPlaceholderDesc.textContent =
+                'Once your partner shares their Entire Screen or Window, you can view and control it right here.';
+            }
+          }
+        }
+
+        function startSessionTimer() {
+          stopSessionTimer();
+          state.sessionStartTime = Date.now();
+          el.sessionTimer.textContent = '00:00';
+          state.sessionTimerInterval = setInterval(function () {
+            if (!state.sessionStartTime) return;
+            el.sessionTimer.textContent = formatDuration(Date.now() - state.sessionStartTime);
+          }, 1000);
+        }
+
+        function stopSessionTimer() {
+          if (state.sessionTimerInterval) {
+            clearInterval(state.sessionTimerInterval);
+            state.sessionTimerInterval = null;
+          }
+          state.sessionStartTime = null;
+        }
+
+        function endActiveSession(notifyPeer) {
+          clearConnectTimeout();
+
+          if (notifyPeer && state.activeDataConn && state.activeDataConn.open) {
+            safeSendData(state.activeDataConn, {
+              type: 'session-end',
+              reason: 'Partner ended the session.',
+            });
+          }
+
+          if (state.activeMediaConn) {
+            try {
+              state.activeMediaConn.close();
+            } catch (e) {
+              // ignore
+            }
+            state.activeMediaConn = null;
+          }
+
+          if (state.activeDataConn) {
+            var connToClose = state.activeDataConn;
+            state.activeDataConn = null;
+            setTimeout(function () {
+              try {
+                connToClose.close();
+              } catch (e) {
+                // ignore
+              }
+            }, 120);
+          }
+
+          teardownSessionUI();
+          showToast('Session ended.', 'info');
+        }
+
+        function handleConnectionClosed(conn, noticeMsg) {
+          if (state.activeDataConn !== conn) return;
+          clearConnectTimeout();
+          var wasAccepted = state.sessionAccepted;
+          state.activeDataConn = null;
+
+          if (state.activeMediaConn) {
+            try {
+              state.activeMediaConn.close();
+            } catch (e) {
+              // ignore
+            }
+            state.activeMediaConn = null;
+          }
+
+          teardownSessionUI();
+          if (wasAccepted) {
+            showToast(noticeMsg || 'Partner disconnected.', 'warning');
+          } else {
+            showToast('Connection closed before session started.', 'warning');
+          }
+        }
+
+        function teardownSessionUI() {
+          state.sessionAccepted = false;
+          state.sessionRole = null;
+          stopSessionTimer();
+
+          if (document.fullscreenElement === el.viewerStage) {
+            try {
+              document.exitFullscreen();
+            } catch (e) {
+              // ignore
+            }
+          }
+
+          el.remoteVideo.pause();
+          el.remoteVideo.srcObject = null;
+          el.remoteVideo.classList.add('hidden');
+          el.localPreviewVideo.pause();
+          el.localPreviewVideo.srcObject = null;
+          el.localPreviewVideo.classList.add('hidden');
+          el.hostPreviewNotice.classList.add('hidden');
+          el.hostRemoteCursorLayer.classList.add('hidden');
+          el.hostRemoteCursor.classList.add('hidden');
+          el.viewerControlHint.classList.add('hidden');
+          el.remoteKeyboardBar.classList.add('hidden');
+
+          el.sessionWorkspace.classList.add('hidden');
+          el.connectBtn.disabled = false;
+          el.connectBtnLabel.textContent = 'Connect';
+          el.disconnectCardBtn.classList.add('hidden');
+          el.disconnectCardBtn.classList.remove('inline-flex');
+          el.regenerateIdBtn.disabled = false;
+
+          setStatusBadge(state.peer && state.peer.open ? 'ready' : 'error');
+        }
+
+        // ---------- Live Chat ----------
+        function appendChatMessage(msg) {
+          el.chatEmptyState.classList.add('hidden');
+
+          var wrapper = document.createElement('div');
+          wrapper.className = 'flex flex-col ' + (msg.isSelf ? 'items-end' : 'items-start');
+
+          var meta = document.createElement('div');
+          meta.className =
+            'text-[11px] text-slate-500 dark:text-slate-400 mb-1 flex items-center gap-1.5 tabular-nums';
+
+          var sender = document.createElement('span');
+          sender.className = 'font-semibold';
+          sender.textContent = msg.senderLabel;
+
+          var dot = document.createElement('span');
+          dot.setAttribute('aria-hidden', 'true');
+          dot.textContent = '·';
+
+          var time = document.createElement('span');
+          time.textContent = formatTime(msg.timestamp);
+
+          meta.appendChild(sender);
+          meta.appendChild(dot);
+          meta.appendChild(time);
+
+          var bubble = document.createElement('div');
+          bubble.className =
+            'max-w-[85%] rounded-xl px-3.5 py-2 text-xs sm:text-sm leading-relaxed break-words ' +
+            (msg.isSelf
+              ? 'bg-[#EF443B] text-white'
+              : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100');
+          bubble.textContent = msg.text;
+
+          wrapper.appendChild(meta);
+          wrapper.appendChild(bubble);
+          el.chatMessages.appendChild(wrapper);
+          el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
+        }
+
+        function sendChatMessage(e) {
+          e.preventDefault();
+          if (!state.activeDataConn || !state.activeDataConn.open || !state.sessionAccepted) {
+            showToast('Connect to a partner before sending chat messages.', 'warning');
+            return;
+          }
+          if (!state.sessionPermissions.enableChat) {
+            showToast('Chat is disabled for this session.', 'warning');
+            return;
+          }
+
+          var text = el.chatInput.value.trim();
+          if (!text) return;
+
+          var ts = Date.now();
+          var sent = safeSendData(state.activeDataConn, {
+            type: 'chat-message',
+            text: text,
+            timestamp: ts,
+          });
+
+          if (sent) {
+            appendChatMessage({
+              text: text,
+              senderLabel: 'You',
+              isSelf: true,
+              timestamp: ts,
+            });
+            el.chatInput.value = '';
+          }
+        }
+
+        function syncUnreadBadges() {
+          if (state.unreadChatCount > 0) {
+            el.tabChatBadge.textContent = '(' + state.unreadChatCount + ')';
+            el.tabChatBadge.classList.remove('hidden');
+            el.drawerUnreadCount.textContent = '(' + state.unreadChatCount + ' new)';
+            el.drawerUnreadCount.classList.remove('hidden');
+          } else {
+            el.tabChatBadge.classList.add('hidden');
+            el.drawerUnreadCount.classList.add('hidden');
+          }
+        }
+
+        // ---------- Peer-to-Peer File Transfer ----------
+        function setFileProgress(visible, fileName, pct, metaText) {
+          if (!visible) {
+            el.fileProgressBox.classList.add('hidden');
+            return;
+          }
+          el.fileProgressBox.classList.remove('hidden');
+          el.fileProgressName.textContent = fileName;
+          var safePct = Math.max(0, Math.min(100, Math.round(pct)));
+          el.fileProgressPct.textContent = safePct + '%';
+          el.fileProgressBar.style.width = safePct + '%';
+          el.fileProgressMeta.textContent = metaText || '';
+        }
+
+        async function sendFileOverDataChannel(file) {
+          if (!file) return;
+          if (!state.activeDataConn || !state.activeDataConn.open || !state.sessionAccepted) {
+            showToast('Connect to a partner before transferring files.', 'warning');
+            return;
+          }
+          if (!state.sessionPermissions.fileTransfer) {
+            showToast('File transfer is disabled for this session.', 'warning');
+            return;
+          }
+          if (file.size > MAX_FILE_BYTES) {
+            showToast('File exceeds the 25 MB peer-to-peer size limit.', 'error');
+            return;
+          }
+          if (state.isTransferringFile) {
+            showToast('Please wait for the current file transfer to finish.', 'warning');
+            return;
+          }
+
+          state.isTransferringFile = true;
+          var fileId = 'file-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+
+          try {
+            var buffer = await file.arrayBuffer();
+            var totalBytes = buffer.byteLength;
+            var totalChunks = Math.max(1, Math.ceil(totalBytes / FILE_CHUNK_SIZE));
+
+            var metaSent = safeSendData(state.activeDataConn, {
+              type: 'file-meta',
+              fileId: fileId,
+              name: file.name,
+              size: totalBytes,
+              mimeType: file.type || 'application/octet-stream',
+              totalChunks: totalChunks,
+            });
+            if (!metaSent) {
+              state.isTransferringFile = false;
+              return;
+            }
+
+            setFileProgress(true, file.name, 0, 'Sending 0 / ' + formatBytes(totalBytes));
+
+            for (var idx = 0; idx < totalChunks; idx++) {
+              if (!state.activeDataConn || !state.activeDataConn.open) {
+                throw new Error('Connection closed during file transfer.');
+              }
+
+              var dc = state.activeDataConn.dataChannel;
+              if (dc && dc.bufferedAmount > 4 * 1024 * 1024) {
+                await new Promise(function (resolve) {
+                  setTimeout(resolve, 40);
+                });
+              }
+
+              var start = idx * FILE_CHUNK_SIZE;
+              var end = Math.min(totalBytes, start + FILE_CHUNK_SIZE);
+              var chunkSlice = buffer.slice(start, end);
+
+              state.activeDataConn.send({
+                type: 'file-chunk',
+                fileId: fileId,
+                index: idx,
+                data: chunkSlice,
+              });
+
+              var pct = totalBytes === 0 ? 100 : (end / totalBytes) * 100;
+              setFileProgress(
+                true,
+                file.name,
+                pct,
+                'Sending ' + formatBytes(end) + ' / ' + formatBytes(totalBytes)
+              );
+
+              if (idx % 6 === 5) {
+                await new Promise(function (resolve) {
+                  setTimeout(resolve, 0);
+                });
+              }
+            }
+
+            safeSendData(state.activeDataConn, { type: 'file-complete', fileId: fileId });
+
+            appendFileEntry({
+              name: file.name,
+              size: totalBytes,
+              direction: 'sent',
+              timestamp: Date.now(),
+              blobUrl: null,
+            });
+            showToast('Sent "' + file.name + '" (' + formatBytes(totalBytes) + ').', 'success');
+          } catch (err) {
+            showToast('File transfer failed: ' + (err && err.message ? err.message : err), 'error');
+          } finally {
+            state.isTransferringFile = false;
+            setTimeout(function () {
+              setFileProgress(false);
+            }, 600);
+          }
+        }
+
+        function handleIncomingFileMeta(payload) {
+          var size = Number(payload.size || 0);
+          if (size > MAX_FILE_BYTES) {
+            showToast('Blocked incoming file larger than 25 MB.', 'warning');
+            return;
+          }
+          state.incomingFiles[payload.fileId] = {
+            name: String(payload.name || 'shared-file'),
+            size: size,
+            mimeType: String(payload.mimeType || 'application/octet-stream'),
+            totalChunks: Number(payload.totalChunks || 1),
+            receivedBytes: 0,
+            chunks: [],
+          };
+          setFileProgress(
+            true,
+            state.incomingFiles[payload.fileId].name,
+            0,
+            'Receiving 0 / ' + formatBytes(size)
+          );
+        }
+
+        function handleIncomingFileChunk(payload) {
+          var entry = state.incomingFiles[payload.fileId];
+          if (!entry) return;
+          var chunk = payload.data;
+          var byteLen = 0;
+          if (chunk instanceof ArrayBuffer) {
+            byteLen = chunk.byteLength;
+            entry.chunks[payload.index] = chunk;
+          } else if (ArrayBuffer.isView(chunk)) {
+            byteLen = chunk.byteLength;
+            entry.chunks[payload.index] = chunk.buffer.slice(
+              chunk.byteOffset,
+              chunk.byteOffset + chunk.byteLength
+            );
+          } else {
+            return;
+          }
+          entry.receivedBytes += byteLen;
+          var pct = entry.size === 0 ? 100 : (entry.receivedBytes / entry.size) * 100;
+          setFileProgress(
+            true,
+            entry.name,
+            pct,
+            'Receiving ' + formatBytes(entry.receivedBytes) + ' / ' + formatBytes(entry.size)
+          );
+        }
+
+        function handleIncomingFileComplete(payload) {
+          var entry = state.incomingFiles[payload.fileId];
+          if (!entry) return;
+          delete state.incomingFiles[payload.fileId];
+          try {
+            var blob = new Blob(entry.chunks, { type: entry.mimeType });
+            var blobUrl = URL.createObjectURL(blob);
+            state.objectUrls.push(blobUrl);
+            appendFileEntry({
+              name: entry.name,
+              size: entry.size,
+              direction: 'received',
+              timestamp: Date.now(),
+              blobUrl: blobUrl,
+            });
+            showToast('Received "' + entry.name + '" (' + formatBytes(entry.size) + ').', 'success');
+          } catch (err) {
+            showToast('Could not assemble file: ' + (err.message || err), 'error');
+          } finally {
+            setTimeout(function () {
+              setFileProgress(false);
+            }, 600);
+          }
+        }
+
+        function appendFileEntry(info) {
+          el.fileEmptyState.classList.add('hidden');
+          var card = document.createElement('div');
+          card.className =
+            'rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 flex items-center justify-between gap-3';
+
+          var meta = document.createElement('div');
+          meta.className = 'min-w-0';
+
+          var nameEl = document.createElement('div');
+          nameEl.className = 'text-xs font-semibold text-slate-900 dark:text-white truncate';
+          nameEl.textContent = info.name;
+
+          var subEl = document.createElement('div');
+          subEl.className = 'text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums';
+          subEl.textContent =
+            (info.direction === 'sent' ? 'Sent' : 'Received') +
+            ' · ' +
+            formatBytes(info.size) +
+            ' · ' +
+            formatTime(info.timestamp);
+
+          meta.appendChild(nameEl);
+          meta.appendChild(subEl);
+          card.appendChild(meta);
+
+          if (info.direction === 'received' && info.blobUrl) {
+            var dl = document.createElement('a');
+            dl.href = info.blobUrl;
+            dl.download = info.name;
+            dl.className =
+              'min-h-[36px] px-3 py-1.5 rounded-lg bg-[#EF443B] hover:bg-[#DC2626] text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors';
+            dl.textContent = 'Download';
+            card.appendChild(dl);
+          } else {
+            var badge = document.createElement('span');
+            badge.className =
+              'text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0';
+            badge.textContent = 'Delivered';
+            card.appendChild(badge);
+          }
+
+          el.fileList.insertBefore(card, el.fileList.firstChild);
+        }
+
+        // ---------- Viewer Control Bar ----------
+        function toggleFullscreen() {
+          try {
+            if (!document.fullscreenElement) {
+              if (el.viewerStage.requestFullscreen) {
+                el.viewerStage.requestFullscreen().catch(function (err) {
+                  showToast('Fullscreen blocked: ' + (err.message || err), 'warning');
+                });
+              }
+            } else if (document.exitFullscreen) {
+              document.exitFullscreen().catch(function () {});
+            }
+          } catch (err) {
+            showToast('Fullscreen unavailable.', 'warning');
+          }
+        }
+
+        function syncMuteButtonUI() {
+          var muted = Boolean(el.remoteVideo.muted);
+          el.iconAudioOn.classList.toggle('hidden', muted);
+          el.iconAudioMuted.classList.toggle('hidden', !muted);
+          el.muteBtnLabel.textContent = muted ? 'Unmute' : 'Mute';
+        }
+
+        function toggleMute() {
+          el.remoteVideo.muted = !el.remoteVideo.muted;
+          syncMuteButtonUI();
+        }
+
+        function captureScreenshot() {
+          var activeVideo = el.remoteVideo.srcObject
+            ? el.remoteVideo
+            : el.localPreviewVideo.srcObject
+            ? el.localPreviewVideo
+            : null;
+          if (!activeVideo || !activeVideo.videoWidth || !activeVideo.videoHeight) {
+            showToast('No active screen frame to capture yet.', 'warning');
+            return;
+          }
+          try {
+            var canvas = document.createElement('canvas');
+            canvas.width = activeVideo.videoWidth;
+            canvas.height = activeVideo.videoHeight;
+            canvas.getContext('2d').drawImage(activeVideo, 0, 0, canvas.width, canvas.height);
+            var a = document.createElement('a');
+            var stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+            a.href = canvas.toDataURL('image/png');
+            a.download = 'RainakshDesk-Screenshot-' + stamp + '.png';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            showToast('Screenshot saved as PNG.', 'success');
+          } catch (err) {
+            showToast('Screenshot failed: ' + (err.message || err), 'error');
+          }
+        }
+
+        // ---------- Drawer & Install Modal Tabs ----------
+        function switchTab(tab) {
+          state.activeTab = tab;
+          var isChat = tab === 'chat';
+          el.panelChat.classList.toggle('hidden', !isChat);
+          el.panelChat.classList.toggle('flex', isChat);
+          el.panelFiles.classList.toggle('hidden', isChat);
+          el.panelFiles.classList.toggle('flex', !isChat);
+          el.tabChatBtn.setAttribute('aria-selected', String(isChat));
+          el.tabFilesBtn.setAttribute('aria-selected', String(!isChat));
+          var activeTabCls =
+            'min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm transition-colors whitespace-nowrap';
+          var inactiveTabCls =
+            'min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap';
+          el.tabChatBtn.className = isChat ? activeTabCls : inactiveTabCls;
+          el.tabFilesBtn.className = !isChat ? activeTabCls : inactiveTabCls;
+          if (isChat) {
+            state.unreadChatCount = 0;
+            syncUnreadBadges();
+          }
+        }
+
+        function toggleDrawer() {
+          state.drawerOpen = !state.drawerOpen;
+          el.sideDrawer.classList.toggle('hidden', !state.drawerOpen);
+          el.toggleDrawerLabel.textContent = state.drawerOpen ? 'Hide Panel' : 'Show Panel';
+          if (state.drawerOpen && state.activeTab === 'chat') {
+            state.unreadChatCount = 0;
+            syncUnreadBadges();
+          }
+        }
+
+        function openInstallModal(initialTab) {
+          el.installModal.classList.remove('hidden');
+          switchInstallTab(initialTab || 'pwa');
+        }
+
+        function switchInstallTab(tab) {
+          el.installPanelPwa.classList.toggle('hidden', tab !== 'pwa');
+          el.installPanelWindows.classList.toggle('hidden', tab !== 'windows');
+          el.installPanelMacLinux.classList.toggle('hidden', tab !== 'maclinux');
+          document.querySelectorAll('.install-tab-btn').forEach(function (btn) {
+            var active = btn.getAttribute('data-install-tab') === tab;
+            btn.className =
+              'install-tab-btn min-h-[38px] px-3 py-1.5 rounded-md transition-colors ' +
+              (active
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300');
+          });
+        }
+
+        // ---------- Copy Desk ID ----------
+        async function copyDeskId() {
+          var formatted = formatDeskId(state.localDigits);
+          if (!formatted) return;
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(formatted);
+            } else {
+              var ta = document.createElement('textarea');
+              ta.value = formatted;
+              ta.style.position = 'fixed';
+              ta.style.opacity = '0';
+              document.body.appendChild(ta);
+              ta.select();
+              document.execCommand('copy');
+              document.body.removeChild(ta);
+            }
+            el.copyIcon.classList.add('hidden');
+            el.copiedIcon.classList.remove('hidden');
+            el.copyBtnLabel.textContent = 'Copied!';
+            if (state.copyResetTimer) clearTimeout(state.copyResetTimer);
+            state.copyResetTimer = setTimeout(function () {
+              el.copyIcon.classList.remove('hidden');
+              el.copiedIcon.classList.add('hidden');
+              el.copyBtnLabel.textContent = 'Copy ID';
+            }, 2000);
+          } catch (err) {
+            showToast('Clipboard failed. Copy the ID manually.', 'warning');
+          }
+        }
+
+        function syncClearInputButton() {
+          var hasVal = el.remoteIdInput.value.trim().length > 0;
+          el.clearRemoteInputBtn.classList.toggle('hidden', !hasVal);
+          el.clearRemoteInputBtn.classList.toggle('inline-flex', hasVal);
+        }
+
+        // ---------- Event Wiring ----------
+        el.themeToggleBtn.addEventListener('click', toggleTheme);
+        el.copyIdBtn.addEventListener('click', copyDeskId);
+
+        el.openInstallModalBtn.addEventListener('click', function () {
+          openInstallModal('pwa');
+        });
+        el.quickInstallAgentBtn.addEventListener('click', function () {
+          openInstallModal('windows');
+        });
+        el.closeInstallModalBtn.addEventListener('click', function () {
+          el.installModal.classList.add('hidden');
+        });
+        el.installModal.addEventListener('click', function (e) {
+          if (e.target === el.installModal) el.installModal.classList.add('hidden');
+        });
+        document.querySelectorAll('.install-tab-btn').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            switchInstallTab(btn.getAttribute('data-install-tab'));
+          });
+        });
+
+        el.pwaNativeInstallBtn.addEventListener('click', triggerPwaInstall);
+        el.downloadWinBatBtn.addEventListener('click', downloadWindowsBat);
+        el.downloadWinPs1Btn.addEventListener('click', downloadWindowsPs1);
+        el.downloadPyAgentBtn.addEventListener('click', downloadPythonAgent);
+        el.recheckAgentBtn.addEventListener('click', function () {
+          checkLocalControlAgent(false);
+        });
+        el.modalCheckAgentBtn.addEventListener('click', function () {
+          checkLocalControlAgent(false);
+        });
+
+        el.regenerateIdBtn.addEventListener('click', function () {
+          if (state.activeDataConn) {
+            showToast('End your active session before generating a new Desk ID.', 'warning');
+            return;
+          }
+          initPeer(generateNineDigits());
+          showToast('Generated a fresh 9-digit Desk ID.', 'info');
+        });
+
+        el.autoAcceptToggle.addEventListener('click', function () {
+          state.autoAccept = !state.autoAccept;
+          saveBoolean(STORAGE_KEYS.AUTO_ACCEPT, state.autoAccept);
+          renderAutoAcceptSwitch();
+        });
+
+        el.allowControlToggle.addEventListener('click', function () {
+          state.allowRemoteControl = !state.allowRemoteControl;
+          saveBoolean(STORAGE_KEYS.ALLOW_CONTROL, state.allowRemoteControl);
+          renderAllowControlSwitch();
+          if (state.activeDataConn && state.activeDataConn.open && state.sessionRole === 'host') {
+            state.sessionPermissions.remoteControl = state.allowRemoteControl;
+            safeSendData(state.activeDataConn, {
+              type: 'control-policy',
+              allowRemoteControl: state.allowRemoteControl,
+            });
+            syncViewerControlUI();
+          }
+        });
+
+        el.screenShareBtn.addEventListener('click', function () {
+          if (state.localStream) stopScreenShare(false);
+          else startOrSwitchScreenShare(false);
+        });
+        el.switchScreenBtn.addEventListener('click', function () {
+          startOrSwitchScreenShare(true);
+        });
+        el.workspaceStartShareBtn.addEventListener('click', function () {
+          startOrSwitchScreenShare(false);
+        });
+
+        el.remoteIdInput.addEventListener('input', function (e) {
+          e.target.value = formatDeskId(e.target.value);
+          syncClearInputButton();
+        });
+        el.remoteIdInput.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            initiateConnection();
+          }
+        });
+        el.clearRemoteInputBtn.addEventListener('click', function () {
+          el.remoteIdInput.value = '';
+          syncClearInputButton();
+          el.remoteIdInput.focus();
+        });
+
+        el.connectBtn.addEventListener('click', initiateConnection);
+        el.disconnectCardBtn.addEventListener('click', function () {
+          endActiveSession(true);
+        });
+        el.btnEndSession.addEventListener('click', function () {
+          endActiveSession(true);
+        });
+
+        // Viewer Remote Mouse/Touch/Keyboard Listeners
+        el.remoteVideo.addEventListener('mousemove', function (e) {
+          if (!isViewerControlReady()) return;
+          var now = Date.now();
+          if (now - state.lastMoveSentAt < 32) return;
+          var coords = getNormalizedPointerCoords(e.clientX, e.clientY);
+          if (!coords) return;
+          state.lastMoveSentAt = now;
+          sendRemoteInput({ kind: 'move', x: coords.x, y: coords.y });
+        });
+
+        el.remoteVideo.addEventListener('mousedown', function (e) {
+          if (!isViewerControlReady()) return;
+          el.viewerStage.focus();
+          var coords = getNormalizedPointerCoords(e.clientX, e.clientY);
+          if (!coords) return;
+          var btn = state.touchRightClickMode ? 2 : e.button;
+          sendRemoteInput({ kind: 'mousedown', x: coords.x, y: coords.y, button: btn });
+        });
+
+        el.remoteVideo.addEventListener('mouseup', function (e) {
+          if (!isViewerControlReady()) return;
+          var coords = getNormalizedPointerCoords(e.clientX, e.clientY);
+          if (!coords) return;
+          var btn = state.touchRightClickMode ? 2 : e.button;
+          sendRemoteInput({ kind: 'mouseup', x: coords.x, y: coords.y, button: btn });
+          if (state.touchRightClickMode) {
+            state.touchRightClickMode = false;
+            el.btnTouchRightClick.classList.remove('bg-[#EF443B]', 'text-white');
+          }
+        });
+
+        el.remoteVideo.addEventListener('dblclick', function (e) {
+          if (!isViewerControlReady()) return;
+          var coords = getNormalizedPointerCoords(e.clientX, e.clientY);
+          if (!coords) return;
+          sendRemoteInput({ kind: 'dblclick', x: coords.x, y: coords.y });
+        });
+
+        el.remoteVideo.addEventListener('contextmenu', function (e) {
+          if (!isViewerControlReady()) return;
+          e.preventDefault();
+          var coords = getNormalizedPointerCoords(e.clientX, e.clientY);
+          if (!coords) return;
+          sendRemoteInput({ kind: 'rightclick', x: coords.x, y: coords.y });
+        });
+
+        el.remoteVideo.addEventListener(
+          'wheel',
+          function (e) {
+            if (!isViewerControlReady()) return;
+            e.preventDefault();
+            var coords = getNormalizedPointerCoords(e.clientX, e.clientY);
+            sendRemoteInput({
+              kind: 'wheel',
+              x: coords ? coords.x : undefined,
+              y: coords ? coords.y : undefined,
+              deltaY: e.deltaY,
+            });
+          },
+          { passive: false }
+        );
+
+        // Tablet / Touchscreen support on remoteVideo
+        el.remoteVideo.addEventListener('pointerdown', function (e) {
+          if (e.pointerType !== 'touch' || !isViewerControlReady()) return;
+          var coords = getNormalizedPointerCoords(e.clientX, e.clientY);
+          if (!coords) return;
+          sendRemoteInput({
+            kind: state.touchRightClickMode ? 'rightclick' : 'click',
+            x: coords.x,
+            y: coords.y,
+          });
+          if (state.touchRightClickMode) {
+            state.touchRightClickMode = false;
+            el.btnTouchRightClick.classList.remove('bg-[#EF443B]', 'text-white');
+          }
+        });
+
+        // Keyboard capture when viewerStage is focused
+        el.viewerStage.addEventListener('keydown', function (e) {
+          if (!isViewerControlReady()) return;
+          if (
+            document.activeElement === el.remoteTextInput ||
+            document.activeElement === el.chatInput
+          ) {
+            return;
+          }
+          if (['Shift', 'Control', 'Alt', 'Meta'].indexOf(e.key) !== -1) return;
+          e.preventDefault();
+          sendRemoteInput({
+            kind: 'key',
+            key: e.key,
+            ctrlKey: e.ctrlKey,
+            altKey: e.altKey,
+            shiftKey: e.shiftKey,
+          });
+        });
+
+        el.btnToggleControlMode.addEventListener('click', function () {
+          if (!state.sessionPermissions.remoteControl) {
+            showToast('Host has disabled remote control.', 'warning');
+            return;
+          }
+          state.viewerControlActive = !state.viewerControlActive;
+          syncViewerControlUI();
+        });
+
+        el.btnTouchRightClick.addEventListener('click', function () {
+          state.touchRightClickMode = !state.touchRightClickMode;
+          el.btnTouchRightClick.classList.toggle('bg-[#EF443B]', state.touchRightClickMode);
+          el.btnTouchRightClick.classList.toggle('text-white', state.touchRightClickMode);
+          if (state.touchRightClickMode) {
+            showToast('Next tap or click will send a Right-Click.', 'info');
+          }
+        });
+
+        el.btnToggleRemoteKeyboard.addEventListener('click', function () {
+          el.remoteKeyboardBar.classList.toggle('hidden');
+        });
+
+        el.remoteTextForm.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var txt = el.remoteTextInput.value;
+          if (!txt) return;
+          sendRemoteInput({ kind: 'text', text: txt });
+          el.remoteTextInput.value = '';
+        });
+
+        el.btnSyncClipboard.addEventListener('click', async function () {
+          try {
+            if (!navigator.clipboard || !navigator.clipboard.readText) {
+              showToast('Clipboard read blocked; use Send Text box instead.', 'warning');
+              return;
+            }
+            var txt = await navigator.clipboard.readText();
+            if (!txt) {
+              showToast('Your clipboard is empty.', 'info');
+              return;
+            }
+            sendRemoteInput({ kind: 'clipboard-sync', text: txt });
+            showToast('Clipboard text synced to partner!', 'success');
+          } catch (err) {
+            showToast('Clipboard permission denied; type or paste in Send Text.', 'warning');
+          }
+        });
+
+        document.querySelectorAll('.remote-shortcut-btn').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var sc = btn.getAttribute('data-shortcut');
+            if (sc === 'Enter' || sc === 'Backspace' || sc === 'Tab' || sc === 'Escape') {
+              sendRemoteInput({ kind: 'key', key: sc });
+            } else {
+              sendRemoteInput({ kind: 'shortcut', shortcut: sc });
+            }
+          });
+        });
+
+        el.btnFullscreen.addEventListener('click', toggleFullscreen);
+        document.addEventListener('fullscreenchange', function () {
+          var isFs = document.fullscreenElement === el.viewerStage;
+          el.fullscreenBtnLabel.textContent = isFs ? 'Exit Fullscreen' : 'Fullscreen';
+        });
+
+        el.btnToggleMute.addEventListener('click', toggleMute);
+        el.btnScreenshot.addEventListener('click', captureScreenshot);
+
+        el.toggleDrawerBtn.addEventListener('click', toggleDrawer);
+        el.tabChatBtn.addEventListener('click', function () {
+          switchTab('chat');
+        });
+        el.tabFilesBtn.addEventListener('click', function () {
+          switchTab('files');
+        });
+
+        el.chatForm.addEventListener('submit', sendChatMessage);
+
+        el.fileDropZone.addEventListener('click', function () {
+          el.fileInput.click();
+        });
+        el.fileDropZone.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            el.fileInput.click();
+          }
+        });
+        el.fileInput.addEventListener('change', function (e) {
+          var file = e.target.files && e.target.files[0];
+          if (file) sendFileOverDataChannel(file);
+          el.fileInput.value = '';
+        });
+
+        el.fileDropZone.addEventListener('dragover', function (e) {
+          e.preventDefault();
+          el.fileDropZone.classList.add('border-[#EF443B]', 'bg-rose-50/40', 'dark:bg-rose-950/20');
+        });
+        el.fileDropZone.addEventListener('dragleave', function () {
+          el.fileDropZone.classList.remove(
+            'border-[#EF443B]',
+            'bg-rose-50/40',
+            'dark:bg-rose-950/20'
+          );
+        });
+        el.fileDropZone.addEventListener('drop', function (e) {
+          e.preventDefault();
+          el.fileDropZone.classList.remove(
+            'border-[#EF443B]',
+            'bg-rose-50/40',
+            'dark:bg-rose-950/20'
+          );
+          var file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+          if (file) sendFileOverDataChannel(file);
+        });
+
+        el.clearHistoryBtn.addEventListener('click', function () {
+          try {
+            localStorage.removeItem(STORAGE_KEYS.RECENT_SESSIONS);
+          } catch (e) {
+            // ignore
+          }
+          renderRecentSessions();
+          showToast('Recent sessions cleared.', 'info');
+        });
+
+        el.acceptIncomingBtn.addEventListener('click', function () {
+          if (state.pendingIncomingConn && state.pendingIncomingPayload) {
+            acceptSessionRequest(
+              state.pendingIncomingConn,
+              state.pendingIncomingPayload.permissions
+            );
+          }
+        });
+        el.declineIncomingBtn.addEventListener('click', declineIncomingRequest);
+        el.incomingModal.addEventListener('click', function (e) {
+          if (e.target === el.incomingModal) declineIncomingRequest();
+        });
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape') {
+            if (!el.incomingModal.classList.contains('hidden')) declineIncomingRequest();
+            if (!el.installModal.classList.contains('hidden')) el.installModal.classList.add('hidden');
+          }
+        });
+
+        window.addEventListener('beforeunload', function () {
+          if (state.activeDataConn && state.activeDataConn.open) {
+            try {
+              state.activeDataConn.send({ type: 'session-end', reason: 'Partner closed tab.' });
+            } catch (e) {
+              // ignore
+            }
+          }
+          if (state.localStream) stopStreamTracksOnly(state.localStream);
+          state.objectUrls.forEach(function (u) {
+            try {
+              URL.revokeObjectURL(u);
+            } catch (e) {
+              // ignore
+            }
+          });
+        });
+
+        // ---------- Bootstrap ----------
+        el.detectedDeviceBadge.textContent = 'Detected Device: ' + detectDeviceLabel();
+        syncThemeLabel();
+        renderAutoAcceptSwitch();
+        renderAllowControlSwitch();
+        renderRecentSessions();
+        syncMuteButtonUI();
+        switchTab('chat');
+        initPeer(generateNineDigits());
+        checkLocalControlAgent(true);
+        state.hostAgentPingTimer = setInterval(function () {
+          if (state.sessionRole === 'host' && !state.localAgentConnected) {
+            checkLocalControlAgent(true);
+          }
+        }, 6000);
+      })();
+    </script>
+  </body>
+</html>

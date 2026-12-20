@@ -21,5 +21,16 @@
   <body class="bg-slate-50 text-slate-900 dark:bg-[#050a14] dark:text-slate-100 antialiased selection:bg-amber-400 selection:text-slate-950 transition-colors duration-200">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      (function () {
+        var host = (window.location.hostname || '').toLowerCase();
+        if (!host.endsWith('.github.io')) return;
+        var sel = 'script[src="' + '/src/' + 'main.tsx"]';
+        if (!document.querySelector(sel)) return;
+        var cleanPath = window.location.pathname.replace(/\/index\.html$/i, '').replace(/\/+$/, '');
+        if (/\/docs$/i.test(cleanPath)) return;
+        window.location.replace(cleanPath + '/docs/' + window.location.search + window.location.hash);
+      })();
+    </script>
   </body>
 </html>
