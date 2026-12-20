@@ -1023,6 +1023,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                     src={tile.mascotSrc}
                     alt={tile.title}
                     referrerPolicy="no-referrer"
+                    decoding="sync"
                     onError={() => setFailedMascots((prev) => ({ ...prev, [tile.id]: true }))}
                     className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-200 select-none"
                   />
@@ -1171,8 +1172,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               }
               alt={isPlayerLoggedIn ? user.name : 'RGN Logo'}
               referrerPolicy="no-referrer"
+              loading="eager"
+              decoding="sync"
               onError={() => setAvatarError(true)}
-              className="w-full h-full object-cover scale-[1.06]"
+              className="w-full h-full object-cover object-center"
             />
           </button>
 

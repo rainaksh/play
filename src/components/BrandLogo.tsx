@@ -65,8 +65,10 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
               src={rgnLogoImg}
               alt="RGN - RAINAKSH GAMING NETWORK Logo"
               referrerPolicy="no-referrer"
+              loading="eager"
+              decoding="sync"
               onError={() => setImgFailed(true)}
-              className="w-full h-full object-cover scale-[1.06] select-none"
+              className="w-full h-full object-cover object-center select-none"
             />
           ) : (
             <span className="font-display font-black text-amber-300 text-xs tracking-wider">

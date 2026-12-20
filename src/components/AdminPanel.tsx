@@ -41,7 +41,13 @@ import {
   UpiPaymentOrder,
   UserActivityLog,
 } from '../types';
-import { computePlayerLevel, computePlayerTier } from '../services/storage';
+import {
+  RGN_LOGO_URL,
+  computePlayerLevel,
+  computePlayerTier,
+  resolveAssetUrl,
+  resolvePlayerAvatar,
+} from '../services/storage';
 import { LiveApi, realtimeHub } from '../lib/realtimeClient';
 import { soundEngine } from '../utils/sound';
 
@@ -1252,8 +1258,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     >
                       <div className="relative h-28 bg-slate-950 flex items-center justify-center">
                         <img
-                          src={photo.imageUrl}
+                          src={resolveAssetUrl(photo.imageUrl)}
                           alt={photo.title || `Slide ${idx + 1}`}
+                          referrerPolicy="no-referrer"
+                          loading="eager"
+                          decoding="sync"
+                          onError={(e) => {
+                            e.currentTarget.src = RGN_LOGO_URL;
+                          }}
                           className="w-full h-full object-contain"
                         />
                         <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md bg-slate-950/80 text-white text-[10px] font-mono font-bold">
@@ -1496,13 +1508,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <div className="flex items-start gap-3 min-w-0">
                     <div className="flex flex-col items-center gap-1 shrink-0">
                       <img
-                        src={
-                          rec.avatarUrl && !rec.avatarUrl.startsWith('data:image/svg+xml')
-                            ? rec.avatarUrl
-                            : './assets/rgn-logo.jpg'
-                        }
+                        src={resolvePlayerAvatar(rec.avatarUrl)}
                         alt={rec.name}
-                        className={`w-12 h-12 rounded-xl object-cover bg-slate-950 border-2 ${
+                        referrerPolicy="no-referrer"
+                        decoding="sync"
+                        onError={(e) => {
+                          e.currentTarget.src = RGN_LOGO_URL;
+                        }}
+                        className={`w-12 h-12 rounded-xl object-cover object-center bg-slate-950 border-2 ${
                           rec.membershipTier === 'PREMIUM'
                             ? 'border-amber-400'
                             : rec.membershipTier === 'VIP'
@@ -2758,13 +2771,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <img
-                    src={
-                      inspectUser.avatarUrl && !inspectUser.avatarUrl.startsWith('data:image/svg+xml')
-                        ? inspectUser.avatarUrl
-                        : './assets/rgn-logo.jpg'
-                    }
+                    src={resolvePlayerAvatar(inspectUser.avatarUrl)}
                     alt={inspectUser.name}
-                    className={`w-14 h-14 rounded-2xl object-cover bg-slate-950 border-2 shrink-0 ${
+                    referrerPolicy="no-referrer"
+                    decoding="sync"
+                    onError={(e) => {
+                      e.currentTarget.src = RGN_LOGO_URL;
+                    }}
+                    className={`w-14 h-14 rounded-2xl object-cover object-center bg-slate-950 border-2 shrink-0 ${
                       inspectUser.membershipTier === 'PREMIUM'
                         ? 'border-amber-400'
                         : inspectUser.membershipTier === 'VIP'
@@ -3164,7 +3178,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {sliderPhotos.map((photo, idx) => (
                       <div key={photo.id} className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-900">
-                        <img src={photo.imageUrl} alt={photo.title} className="w-full h-36 object-cover" />
+                        <img
+                          src={resolveAssetUrl(photo.imageUrl)}
+                          alt={photo.title}
+                          referrerPolicy="no-referrer"
+                          decoding="sync"
+                          onError={(e) => {
+                            e.currentTarget.src = RGN_LOGO_URL;
+                          }}
+                          className="w-full h-36 object-cover object-center"
+                        />
                         <div className="p-2.5 text-xs font-bold text-white flex items-center justify-between">
                           <span className="truncate">#{idx + 1} · {photo.title || 'Slide'}</span>
                         </div>

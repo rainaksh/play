@@ -68,6 +68,32 @@ export type WsMessageHandler = (msg: { type: string; payload: unknown }) => void
 const DEFAULT_GITHUB_LIVE_BACKEND_URL =
   'https://ais-pre-jgsstesqltnihpbzijen45-933559967706.asia-southeast1.run.app';
 
+const TRUSTED_API_HOST_PATTERNS: RegExp[] = [
+  /\.run\.app$/i,
+  /\.onrender\.com$/i,
+  /\.up\.railway\.app$/i,
+  /\.web\.app$/i,
+  /\.firebaseapp\.com$/i,
+  /\.pages\.dev$/i,
+  /\.netlify\.app$/i,
+  /\.vercel\.app$/i,
+];
+
+function isTrustedApiOverride(url: URL): boolean {
+  if (url.protocol === 'http:') {
+    return url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+  }
+  if (url.protocol !== 'https:') return false;
+  return TRUSTED_API_HOST_PATTERNS.some((re) => re.test(url.hostname));
+}
+
+export function isGitHubPagesHost(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    window.location.hostname.toLowerCase().endsWith('.github.io')
+  );
+}
+
 export function getApiBaseUrl(): string {
   const envBase = (import.meta.env?.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
   if (typeof window !== 'undefined') {
@@ -75,11 +101,7 @@ export function getApiBaseUrl(): string {
       const apiOverride = new URLSearchParams(window.location.search).get('api')?.trim();
       if (apiOverride) {
         const parsed = new URL(apiOverride);
-        if (
-          parsed.protocol === 'https:' ||
-          (parsed.protocol === 'http:' &&
-            (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'))
-        ) {
+        if (isTrustedApiOverride(parsed)) {
           return parsed.origin;
         }
       }
@@ -89,7 +111,7 @@ export function getApiBaseUrl(): string {
     if (envBase) {
       return envBase;
     }
-    if (window.location.hostname.endsWith('.github.io')) {
+    if (isGitHubPagesHost()) {
       return DEFAULT_GITHUB_LIVE_BACKEND_URL;
     }
     return '';
@@ -596,6 +618,13 @@ export const LiveApi = {
           await new Promise((r) => setTimeout(r, 350));
           continue;
         }
+        if (isGitHubPagesHost() || isCrossOriginApi()) {
+          const netErr = new Error(
+            'Live backend server se connection nahi ho raha hai. Pehle AI Studio app ko Publish karein ya GitHub Settings me VITE_API_BASE_URL (live server URL) set karein.'
+          ) as Error & { status?: number; code?: string };
+          netErr.code = 'BACKEND_UNREACHABLE';
+          throw netErr;
+        }
         throw err instanceof Error
           ? err
           : new Error('Unable to reach server. Please check your internet and try again.');
@@ -614,10 +643,20 @@ export const LiveApi = {
       };
     }
     if (!res.ok) {
-      const err = new Error(data?.error || `Login failed (${res.status})`) as Error & {
+      const isMissingBackend =
+        (res.status === 404 || res.status === 405 || res.status === 502 || res.status === 503) &&
+        (isGitHubPagesHost() || isCrossOriginApi()) &&
+        !data?.error;
+      const err = new Error(
+        isMissingBackend
+          ? `Live backend server abhi live nahi hai (HTTP ${res.status}). Pehle AI Studio app ko Publish karein ya GitHub Settings me VITE_API_BASE_URL set karein.`
+          : data?.error || `Login failed (${res.status})`
+      ) as Error & {
         status?: number;
+        code?: string;
       };
       err.status = res.status;
+      if (isMissingBackend) err.code = 'BACKEND_UNREACHABLE';
       throw err;
     }
     return {

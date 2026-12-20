@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, ExternalLink, X } from 'lucide-react';
 import type { HomeSliderPhoto } from '../types';
+import { RGN_LOGO_URL, resolveAssetUrl } from '../services/storage';
 
 interface HomePromoSliderModalProps {
   photos: HomeSliderPhoto[];
@@ -14,6 +15,7 @@ export const HomePromoSliderModal: React.FC<HomePromoSliderModalProps> = ({
   onClose,
 }) => {
   const [index, setIndex] = useState(0);
+  const [failedMap, setFailedMap] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (index >= photos.length && photos.length > 0) {
@@ -58,8 +60,12 @@ export const HomePromoSliderModal: React.FC<HomePromoSliderModalProps> = ({
 
         <div className="relative flex items-center justify-center bg-slate-900/70">
           <img
-            src={current.imageUrl}
+            src={failedMap[current.id] ? RGN_LOGO_URL : resolveAssetUrl(current.imageUrl)}
             alt={current.title || 'RGN Featured Notice'}
+            referrerPolicy="no-referrer"
+            loading="eager"
+            decoding="sync"
+            onError={() => setFailedMap((prev) => ({ ...prev, [current.id]: true }))}
             style={
               current.naturalWidth && current.naturalHeight
                 ? {

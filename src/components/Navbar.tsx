@@ -375,8 +375,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                   src={!avatarFailed ? resolvePlayerAvatar(user.avatarUrl) : resolvePlayerAvatar(null)}
                   alt={user.name}
                   referrerPolicy="no-referrer"
+                  loading="eager"
+                  decoding="sync"
                   onError={() => setAvatarFailed(true)}
-                  className="w-full h-full object-cover scale-[1.06]"
+                  className="w-full h-full object-cover object-center"
                 />
               </button>
             )}
@@ -512,7 +514,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                     src={resolvePlayerAvatar(user.avatarUrl)}
                     alt={user.name}
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover scale-[1.06]"
+                    loading="eager"
+                    decoding="sync"
+                    className="w-full h-full object-cover object-center"
                   />
                 </div>
                 <div className="min-w-0">

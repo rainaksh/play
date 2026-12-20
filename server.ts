@@ -950,9 +950,9 @@ function normalizePrivacyPrefs(raw?: Partial<ServerPrivacyPrefs> | null): Server
 }
 
 function resolveServerAvatar(url?: string | null): string {
-  if (!url || !url.trim()) return '/assets/rgn-logo.jpg';
+  if (!url || !url.trim()) return './assets/rgn-logo.jpg';
   const trimmed = url.trim();
-  if (trimmed.startsWith('data:image/svg+xml')) return '/assets/rgn-logo.jpg';
+  if (trimmed.startsWith('data:image/svg+xml')) return './assets/rgn-logo.jpg';
   return trimmed;
 }
 
@@ -1378,7 +1378,7 @@ function ensurePrimaryAdminAccount(): void {
         username: 'rainaksh',
         name: 'Admin RAINAKSH',
         email: 'rainaksh@ioisplay.gg',
-        avatarUrl: '/assets/rgn-logo.jpg',
+        avatarUrl: './assets/rgn-logo.jpg',
         avatarFrame: 'frame_gold',
         activeness: 100,
         claimedActivenessChests: [],
@@ -1898,7 +1898,7 @@ async function startServer() {
   app.use(applySecurityHeaders);
   app.use(express.json({ limit: '4mb' }));
 
-  const DEFAULT_SERVER_AVATAR_SVG = '/assets/rgn-logo.jpg';
+  const DEFAULT_SERVER_AVATAR_SVG = './assets/rgn-logo.jpg';
 
   // Scoped CORS exclusively for public external registration bridge endpoints (e.g. rainaksh.github.io)
   const EXTERNAL_REG_PATHS = new Set([
@@ -2557,7 +2557,7 @@ async function startServer() {
       username: cleanUsername,
       name: cleanName,
       email: cleanEmail,
-      avatarUrl: '/assets/rgn-logo.jpg',
+      avatarUrl: './assets/rgn-logo.jpg',
       avatarFrame: 'frame_none',
       activeness: 20,
       claimedActivenessChests: [],
@@ -2733,7 +2733,7 @@ async function startServer() {
       username: cleanUsername,
       name: cleanName,
       email: cleanEmail,
-      avatarUrl: '/assets/rgn-logo.jpg',
+      avatarUrl: './assets/rgn-logo.jpg',
       avatarFrame: 'frame_none',
       activeness: 20,
       claimedActivenessChests: [],
@@ -6315,7 +6315,7 @@ async function startServer() {
       username: cleanUsername,
       name: cleanName,
       email: cleanEmail,
-      avatarUrl: '/assets/rgn-logo.jpg',
+      avatarUrl: './assets/rgn-logo.jpg',
       avatarFrame: 'frame_none',
       activeness: 15,
       claimedActivenessChests: [],
@@ -6832,7 +6832,7 @@ async function startServer() {
         username: finalUsername,
         name: cleanName,
         email: cleanEmail || `${shortUserId.toLowerCase()}@ioisplay.gg`,
-        avatarUrl: '/assets/rgn-logo.jpg',
+        avatarUrl: './assets/rgn-logo.jpg',
         avatarFrame: 'frame_none',
         activeness: 15,
         claimedActivenessChests: [],

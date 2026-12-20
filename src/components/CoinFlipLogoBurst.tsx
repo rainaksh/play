@@ -24,8 +24,10 @@ export const CoinCrestEmblem: React.FC<{ className?: string }> = ({
           src={rgnLogoImg}
           alt="RGN - RAINAKSH GAMING NETWORK Logo"
           referrerPolicy="no-referrer"
+          loading="eager"
+          decoding="sync"
           onError={() => setImgFailed(true)}
-          className="w-full h-full object-cover scale-[1.08] select-none"
+          className="w-full h-full object-cover object-center select-none"
         />
       ) : (
         <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-4/5 h-4/5">

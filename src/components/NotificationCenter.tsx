@@ -80,7 +80,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
           soundEngine.playChime();
           new Notification('RAINAKSH GAMING NETWORK Alerts Enabled', {
             body: 'You will now receive instant alerts for tournaments, voice rooms, match wins, gift combos, and level-up milestones.',
-            icon: './assets/rgn-logo.jpg',
+            icon: new URL('./assets/rgn-logo.jpg', window.location.href).href,
           });
         }
       } catch {

@@ -514,7 +514,9 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
                 src={RGN_LOGO_URL}
                 alt="RGN - RAINAKSH GAMING NETWORK"
                 referrerPolicy="no-referrer"
-                className="w-6 h-6 rounded-full object-cover border border-amber-300/90 shrink-0 scale-[1.05]"
+                loading="eager"
+                decoding="sync"
+                className="w-6 h-6 rounded-full object-cover object-center border border-amber-300/90 shrink-0"
               />
               <div className="flex flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-1.5 min-w-0 overflow-hidden leading-none">
                 <span className="font-display text-[11px] sm:text-[12px] font-black tracking-[-0.01em] bg-gradient-to-r from-white via-[#fef9c3] to-[#facc15] bg-clip-text text-transparent whitespace-nowrap truncate max-w-full">
@@ -578,8 +580,10 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
                 src={!avatarError ? resolvePlayerAvatar(user.avatarUrl) : RGN_LOGO_URL}
                 alt={user.name}
                 referrerPolicy="no-referrer"
+                loading="eager"
+                decoding="sync"
                 onError={() => setAvatarError(true)}
-                className="w-full h-full object-cover scale-[1.04] group-hover:scale-105 transition-transform duration-200 select-none"
+                className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-200 select-none"
               />
             </div>
             {/* Official RGN Platform Corner Crest next to User Avatar */}
@@ -591,7 +595,9 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
                 src={RGN_LOGO_URL}
                 alt="RGN Official Crest"
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-cover scale-[1.08]"
+                loading="eager"
+                decoding="sync"
+                className="w-full h-full object-cover object-center"
               />
             </div>
           </div>

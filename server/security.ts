@@ -173,7 +173,10 @@ export function isSafeHttpOrMediaUrl(
   if (!clean) return false;
   if (clean.startsWith('blob:')) return false;
 
-  if (options.allowRelativeAsset && clean.startsWith('/assets/')) {
+  if (
+    options.allowRelativeAsset &&
+    (clean.startsWith('/assets/') || clean.startsWith('./assets/'))
+  ) {
     return true;
   }
   if (options.allowRelativeAsset && clean.startsWith('/src/assets/images/')) {

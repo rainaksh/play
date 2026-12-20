@@ -89,7 +89,7 @@ export const VIRTUAL_GIFTS: VirtualGift[] = [
 const AVATAR_PRESETS: { label: string; url: string }[] = [
   {
     label: 'RGN Official Logo',
-    url: './assets/rgn-logo.jpg',
+    url: RGN_LOGO_URL,
   },
   {
     label: 'Classic Studio',
@@ -505,7 +505,7 @@ export const GiftAndProfileModal: React.FC<GiftAndProfileModalProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        onUpdateAvatar('./assets/rgn-logo.jpg');
+                        onUpdateAvatar(RGN_LOGO_URL);
                         setAvatarSavedMsg('Official RGN platform logo set as your profile photo!');
                         soundEngine.playChime();
                       }}

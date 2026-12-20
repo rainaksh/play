@@ -716,8 +716,10 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
                   src={!avatarError ? resolvePlayerAvatar(user.avatarUrl) : RGN_LOGO_URL}
                   alt={user.name}
                   referrerPolicy="no-referrer"
+                  loading="eager"
+                  decoding="sync"
                   onError={() => setAvatarError(true)}
-                  className="w-full h-full object-cover scale-[1.06]"
+                  className="w-full h-full object-cover object-center"
                 />
               </div>
               <ChevronRight className="w-4 h-4 text-slate-400" />
@@ -1004,7 +1006,7 @@ export const EditProfileView: React.FC<EditProfileViewProps> = ({
                         disabled={saving}
                         onClick={() => {
                           setAvatarError(false);
-                          void persistPatch({ avatarUrl: './assets/rgn-logo.jpg' });
+                          void persistPatch({ avatarUrl: RGN_LOGO_URL });
                         }}
                         className="w-full min-h-[40px] px-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs font-bold flex items-center justify-center gap-2"
                       >

@@ -33,18 +33,43 @@ function randomSessionId(): string {
 export const RGN_LOGO_URL = rgnLogoImg;
 export const DEFAULT_AVATAR_URL = rgnLogoImg;
 
+export function resolveAssetUrl(url?: string | null): string {
+  if (!url || !url.trim()) return RGN_LOGO_URL;
+  const trimmed = url.trim();
+  if (
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('blob:') ||
+    /^https?:\/\//i.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower.includes('rgn-logo.jpg') || lower.includes('rgn_emblem_badge_')) {
+    return RGN_LOGO_URL;
+  }
+  if (trimmed.startsWith('/assets/')) {
+    return `.${trimmed}`;
+  }
+  if (trimmed.startsWith('assets/')) {
+    return `./${trimmed}`;
+  }
+  return trimmed;
+}
+
 export function isLegacyAutoAvatar(url?: string | null): boolean {
   if (!url || !url.trim()) return true;
   const trimmed = url.trim();
   // Legacy server-generated SVG initials avatar (e.g. "AR", "IP") should show the RGN platform logo instead
   if (trimmed.startsWith('data:image/svg+xml')) return true;
   if (trimmed.includes('avatar_user_profile_1793639705543')) return true;
+  const lower = trimmed.toLowerCase();
+  if (lower.includes('rgn-logo.jpg') || lower.includes('rgn_emblem_badge_')) return true;
   return false;
 }
 
 export function resolvePlayerAvatar(url?: string | null): string {
   if (isLegacyAutoAvatar(url)) return DEFAULT_AVATAR_URL;
-  return url!.trim();
+  return resolveAssetUrl(url);
 }
 
 export function createFreshPlayerProfile(): UserProfile {

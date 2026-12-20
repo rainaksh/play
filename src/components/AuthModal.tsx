@@ -34,7 +34,7 @@ import {
 import { translations } from '../utils/i18n';
 import { auth } from '../lib/firebase';
 import { FirestoreService } from '../services/firestoreService';
-import { LiveApi } from '../lib/realtimeClient';
+import { LiveApi, getApiBaseUrl, isGitHubPagesHost } from '../lib/realtimeClient';
 import {
   clearPendingRegistration,
   savePendingRegistration,
@@ -197,6 +197,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [phoneInput, setPhoneInput] = useState('+91 98765 43210');
   const [savingCreds, setSavingCreds] = useState(false);
   const [credsSavedMsg, setCredsSavedMsg] = useState<string | null>(null);
+  const [ghBackendOffline, setGhBackendOffline] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen || isPlayerLoggedIn || !isGitHubPagesHost()) {
+      setGhBackendOffline(false);
+      return;
+    }
+    let cancelled = false;
+    LiveApi.getApiHealth()
+      .then(() => {
+        if (!cancelled) setGhBackendOffline(false);
+      })
+      .catch(() => {
+        if (!cancelled) setGhBackendOffline(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, isPlayerLoggedIn]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -777,7 +796,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 src={rgnLogoImg}
                 alt="RGN - RAINAKSH GAMING NETWORK"
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-cover scale-[1.08]"
+                loading="eager"
+                decoding="sync"
+                className="w-full h-full object-cover object-center"
               />
             </div>
             <div className="min-w-0 flex-1">
@@ -960,6 +981,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           {/* TAB 1: LOGIN (Only User ID + Password) */}
           {!createdIdCard && !isPlayerLoggedIn && tab === 'login' && (
             <form onSubmit={handlePasswordLogin} autoComplete="off" className="space-y-4">
+              {ghBackendOffline && (
+                <div className="p-3 rounded-xl bg-amber-950/70 border border-amber-400/50 text-amber-100 text-[11.5px] leading-relaxed space-y-1">
+                  <div className="font-black text-amber-300">
+                    Live Backend Server Offline / Not Connected
+                  </div>
+                  <p>
+                    GitHub Pages static site hai — Admin (<span className="font-mono font-bold text-white">RAINAKSH</span>) aur Player login ke liye live server (<span className="font-mono text-[10.5px] break-all">{getApiBaseUrl() || 'VITE_API_BASE_URL'}</span>) chahiye. AI Studio me <strong>Publish</strong> karein ya GitHub Settings me <strong>VITE_API_BASE_URL</strong> set karein.
+                  </p>
+                </div>
+              )}
               <div className="min-w-0">
                 <label
                   htmlFor="modal-login-userid"
