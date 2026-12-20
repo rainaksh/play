@@ -10,7 +10,7 @@ export interface ExternalBridgeDeps {
   getFixedGamingIndex: () => Record<string, string>;
   getUsernameIndex: () => Record<string, string>;
   getUserPasswords: () => Record<string, { salt: string; hash: string }>;
-  generateUniqueShortId: () => string;
+  generateUniqueShortId: (fullName?: string) => string;
   generateUniqueFixedRoomId: () => string;
   generateUniqueFixedGamingId: () => string;
   isValidUsername: (raw: string) => boolean;
@@ -129,7 +129,7 @@ export function registerExternalBridgeRoutes(
     }
 
     const uid = `usr_ext_${crypto.randomBytes(6).toString('hex')}`;
-    const shortUserId = deps.generateUniqueShortId();
+    const shortUserId = deps.generateUniqueShortId(cleanName);
     const fixedRoomId = deps.generateUniqueFixedRoomId();
     const fixedGamingId = deps.generateUniqueFixedGamingId();
 
@@ -206,7 +206,7 @@ export function registerExternalBridgeRoutes(
       role: 'user',
       tier: 'Bronze',
       kycStatus: 'pending',
-      coinsBalance: 1500,
+      coinsBalance: 50,
       xp: 0,
       level: 1,
       charmPoints: 0,
@@ -230,8 +230,8 @@ export function registerExternalBridgeRoutes(
     deps.ensureUserVault(uid);
     deps.recordCoinsLedger(uid, {
       kind: 'credit',
-      amountCoins: 1500,
-      balanceAfter: 1500,
+      amountCoins: 50,
+      balanceAfter: 50,
       source: `External Registration (${sourceUrl})`,
       details: `Auto-synced external registration -> ${shortUserId} · Room ${fixedRoomId}`,
     });

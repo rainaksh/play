@@ -57,8 +57,8 @@ function sanitizeId(raw: string): string {
 function generateCryptoShortId(): string {
   const arr = new Uint32Array(1);
   crypto.getRandomValues(arr);
-  const fourDigits = 1000 + (arr[0] % 9000);
-  return `PLAYERRK${fourDigits}`;
+  const twoDigits = String(10 + (arr[0] % 90)).padStart(2, '0');
+  return `RGN${twoDigits}PL`;
 }
 
 async function allocateUniqueShortId(): Promise<string> {
@@ -69,7 +69,7 @@ async function allocateUniqueShortId(): Promise<string> {
       return candidate;
     }
   }
-  return `PLAYERRK${Date.now().toString().slice(-4)}`;
+  return `RGN${Date.now().toString().slice(-3)}PL`;
 }
 
 // firestore.rules allows notification.type in ['earning', 'payout', 'task', 'security', 'campaign']
@@ -118,7 +118,7 @@ export const FirestoreService = {
           referralCode: shortUserId,
           kycStatus: isBootstrapAdmin ? 'verified' : 'unverified',
           streakDays: 1,
-          coinsBalance: 1500,
+          coinsBalance: 50,
           xp: 0,
           charmPoints: 0,
           activeness: 15,
@@ -180,7 +180,7 @@ export const FirestoreService = {
         const existingData = userSnap.data();
         if (
           existingData.shortUserId &&
-          /^PLAYERRK[0-9]{2,6}$/.test(existingData.shortUserId)
+          /^(RGN[0-9]{2,6}[A-Z]{2}|PLAYERRK[0-9]{2,6})$/.test(existingData.shortUserId)
         ) {
           const idMapSnap = await getDoc(
             doc(db, 'user_ids', existingData.shortUserId)
@@ -230,12 +230,13 @@ export const FirestoreService = {
         if (!snap.exists()) return;
         const d = snap.data();
         const shortUserId =
-          typeof d.shortUserId === 'string' && /^PLAYERRK[0-9]{2,6}$/.test(d.shortUserId)
+          typeof d.shortUserId === 'string' &&
+          /^(RGN[0-9]{2,6}[A-Z]{2}|PLAYERRK[0-9]{2,6})$/.test(d.shortUserId)
             ? d.shortUserId
-            : `PLAYERRK${String(d.uid || '8829')
+            : `RGN${String(d.uid || '01')
                 .replace(/\D/g, '')
-                .padEnd(4, '0')
-                .slice(0, 4)}`;
+                .padEnd(2, '0')
+                .slice(0, 4)}PL`;
         const storedXp = Number.isFinite(Number(d.xp)) ? Math.max(0, Number(d.xp)) : 0;
         const level = computePlayerLevel(storedXp);
         onChange({
@@ -583,7 +584,7 @@ export const FirestoreService = {
     username?: string;
   } | null> {
     const clean = code.trim().replace(/^@/, '');
-    if (/^PLAYERRK[0-9]{2,6}$/i.test(clean)) {
+    if (/^(RGN[0-9]{2,6}[A-Z]{2}|PLAYERRK[0-9]{2,6})$/i.test(clean)) {
       const snap = await getDoc(doc(db, 'user_ids', clean.toUpperCase()));
       if (snap.exists()) {
         const d = snap.data();

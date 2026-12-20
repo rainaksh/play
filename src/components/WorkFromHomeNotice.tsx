@@ -89,7 +89,7 @@ export const WorkFromHomeNotice: React.FC<WorkFromHomeNoticeProps> = ({
             <Briefcase className="w-5 h-5" />
           </span>
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-rose-500 dark:text-amber-300">
+            <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-rose-700 dark:text-amber-300">
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[8.5px] leading-none shrink-0">
                 <Radio className="w-2.5 h-2.5" />
                 LIVE

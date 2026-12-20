@@ -271,12 +271,12 @@ export const Navbar: React.FC<NavbarProps> = ({
   ];
 
   const menuLabel = language === 'hi' || language === 'hinglish' ? 'मेनू' : 'Menu';
-  const isDarkChrome = darkMode || hasLiveWallpaper;
+  const isDarkChrome = darkMode;
 
   return (
     <header
       ref={headerRef}
-      className={`sticky top-0 isolate z-40 shrink-0 w-full transition-colors overflow-x-clip backdrop-blur-xl ${
+      className={`sticky top-0 isolate z-40 shrink-0 w-full transition-colors overflow-x-clip ${
         isDarkChrome ? 'rgn-hdr-bar text-white' : 'rgn-hdr-bar text-slate-900'
       }`}
     >
@@ -352,7 +352,11 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <Bell className="w-4 h-4" />
                 {unreadNotifsCount > 0 && (
-                  <span className="pointer-events-none absolute top-1.5 right-1.5 w-2 h-2 bg-rose-500 rounded-full ring-2 ring-[#0e1628]" />
+                  <span
+                    className={`pointer-events-none absolute top-1.5 right-1.5 w-2 h-2 bg-rose-500 rounded-full ring-2 ${
+                      isDarkChrome ? 'ring-[#0e1628]' : 'ring-white'
+                    }`}
+                  />
                 )}
               </button>
             )}
@@ -495,12 +499,12 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       </div>
 
-      {/* Unified Signature Menu Drawer (works consistently on every screen for both guests & members) */}
+      {/* Unified Signature Menu Drawer (crisp high contrast in both Light & Dark themes) */}
       {isMenuOpen && (
-        <div className="coin-flip-popup-card border-t border-amber-400/35 bg-[#080d1a]/98 backdrop-blur-xl text-white shadow-2xl max-h-[calc(100dvh-7.5rem)] overflow-y-auto overscroll-contain">
+        <div className="coin-flip-popup-card border-t border-amber-500/35 dark:border-amber-400/35 bg-white dark:bg-[#080d1a] text-slate-900 dark:text-white shadow-2xl max-h-[calc(100dvh-7.5rem)] overflow-y-auto overscroll-contain">
           <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 space-y-4 pb-6">
             {/* Identity + Quick Controls Strip */}
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-amber-400/20">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-amber-400/20">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-11 h-11 rounded-full overflow-hidden bg-slate-950 flex items-center justify-center shrink-0 border-2 border-amber-400">
                   <img
@@ -511,18 +515,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                   />
                 </div>
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5 text-sm font-black text-white">
+                  <div className="flex flex-wrap items-center gap-1.5 text-sm font-black text-slate-900 dark:text-white">
                     <span className="break-words">
                       {isPlayerLoggedIn ? user.name : 'RAINAKSH GAMING NETWORK'}
                     </span>
                     {isPlayerLoggedIn && (user.membershipTier === 'VIP' || user.membershipTier === 'PREMIUM') && (
-                      <span className="text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/40 inline-flex items-center gap-0.5 shrink-0">
+                      <span className="text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-400/20 text-amber-800 dark:text-amber-300 border border-amber-400/50 dark:border-amber-400/40 inline-flex items-center gap-0.5 shrink-0">
                         <Crown className="w-2.5 h-2.5" />
                         {user.membershipTier}
                       </span>
                     )}
                   </div>
-                  <div className="text-[11px] font-mono text-cyan-300/90 break-words">
+                  <div className="text-[11px] font-mono text-cyan-800 dark:text-cyan-300/90 break-words">
                     {isPlayerLoggedIn
                       ? `${user.shortUserId} · Coins: ${coinsBalance.toLocaleString()}`
                       : 'Login karein aur sabhi games unlock karein'}
@@ -545,7 +549,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   onClick={toggleSound}
                   className="rgn-action-dark px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5"
                 >
-                  {soundEnabled ? <Volume2 className="w-3.5 h-3.5 text-emerald-400" /> : <VolumeX className="w-3.5 h-3.5 text-slate-400" />}
+                  {soundEnabled ? <Volume2 className="w-3.5 h-3.5 text-emerald-400" /> : <VolumeX className="w-3.5 h-3.5 text-slate-300" />}
                   <span>{soundEnabled ? 'SFX On' : 'Muted'}</span>
                 </button>
 
@@ -562,13 +566,13 @@ export const Navbar: React.FC<NavbarProps> = ({
                   aria-label="Select Language"
                   value={language}
                   onChange={(e) => setLanguage(e.target.value as SupportedLanguage)}
-                  className="rgn-action-dark px-3 py-2 rounded-xl text-xs font-bold cursor-pointer bg-[#121b2f]"
+                  className="rgn-action-dark px-3 py-2 rounded-xl text-xs font-bold cursor-pointer bg-[#121b2f] text-white"
                 >
-                  <option value="hinglish">Hinglish</option>
-                  <option value="hi">हिन्दी</option>
-                  <option value="en">English</option>
-                  <option value="es">Español</option>
-                  <option value="ar">العربية</option>
+                  <option className="bg-[#0f172a] text-white" value="hinglish">Hinglish</option>
+                  <option className="bg-[#0f172a] text-white" value="hi">हिन्दी</option>
+                  <option className="bg-[#0f172a] text-white" value="en">English</option>
+                  <option className="bg-[#0f172a] text-white" value="es">Español</option>
+                  <option className="bg-[#0f172a] text-white" value="ar">العربية</option>
                 </select>
 
                 {isPlayerLoggedIn ? (
@@ -613,10 +617,20 @@ export const Navbar: React.FC<NavbarProps> = ({
                       item.active ? 'ring-2 ring-amber-400' : ''
                     }`}
                   >
-                    <Icon className={`w-5 h-5 shrink-0 ${isAdminBtn ? 'text-slate-950' : 'text-amber-300'}`} />
+                    <Icon
+                      className={`w-5 h-5 shrink-0 ${
+                        isAdminBtn ? 'text-slate-950' : 'text-amber-600 dark:text-amber-300'
+                      }`}
+                    />
                     <div className="min-w-0">
                       <div className="text-xs font-black leading-snug break-words">{item.label}</div>
-                      <div className={`text-[10px] leading-snug break-words ${isAdminBtn ? 'text-slate-900/80' : 'text-slate-300'}`}>
+                      <div
+                        className={`text-[10px] leading-snug break-words ${
+                          isAdminBtn
+                            ? 'text-slate-900/85'
+                            : 'text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
                         {item.subtitle}
                       </div>
                     </div>

@@ -55,6 +55,18 @@ export function createAsyncStateSaver<T>(dataDir: string, stateFile: string) {
     debounceTimer.unref?.();
   }
 
+  function scheduleImmediate(next: T): void {
+    latestSnapshot = next;
+    dirty = true;
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    setImmediate(() => {
+      void runWriteLoop();
+    });
+  }
+
   function flushSync(next?: T): void {
     if (debounceTimer) {
       clearTimeout(debounceTimer);
@@ -80,6 +92,7 @@ export function createAsyncStateSaver<T>(dataDir: string, stateFile: string) {
 
   return {
     scheduleSave,
+    scheduleImmediate,
     flushSync,
     hasPendingWrites: () => dirty || isWriting,
   };

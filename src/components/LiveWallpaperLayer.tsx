@@ -312,12 +312,13 @@ export const LiveWallpaperLayer: React.FC<LiveWallpaperLayerProps> = ({
         />
       )}
 
-      {/* Subtle Radial Vignette */}
+      {/* Subtle Radial Vignette (theme-balanced for crisp foreground contrast) */}
       <div
-        className="absolute inset-0"
+        className="absolute inset-0 transition-colors duration-300"
         style={{
-          background:
-            'radial-gradient(circle at 22% 28%, transparent 15%, rgba(2, 6, 23, 0.28) 100%)',
+          background: darkMode
+            ? 'radial-gradient(circle at 22% 28%, transparent 15%, rgba(2, 6, 23, 0.34) 100%)'
+            : 'linear-gradient(180deg, rgba(248, 250, 252, 0.22) 0%, rgba(241, 245, 249, 0.14) 55%, rgba(226, 232, 240, 0.26) 100%)',
         }}
       />
 

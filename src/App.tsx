@@ -232,7 +232,7 @@ export default function App() {
   const [coinsBalance, setCoinsBalance] = useState<number>(() =>
     typeof initialSavedSession?.cachedProfile?.coinsBalance === 'number'
       ? initialSavedSession.cachedProfile.coinsBalance
-      : 1500
+      : 50
   );
   const [equippedRingId, setEquippedRingId] = useState<string | null>('ring_emerald');
   const [ownedFrameIds, setOwnedFrameIds] = useState<string[]>(['frame_none', 'frame_emerald']);
@@ -595,6 +595,7 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
+    document.documentElement.style.colorScheme = darkMode ? 'dark' : 'light';
   }, [darkMode]);
 
   useEffect(() => {
@@ -1224,7 +1225,7 @@ export default function App() {
     clientPrefs?: ClientPreferencesState | null,
     nextAdminToken?: string | null
   ) => {
-    clearPendingRegistration();
+    clearPendingRegistration({ skipCloud: true });
     setPendingRegDraft(null);
     setRejectionDismissedForSession(false);
     setResolvedSponsorCard(null);
@@ -1363,7 +1364,7 @@ export default function App() {
     }
     const fresh = createFreshPlayerProfile();
     setUser(fresh);
-    setCoinsBalance(1500);
+    setCoinsBalance(50);
     setEquippedRingId('ring_emerald');
     setOwnedFrameIds(['frame_none', 'frame_emerald']);
     setFriends([]);
@@ -1442,7 +1443,7 @@ export default function App() {
     StorageService.resetToDefaults();
     const fresh = StorageService.getUser();
     setUser(fresh);
-    setCoinsBalance(1500);
+    setCoinsBalance(50);
     triggerNotification('Profile Cache Cleared', 'Local preview cache reset cleanly.', 'security');
   };
 
@@ -1450,8 +1451,8 @@ export default function App() {
 
   // Attractive 5-Slot Footer Dock (NO login/register buttons in footer — pure gaming navigation)
   const unifiedBottomTabs = [
-    { id: 'home', label: 'Home', icon: Home, accent: 'text-amber-300', activeBg: 'from-amber-400/25 to-amber-500/10', isCenter: false },
-    { id: 'arena', label: 'Arena', icon: Gamepad2, accent: 'text-cyan-300', activeBg: 'from-cyan-400/25 to-sky-500/10', isCenter: false },
+    { id: 'home', label: 'Home', icon: Home, accent: 'text-amber-600 dark:text-amber-300', activeBg: 'from-amber-400/25 to-amber-500/10', isCenter: false },
+    { id: 'arena', label: 'Arena', icon: Gamepad2, accent: 'text-cyan-700 dark:text-cyan-300', activeBg: 'from-cyan-400/25 to-sky-500/10', isCenter: false },
     {
       id: 'voice3d',
       label: 'Voice',
@@ -1460,10 +1461,10 @@ export default function App() {
       activeBg: '',
       isCenter: true,
     },
-    { id: 'remotedesk', label: 'RGN Desk', icon: Monitor, accent: 'text-emerald-300', activeBg: 'from-emerald-400/25 to-teal-500/10', isCenter: false },
+    { id: 'remotedesk', label: 'RGN Desk', icon: Monitor, accent: 'text-emerald-700 dark:text-emerald-300', activeBg: 'from-emerald-400/25 to-teal-500/10', isCenter: false },
     isPlayerLoggedIn
-      ? { id: 'control', label: 'Profile', icon: User, accent: 'text-violet-300', activeBg: 'from-violet-400/25 to-fuchsia-500/10', isCenter: false }
-      : { id: 'menu', label: 'Menu', icon: LayoutGrid, accent: 'text-amber-300', activeBg: 'from-amber-400/25 to-orange-500/10', isCenter: false },
+      ? { id: 'control', label: 'Profile', icon: User, accent: 'text-violet-700 dark:text-violet-300', activeBg: 'from-violet-400/25 to-fuchsia-500/10', isCenter: false }
+      : { id: 'menu', label: 'Menu', icon: LayoutGrid, accent: 'text-amber-600 dark:text-amber-300', activeBg: 'from-amber-400/25 to-orange-500/10', isCenter: false },
   ];
 
   return (
@@ -1755,14 +1756,14 @@ export default function App() {
 
                     {activeTab === 'remotedesk' && (
                       <section className="rgn-frame-card rounded-[24px] overflow-hidden flex flex-col">
-                        <div className="px-3.5 sm:px-4 py-3 border-b border-amber-400/25 flex flex-wrap items-center justify-between gap-3 bg-[#0a1222]">
+                        <div className="px-3.5 sm:px-4 py-3 border-b border-slate-200 dark:border-amber-400/25 flex flex-wrap items-center justify-between gap-3 bg-slate-50 dark:bg-[#0a1222]">
                           <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
-                            <Monitor className="w-5 h-5 text-amber-300 shrink-0 mt-0.5 sm:mt-0" />
+                            <Monitor className="w-5 h-5 text-amber-600 dark:text-amber-300 shrink-0 mt-0.5 sm:mt-0" />
                             <div className="min-w-0">
-                              <h2 className="text-sm font-black text-white leading-snug break-words">
+                              <h2 className="text-sm font-black text-slate-900 dark:text-white leading-snug break-words">
                                 Rainaksh Desk System · Screen Sharing System
                               </h2>
-                              <p className="text-[11px] text-cyan-300/90 leading-snug break-words">
+                              <p className="text-[11px] text-cyan-800 dark:text-cyan-300/90 leading-snug break-words">
                                 Full Window Screen Share, Remote Control, Live Chat &amp; Desktop/Tablet Install
                               </p>
                             </div>
@@ -1781,7 +1782,7 @@ export default function App() {
                           src="./remote-desk.html"
                           title="Rainaksh Desk System - Screen Sharing System"
                           allow="display-capture *; microphone *; clipboard-write *; fullscreen *"
-                          className="w-full h-[calc(100dvh-16rem)] min-h-[420px] max-h-[860px] border-0 bg-[#050a14]"
+                          className="w-full h-[calc(100dvh-16rem)] min-h-[420px] max-h-[860px] border-0 bg-slate-100 dark:bg-[#050a14]"
                         />
                       </section>
                     )}
@@ -1864,7 +1865,7 @@ export default function App() {
                     <span className="rgn-bottom-center-fab -mt-3.5 w-11 h-11 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center text-white shrink-0 transition-opacity duration-150 group-hover:brightness-110">
                       <Icon className="w-5 h-5 sm:w-6 sm:h-6" />
                     </span>
-                    <span className="text-[9.5px] min-[380px]:text-[10.5px] sm:text-[11px] font-black text-amber-300 leading-tight text-center tracking-tight break-words">
+                    <span className="text-[9.5px] min-[380px]:text-[10.5px] sm:text-[11px] font-black text-amber-800 dark:text-amber-300 leading-tight text-center tracking-tight break-words">
                       {item.label}
                     </span>
                   </button>
@@ -1878,13 +1879,13 @@ export default function App() {
                   onClick={handleNavClick}
                   className={`relative flex flex-col items-center justify-center gap-1 min-w-0 min-h-[54px] overflow-hidden rounded-2xl px-0.5 min-[380px]:px-1.5 py-1.5 transition-colors focus-visible:outline-none border ${
                     isActive
-                      ? 'rgn-bottom-active-card text-[#facc15]'
-                      : 'border-white/5 bg-white/[0.03] text-slate-200 hover:text-white hover:bg-white/[0.08] hover:border-amber-400/35'
+                      ? 'rgn-bottom-active-card text-amber-900 dark:text-[#facc15]'
+                      : 'border-slate-200/90 dark:border-white/10 bg-slate-50 dark:bg-white/[0.04] text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.09] hover:border-amber-500/45 dark:hover:border-amber-400/35'
                   }`}
                 >
                   <span
                     className={`flex items-center justify-center w-6 h-6 rounded-lg shrink-0 ${
-                      isActive ? 'bg-amber-400/20 text-[#facc15]' : item.accent
+                      isActive ? 'bg-amber-500/20 dark:bg-amber-400/20 text-amber-800 dark:text-[#facc15]' : item.accent
                     }`}
                   >
                     <Icon className="w-[18px] h-[18px]" />
@@ -1894,7 +1895,7 @@ export default function App() {
                   </span>
                   {isActive && (
                     <span
-                      className="w-4 h-[2.5px] rounded-full bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-300 shrink-0 shadow-[0_0_8px_rgba(250,204,21,0.85)]"
+                      className="w-4 h-[2.5px] rounded-full bg-gradient-to-r from-amber-500 via-amber-600 to-amber-500 dark:from-amber-300 dark:via-yellow-400 dark:to-amber-300 shrink-0 shadow-[0_0_8px_rgba(245,158,11,0.55)] dark:shadow-[0_0_8px_rgba(250,204,21,0.85)]"
                       aria-hidden="true"
                     />
                   )}

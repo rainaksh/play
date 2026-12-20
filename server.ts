@@ -139,6 +139,7 @@ export interface ServerUserRecord {
   totalActionsCount: number;
   lastWheelSpinAt?: string;
   hasPassword?: boolean;
+  hasRecoveryKey?: boolean;
   approvalStatus?: 'pending' | 'approved' | 'rejected';
   rejectionReason?: string;
   reviewedAt?: string;
@@ -487,6 +488,26 @@ interface ServerSquadChatMessage {
   timestamp: string;
 }
 
+interface RecoveryRequestRecord {
+  id: string;
+  uid?: string;
+  matchedShortUserId?: string;
+  submittedEmail: string;
+  submittedName: string;
+  submittedCity?: string;
+  note?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+}
+
+interface RecoveryResetCodeEntry {
+  hash: { salt: string; hash: string };
+  expiresAt: number;
+  requestId: string;
+}
+
 interface PersistedState {
   adminPasswordHash: { salt: string; hash: string } | null;
   adminSessionSecret: string;
@@ -495,6 +516,10 @@ interface PersistedState {
   users: Record<string, ServerUserRecord>;
   userPasswords: Record<string, { salt: string; hash: string }>;
   userControlPasswords: Record<string, { salt: string; hash: string }>;
+  userRecoveryHashes: Record<string, { salt: string; hash: string }>;
+  recoveryRequests: RecoveryRequestRecord[];
+  recoveryResetCodes: Record<string, RecoveryResetCodeEntry>;
+  nextPlayerSeq?: number;
   shortIdIndex: Record<string, string>;
   fixedRoomIndex: Record<string, string>;
   fixedGamingIndex: Record<string, string>;
@@ -631,16 +656,56 @@ function loadState(): PersistedState {
           giftsSentCounts: {},
         };
 
+        const isLegacyShortId =
+          !rec.shortUserId || /^PLAYERRK[0-9]{2,6}$/.test(rec.shortUserId);
+        const isRgnShortId = Boolean(rec.shortUserId && /^RGN[0-9]{2,6}[A-Z]{2}$/.test(rec.shortUserId));
         if (
           rec.uid !== 'admin_rainaksh' &&
           rec.shortUserId !== 'RAINAKSH' &&
-          (!rec.shortUserId || !/^PLAYERRK[0-9]{2,6}$/.test(rec.shortUserId))
+          (isLegacyShortId || !isRgnShortId)
         ) {
-          while (shortIdIndex[`PLAYERRK${String(nextShortSeq).padStart(2, '0')}`]) {
-            nextShortSeq++;
+          const initials = extractNameInitials(rec.name);
+          let seqNum = nextShortSeq;
+          while (
+            Object.keys(shortIdIndex).some((k) => {
+              const m = /^RGN([0-9]{2,6})[A-Z]{2}$/.exec(k);
+              return m && Number(m[1]) === seqNum;
+            })
+          ) {
+            seqNum++;
           }
-          rec.shortUserId = `PLAYERRK${String(nextShortSeq).padStart(2, '0')}`;
-          nextShortSeq++;
+          const nextId = `RGN${String(seqNum).padStart(2, '0')}${initials}`;
+          rec.shortUserId = nextId;
+          nextShortSeq = seqNum + 1;
+          purgedDemoRecords = true;
+        } else if (isRgnShortId && rec.shortUserId) {
+          const m = /^RGN([0-9]{2,6})[A-Z]{2}$/.exec(rec.shortUserId);
+          if (m) {
+            nextShortSeq = Math.max(nextShortSeq, Number(m[1]) + 1);
+          }
+        }
+        // Adjust untouched legacy starter 1500 coins balance for new accounts with 0 activity/purchases
+        const rawVault = parsed.userVaults?.[rec.uid];
+        const hasPurchases =
+          Boolean(rec.firstRechargeClaimed) ||
+          Boolean(rawVault && Array.isArray(rawVault.coinsBuyHistory) && rawVault.coinsBuyHistory.length > 0);
+        if (
+          rec.uid !== 'admin_rainaksh' &&
+          rec.coinsBalance === 1500 &&
+          (rec.gamesPlayed || 0) === 0 &&
+          (rec.xp || 0) === 0 &&
+          !hasPurchases
+        ) {
+          rec.coinsBalance = 50;
+          if (rawVault && Array.isArray(rawVault.coinsHistory)) {
+            for (const entry of rawVault.coinsHistory) {
+              if (entry.source === 'Account Registration' && entry.amountCoins === 1500) {
+                entry.amountCoins = 50;
+                entry.balanceAfter = 50;
+              }
+            }
+          }
+          purgedDemoRecords = true;
         }
         if (!rec.fixedRoomId || !/^[0-9]{4,8}$/.test(rec.fixedRoomId)) {
           const digitsOnly = String(rec.fixedRoomId || '').replace(/\D/g, '');
@@ -707,6 +772,19 @@ function loadState(): PersistedState {
         users,
         userPasswords,
         userControlPasswords,
+        userRecoveryHashes:
+          parsed.userRecoveryHashes && typeof parsed.userRecoveryHashes === 'object'
+            ? parsed.userRecoveryHashes
+            : {},
+        recoveryRequests: Array.isArray(parsed.recoveryRequests) ? parsed.recoveryRequests : [],
+        recoveryResetCodes:
+          parsed.recoveryResetCodes && typeof parsed.recoveryResetCodes === 'object'
+            ? parsed.recoveryResetCodes
+            : {},
+        nextPlayerSeq: Math.max(
+          Number.isFinite(Number(parsed.nextPlayerSeq)) ? Number(parsed.nextPlayerSeq) : 1,
+          nextShortSeq
+        ),
         shortIdIndex,
         fixedRoomIndex,
         fixedGamingIndex,
@@ -773,6 +851,10 @@ function loadState(): PersistedState {
     users: {},
     userPasswords: {},
     userControlPasswords: {},
+    userRecoveryHashes: {},
+    recoveryRequests: [],
+    recoveryResetCodes: {},
+    nextPlayerSeq: 1,
     shortIdIndex: {},
     fixedRoomIndex: {},
     fixedGamingIndex: {},
@@ -807,6 +889,10 @@ const statePersistence = createAsyncStateSaver<PersistedState>(DATA_DIR, STATE_F
 
 function saveState(next: PersistedState): void {
   statePersistence.scheduleSave(next);
+}
+
+function saveStateImmediate(next: PersistedState): void {
+  statePersistence.scheduleImmediate(next);
 }
 
 const state = loadState();
@@ -891,6 +977,7 @@ function toPublicUserRecord(rec: ServerUserRecord): ServerUserRecord {
     tokenVersion: rec.tokenVersion ?? 1,
     controlTokenVersion: rec.controlTokenVersion ?? 1,
     hasPassword: Boolean(state.userPasswords[rec.uid]),
+    hasRecoveryKey: Boolean(state.userRecoveryHashes[rec.uid]),
     canAccessControl: isOwner || Boolean(rec.canAccessControl),
     hasControlPassword: Boolean(state.userControlPasswords[rec.uid]),
     isMasterOwner: isOwner,
@@ -919,22 +1006,70 @@ function isCodeGloballyTaken(rawCode: string, excludeUid?: string): boolean {
   return false;
 }
 
-function generateUniqueShortId(): string {
-  const existingCount = Object.keys(state.users).length + 1;
-  for (let i = existingCount; i < existingCount + 500; i++) {
-    const candidate = `PLAYERRK${String(i).padStart(2, '0')}`;
-    if (!state.shortIdIndex[candidate] && !isCodeGloballyTaken(candidate)) {
-      return candidate;
+function extractNameInitials(fullName?: string): string {
+  const words = String(fullName || '')
+    .trim()
+    .split(/\s+/)
+    .map((w) => w.replace(/[^A-Za-z]/g, '').toUpperCase())
+    .filter(Boolean);
+  if (words.length >= 2) {
+    return `${words[0].charAt(0)}${words[words.length - 1].charAt(0)}`;
+  }
+  if (words.length === 1) {
+    if (words[0].length >= 2) return words[0].slice(0, 2);
+    return `${words[0]}X`;
+  }
+  return 'PL';
+}
+
+function getNextRgnSequence(): number {
+  let maxSeq = 0;
+  for (const u of Object.values(state.users)) {
+    if (!u || u.uid === 'admin_rainaksh' || u.shortUserId === 'RAINAKSH') continue;
+    const m = /^RGN([0-9]{2,6})[A-Z]{2}$/.exec(String(u.shortUserId || '').toUpperCase());
+    if (m) {
+      maxSeq = Math.max(maxSeq, Number(m[1]));
     }
   }
-  for (let attempt = 0; attempt < 200; attempt++) {
-    const num = crypto.randomInt(100, 9999);
-    const candidate = `PLAYERRK${num}`;
-    if (!state.shortIdIndex[candidate] && !isCodeGloballyTaken(candidate)) {
+  const storedNext = Number.isFinite(Number(state.nextPlayerSeq)) ? Number(state.nextPlayerSeq) : 1;
+  return Math.max(1, storedNext, maxSeq + 1);
+}
+
+function generateUniqueShortId(fullName?: string): string {
+  const initials = extractNameInitials(fullName);
+  let seq = getNextRgnSequence();
+  for (let i = 0; i < 500; i++) {
+    const candidate = `RGN${String(seq).padStart(2, '0')}${initials}`;
+    const seqUsed = Object.keys(state.shortIdIndex).some((k) => {
+      const m = /^RGN([0-9]{2,6})[A-Z]{2}$/.exec(k);
+      return m && Number(m[1]) === seq;
+    });
+    if (!seqUsed && !state.shortIdIndex[candidate] && !isCodeGloballyTaken(candidate)) {
+      state.nextPlayerSeq = seq + 1;
       return candidate;
     }
+    seq++;
   }
-  return `PLAYERRK${Date.now().toString().slice(-4)}`;
+  const fallbackSeq = Math.max(seq, Date.now() % 100000);
+  state.nextPlayerSeq = fallbackSeq + 1;
+  return `RGN${String(fallbackSeq).padStart(2, '0')}${initials}`;
+}
+
+function generatePersonalRecoveryKey(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = crypto.randomBytes(12);
+  let raw = '';
+  for (let i = 0; i < 12; i++) {
+    raw += alphabet[bytes[i] % alphabet.length];
+  }
+  return `RGN-${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}`;
+}
+
+function normalizeRecoveryInput(raw: unknown): string {
+  return String(raw || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '');
 }
 
 function generateUniqueFixedRoomId(): string {
@@ -976,7 +1111,7 @@ function isValidUsername(raw: string): boolean {
 }
 
 function isValidShortId(raw: string): boolean {
-  return /^PLAYERRK[0-9]{2,6}$/.test(raw);
+  return /^(RGN[0-9]{2,6}[A-Z]{2}|PLAYERRK[0-9]{2,6}|RAINAKSH)$/.test(raw);
 }
 
 function generateAutoUsername(seed: string): string {
@@ -1012,7 +1147,7 @@ function ensureUserVault(uid: string): ServerUserVault {
     };
     vault = {
       uid,
-      shortUserId: rec?.shortUserId || 'PLAYERRK00',
+      shortUserId: rec?.shortUserId || 'RGN00PL',
       username: rec?.username,
       name: rec?.name || 'Player',
       activityHistory: state.activityLogs.filter((l) => l.userId === uid),
@@ -1154,6 +1289,32 @@ function verifyScryptHash(input: string, stored: { salt: string; hash: string })
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
+function hashPasscodeScryptAsync(
+  passcode: string,
+  salt?: string
+): Promise<{ salt: string; hash: string }> {
+  const usedSalt = salt || crypto.randomBytes(16).toString('hex');
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(passcode, usedSalt, 64, (err, derived) => {
+      if (err) {
+        reject(err);
+        return;
+      }
+      resolve({ salt: usedSalt, hash: derived.toString('hex') });
+    });
+  });
+}
+
+async function verifyScryptHashAsync(
+  input: string,
+  stored: { salt: string; hash: string }
+): Promise<boolean> {
+  const candidate = await hashPasscodeScryptAsync(input, stored.salt);
+  const a = Buffer.from(candidate.hash, 'hex');
+  const b = Buffer.from(stored.hash, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 function verifyPasscodeTimingSafe(input: string): boolean {
   const envPasscode = (process.env.ADMIN_CONTROL_PASSCODE || '').trim();
   if (envPasscode.length > 0) {
@@ -1268,6 +1429,26 @@ function ensurePrimaryAdminAccount(): void {
 }
 
 ensurePrimaryAdminAccount();
+
+// O(1) in-memory email index so registration & availability checks stay instant at scale
+const emailIndex = new Map<string, string>();
+for (const u of Object.values(state.users)) {
+  if (u?.email) {
+    emailIndex.set(u.email.toLowerCase(), u.uid);
+  }
+}
+
+function setEmailIndex(uid: string, nextEmail: string, prevEmail?: string): void {
+  if (prevEmail) {
+    const prevKey = prevEmail.toLowerCase();
+    if (emailIndex.get(prevKey) === uid) {
+      emailIndex.delete(prevKey);
+    }
+  }
+  if (nextEmail) {
+    emailIndex.set(nextEmail.toLowerCase(), uid);
+  }
+}
 
 function verifyAdminSession(
   authHeader?: string
@@ -1970,7 +2151,7 @@ async function startServer() {
       const guestShortId =
         typeof requestedShortId === 'string' && isValidShortId(requestedShortId)
           ? requestedShortId
-          : 'PLAYERRK00';
+          : 'RGN00GU';
       return res.json({
         user: {
           uid: cleanUid,
@@ -1982,7 +2163,7 @@ async function startServer() {
           role: 'user',
           tier: 'Bronze',
           kycStatus: 'unverified',
-          coinsBalance: Number.isFinite(Number(coinsBalance)) ? Number(coinsBalance) : 1500,
+          coinsBalance: Number.isFinite(Number(coinsBalance)) ? Number(coinsBalance) : 50,
           xp: 0,
           level: 1,
           charmPoints: 0,
@@ -2014,10 +2195,10 @@ async function startServer() {
         isValidShortId(requestedShortId) &&
         !state.shortIdIndex[requestedShortId]
           ? requestedShortId
-          : generateUniqueShortId();
+          : generateUniqueShortId(String(name || 'Player'));
 
       if (state.shortIdIndex[shortUserId] && state.shortIdIndex[shortUserId] !== cleanUid) {
-        shortUserId = generateUniqueShortId();
+        shortUserId = generateUniqueShortId(String(name || 'Player'));
       }
       const fixedRoomId = generateUniqueFixedRoomId();
       const fixedGamingId = generateUniqueFixedGamingId();
@@ -2039,7 +2220,7 @@ async function startServer() {
       const initLevel = computeLevelFromXp(initXp);
       const initCoins = Number.isFinite(Number(coinsBalance))
         ? Math.max(0, Math.floor(Number(coinsBalance)))
-        : 1500;
+        : 50;
       existing = {
         uid: cleanUid,
         shortUserId,
@@ -2181,9 +2362,9 @@ async function startServer() {
           isValidShortId(requestedShortId) &&
           !state.shortIdIndex[requestedShortId]
             ? requestedShortId
-            : generateUniqueShortId();
+            : generateUniqueShortId(displayName);
         if (state.shortIdIndex[shortUserId] && state.shortIdIndex[shortUserId] !== cleanUid) {
-          shortUserId = generateUniqueShortId();
+          shortUserId = generateUniqueShortId(displayName);
         }
         const fixedRoomId = generateUniqueFixedRoomId();
         const fixedGamingId = generateUniqueFixedGamingId();
@@ -2211,7 +2392,7 @@ async function startServer() {
           role: 'user',
           tier: 'Bronze',
           kycStatus: fbAccount.emailVerified ? 'verified' : 'unverified',
-          coinsBalance: 1500,
+          coinsBalance: 50,
           xp: 0,
           level: 1,
           charmPoints: 0,
@@ -2229,6 +2410,7 @@ async function startServer() {
         state.fixedRoomIndex[fixedRoomId] = cleanUid;
         state.fixedGamingIndex[fixedGamingId] = cleanUid;
         state.usernameIndex[autoUsername] = cleanUid;
+        setEmailIndex(cleanUid, email);
         appendActivity({
           userId: cleanUid,
           shortUserId,
@@ -2240,7 +2422,9 @@ async function startServer() {
         });
         latestBroadcastWs?.({ type: 'players:update', payload: { uid: cleanUid } });
       } else {
+        const prevEmail = userRec.email;
         userRec.email = email;
+        setEmailIndex(cleanUid, email, prevEmail);
         if (!userRec.name && displayName) userRec.name = displayName;
         if (fbAccount.emailVerified) userRec.kycStatus = 'verified';
         userRec.lastActiveAt = new Date().toISOString();
@@ -2250,7 +2434,7 @@ async function startServer() {
       const deviceId = ensureDeviceIdCookie(req, res);
       const session = issuePlayerToken(cleanUid, userRec.tokenVersion);
       setPlayerSessionCookie(res, req, session.token);
-      statePersistence.flushSync(state);
+      saveStateImmediate(state);
       return res.json({
         ok: true,
         user: toPublicUserRecord(userRec),
@@ -2289,7 +2473,7 @@ async function startServer() {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
         emailAvailable = false;
         emailReason = 'Enter a valid email address.';
-      } else if (Object.values(state.users).some((u) => u.email.toLowerCase() === rawEmail)) {
+      } else if (emailIndex.has(rawEmail)) {
         emailAvailable = false;
         emailReason = 'This email is already registered.';
       }
@@ -2303,7 +2487,8 @@ async function startServer() {
     });
   });
 
-  app.post('/api/auth/register', authRateLimiter, (req, res) => {
+  app.post('/api/auth/register', authRateLimiter, async (req, res) => {
+    try {
     const {
       name,
       username,
@@ -2337,28 +2522,33 @@ async function startServer() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
     }
-    if (
-      Object.values(state.users).some(
-        (u) => u.email.toLowerCase() === cleanEmail
-      )
-    ) {
+    if (emailIndex.has(cleanEmail)) {
       return res.status(409).json({ error: 'An account with this email already exists. Please sign in.' });
     }
     if (rawPassword.length < 6) {
       return res.status(400).json({ error: 'Password must be at least 6 characters.' });
     }
 
+    const passwordHash = await hashPasscodeScryptAsync(rawPassword);
+
+    // Re-check uniqueness after async hash to prevent concurrent duplicate registration race
+    if (state.usernameIndex[cleanUsername] || isCodeGloballyTaken(cleanUsername)) {
+      return res.status(409).json({ error: `Username @${cleanUsername} or matching ID is already taken.` });
+    }
+    if (emailIndex.has(cleanEmail)) {
+      return res.status(409).json({ error: 'An account with this email already exists. Please sign in.' });
+    }
+
     const uid = `usr_${crypto.randomBytes(7).toString('hex')}`;
-    const shortUserId = generateUniqueShortId();
+    const shortUserId = generateUniqueShortId(cleanName);
     const fixedRoomId = generateUniqueFixedRoomId();
     const fixedGamingId = generateUniqueFixedGamingId();
+    const personalRecoveryKey = generatePersonalRecoveryKey();
+    const recoveryHash = await hashPasscodeScryptAsync(normalizeRecoveryInput(personalRecoveryKey));
 
     const resolvedReferrerUid = resolveReferrerUidFromCode(referredByCode, uid);
+    const sponsorUser = resolvedReferrerUid ? state.users[resolvedReferrerUid] : undefined;
 
-    const initials = cleanName
-      .split(' ')
-      .map((p) => p.charAt(0))
-      .join('');
     const newUser: ServerUserRecord = {
       uid,
       shortUserId,
@@ -2396,7 +2586,7 @@ async function startServer() {
       role: 'user',
       tier: 'Bronze',
       kycStatus: 'verified',
-      coinsBalance: 1500,
+      coinsBalance: 50,
       xp: 0,
       level: 1,
       charmPoints: 0,
@@ -2421,25 +2611,35 @@ async function startServer() {
     }
 
     state.users[uid] = newUser;
-    state.userPasswords[uid] = hashPasscodeScrypt(rawPassword);
+    state.userPasswords[uid] = passwordHash;
+    state.userRecoveryHashes[uid] = recoveryHash;
     state.shortIdIndex[shortUserId] = uid;
     state.fixedRoomIndex[fixedRoomId] = uid;
     state.fixedGamingIndex[fixedGamingId] = uid;
     state.usernameIndex[cleanUsername] = uid;
+    setEmailIndex(uid, cleanEmail);
     ensureUserVault(uid);
     recordCoinsLedger(uid, {
       kind: 'credit',
-      amountCoins: 1500,
-      balanceAfter: 1500,
+      amountCoins: 50,
+      balanceAfter: 50,
       source: 'Account Registration',
       details: `Welcome starter balance for @${cleanUsername} (${shortUserId})`,
     });
 
     const welcomeNotification = pushUserNotification(uid, {
       title: `Welcome ${newUser.name}!`,
-      message: `Fixed ID: ${shortUserId} · Fixed Room: ${fixedRoomId} · Fixed Gaming ID: ${fixedGamingId}`,
+      message: `Fixed ID: ${shortUserId} · Fixed Room: ${fixedRoomId} · Fixed Gaming ID: ${fixedGamingId} · Starter Balance: 50 Gold Coins`,
       type: 'social',
     });
+
+    if (sponsorUser) {
+      pushUserNotification(sponsorUser.uid, {
+        title: 'New Sponsored Member Joined!',
+        message: `${newUser.name} (${shortUserId} · @${cleanUsername}) joined using your Sponsor ID ${sponsorUser.shortUserId}.`,
+        type: 'social',
+      });
+    }
 
     appendActivity({
       userId: uid,
@@ -2448,31 +2648,36 @@ async function startServer() {
       userName: newUser.name,
       module: 'auth',
       action: 'Account Registered',
-      details: `Registered @${cleanUsername} with Fixed ID ${shortUserId}, Room ${fixedRoomId}, Gaming ID ${fixedGamingId}`,
+      details: `Registered @${cleanUsername} with Fixed ID ${shortUserId}, Room ${fixedRoomId}, Gaming ID ${fixedGamingId}${sponsorUser ? `, Sponsor ${sponsorUser.shortUserId}` : ''}, Starter Coins 50`,
     });
     latestBroadcastWs?.({ type: 'players:update', payload: { uid } });
 
     const session = issuePlayerToken(uid, newUser.tokenVersion);
     if (state.deviceClientPrefs[deviceId]?.pendingRegistration) {
       state.deviceClientPrefs[deviceId].pendingRegistration = null;
-      saveState(state);
     }
-    statePersistence.flushSync(state);
+    saveStateImmediate(state);
     setPlayerSessionCookie(res, req, session.token);
     void sendTelegramNotification(
-      `🆕 IOIS New Registration\nName: ${newUser.name}\nUser ID: ${shortUserId} (@${cleanUsername})\nEmail: ${cleanEmail}\nPayout UPI: ${newUser.payoutUpiId || 'Not entered'}\nSponsor: ${referredByCode || 'Direct'}`
+      `🆕 RGN New Registration\nName: ${newUser.name}\nUser ID: ${shortUserId} (@${cleanUsername})\nEmail: ${cleanEmail}\nPayout UPI: ${newUser.payoutUpiId || 'Not entered'}\nSponsor: ${sponsorUser ? `${sponsorUser.shortUserId} (${sponsorUser.name})` : referredByCode || 'Direct'}`
     );
     return res.json({
       user: toPublicUserRecord(newUser),
       token: session.token,
       expiresAt: session.expiresAt,
+      recoveryKey: personalRecoveryKey,
       welcomeNotification,
       clientPrefs: getMergedClientPrefs(deviceId, uid),
     });
+    } catch (err) {
+      console.error('[auth/register] Unexpected error:', err);
+      return res.status(500).json({ error: 'Unable to create account right now. Please try again.' });
+    }
   });
 
   // Sponsor-Initiated Member Enrollment (logged-in member enrolls a downline user with mandatory first-login password reset)
-  app.post('/api/sponsor/enroll-member', authRateLimiter, (req, res) => {
+  app.post('/api/sponsor/enroll-member', authRateLimiter, async (req, res) => {
+    try {
     const sponsorUid = extractPlayerUid(req);
     if (!sponsorUid || !state.users[sponsorUid]) {
       return res.status(401).json({ error: 'Please sign in first to enroll a new member under your Sponsor ID.' });
@@ -2496,15 +2701,22 @@ async function startServer() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return res.status(400).json({ error: 'Valid email address is required for the new member.' });
     }
-    if (Object.values(state.users).some((u) => u.email.toLowerCase() === cleanEmail)) {
+    if (emailIndex.has(cleanEmail)) {
       return res.status(409).json({ error: 'That email address is already registered to another account.' });
     }
     if (rawPass.length < 6) {
       return res.status(400).json({ error: 'Temporary initial password must be at least 6 characters.' });
     }
+    const memberPassHash = await hashPasscodeScryptAsync(rawPass);
+    if (state.usernameIndex[cleanUsername] || isCodeGloballyTaken(cleanUsername)) {
+      return res.status(409).json({ error: `Username @${cleanUsername} or matching ID is already taken.` });
+    }
+    if (emailIndex.has(cleanEmail)) {
+      return res.status(409).json({ error: 'That email address is already registered to another account.' });
+    }
 
     const uid = `usr_${crypto.randomBytes(7).toString('hex')}`;
-    const shortUserId = generateUniqueShortId();
+    const shortUserId = generateUniqueShortId(cleanName);
     const fixedRoomId = generateUniqueFixedRoomId();
     const fixedGamingId = generateUniqueFixedGamingId();
     const initials = cleanName
@@ -2549,7 +2761,7 @@ async function startServer() {
       role: 'user',
       tier: 'Bronze',
       kycStatus: 'pending',
-      coinsBalance: 1500,
+      coinsBalance: 50,
       xp: 0,
       level: 1,
       charmPoints: 0,
@@ -2563,16 +2775,17 @@ async function startServer() {
     };
 
     state.users[uid] = newMember;
-    state.userPasswords[uid] = hashPasscodeScrypt(rawPass);
+    state.userPasswords[uid] = memberPassHash;
     state.shortIdIndex[shortUserId] = uid;
     state.fixedRoomIndex[fixedRoomId] = uid;
     state.fixedGamingIndex[fixedGamingId] = uid;
     state.usernameIndex[cleanUsername] = uid;
+    setEmailIndex(uid, cleanEmail);
     ensureUserVault(uid);
     recordCoinsLedger(uid, {
       kind: 'credit',
-      amountCoins: 1500,
-      balanceAfter: 1500,
+      amountCoins: 50,
+      balanceAfter: 50,
       source: 'Sponsor Downline Enrollment',
       details: `Enrolled by ${sponsor.shortUserId} (@${sponsor.username || sponsor.shortUserId})`,
     });
@@ -2604,6 +2817,10 @@ async function startServer() {
       ok: true,
       member: toPublicUserRecord(newMember),
     });
+    } catch (err) {
+      console.error('[sponsor/enroll-member] Unexpected error:', err);
+      return res.status(500).json({ error: 'Unable to enroll member right now. Please try again.' });
+    }
   });
 
   // 2a-bis. Restore Authenticated Cloud Session cleanly via HttpOnly Cookie or Bearer Token
@@ -2732,53 +2949,342 @@ async function startServer() {
     return res.json({ ok: true });
   });
 
-  app.post('/api/auth/login', authRateLimiter, (req, res) => {
+  app.post('/api/auth/login', authRateLimiter, async (req, res) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const rawId = String(body.userId ?? body.identifier ?? '').trim().replace(/^@/, '');
+      const rawPass = typeof body.password === 'string' ? body.password : '';
+
+      if (!rawId || !rawPass) {
+        return res.status(400).json({ error: 'Enter both your User ID and password.' });
+      }
+
+      // Strict User ID + Password login only (no email or @username login bypass)
+      const upper = rawId.toUpperCase();
+      const targetUid = /^[A-Z0-9_-]{3,24}$/.test(upper) ? state.shortIdIndex[upper] : undefined;
+      const userRec = targetUid ? state.users[targetUid] : undefined;
+      const storedHash = targetUid ? state.userPasswords[targetUid] : undefined;
+
+      if (!targetUid || !userRec || !storedHash) {
+        // Equalize verification time so Inspect/Network timing cannot reveal valid User IDs
+        await verifyScryptHashAsync(rawPass, dummyPasswordHash);
+        return res.status(401).json({ error: 'Invalid User ID or password.' });
+      }
+
+      const validPassword = await verifyScryptHashAsync(rawPass, storedHash);
+      if (!validPassword) {
+        return res.status(401).json({ error: 'Invalid User ID or password.' });
+      }
+
+      userRec.lastActiveAt = new Date().toISOString();
+      appendActivity({
+        userId: userRec.uid,
+        shortUserId: userRec.shortUserId,
+        username: userRec.username,
+        userName: userRec.name,
+        module: 'auth',
+        action: 'Player Signed In',
+        details: `Logged into Fixed ID ${userRec.shortUserId} · Room ${userRec.fixedRoomId} · Gaming ID ${userRec.fixedGamingId}`,
+      });
+
+      const deviceId = ensureDeviceIdCookie(req, res);
+      const session = issuePlayerToken(userRec.uid, userRec.tokenVersion);
+      setPlayerSessionCookie(res, req, session.token);
+      saveStateImmediate(state);
+      return res.json({
+        user: toPublicUserRecord(userRec),
+        token: session.token,
+        expiresAt: session.expiresAt,
+        ...(userRec.uid === 'admin_rainaksh' ? { adminToken: issueAdminToken(userRec.uid).token } : {}),
+        clientPrefs: getMergedClientPrefs(deviceId, userRec.uid),
+      });
+    } catch (err) {
+      console.error('[auth/login] Unexpected error:', err);
+      return res.status(500).json({ error: 'Unable to sign in right now. Please try again.' });
+    }
+  });
+
+  // 2b. Zero-Leak Self-Service Account Recovery (Forgot User ID / Reset Password / Owner Ticket)
+  app.post('/api/auth/me/recovery-key', async (req, res) => {
+    try {
+      const uid = extractPlayerUid(req);
+      if (!uid || !state.users[uid]) {
+        return res.status(401).json({ error: 'Please sign in first to generate a recovery key.' });
+      }
+      const nextKey = generatePersonalRecoveryKey();
+      state.userRecoveryHashes[uid] = await hashPasscodeScryptAsync(normalizeRecoveryInput(nextKey));
+      saveStateImmediate(state);
+      const rec = state.users[uid];
+      appendActivity({
+        userId: rec.uid,
+        shortUserId: rec.shortUserId,
+        username: rec.username,
+        userName: rec.name,
+        module: 'auth',
+        action: 'Recovery Key Rotated',
+        details: `Generated a new personal emergency recovery key for ${rec.shortUserId}`,
+      });
+      return res.json({
+        ok: true,
+        recoveryKey: nextKey,
+        hasRecoveryKey: true,
+      });
+    } catch (err) {
+      console.error('[auth/me/recovery-key] Error:', err);
+      return res.status(500).json({ error: 'Unable to generate recovery key right now.' });
+    }
+  });
+
+  app.post('/api/auth/recovery/find-id', authRateLimiter, async (req, res) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const cleanEmail = String(body.email || '').trim().toLowerCase().slice(0, 120);
+      const recoveryKey = normalizeRecoveryInput(body.recoveryKey);
+      const password = typeof body.password === 'string' ? body.password : '';
+
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || (!recoveryKey && !password)) {
+        return res.status(400).json({
+          error: 'Enter your registered email plus either your Personal Recovery Key or your password.',
+        });
+      }
+
+      const targetUid = emailIndex.get(cleanEmail);
+      const rec = targetUid ? state.users[targetUid] : undefined;
+      if (!targetUid || !rec) {
+        await verifyScryptHashAsync(recoveryKey || password || 'invalid', dummyPasswordHash);
+        return res.status(401).json({ error: 'Account details could not be verified.' });
+      }
+
+      let verified = false;
+      if (recoveryKey && state.userRecoveryHashes[targetUid]) {
+        verified = await verifyScryptHashAsync(recoveryKey, state.userRecoveryHashes[targetUid]);
+      } else if (password && state.userPasswords[targetUid]) {
+        verified = await verifyScryptHashAsync(password, state.userPasswords[targetUid]);
+      } else {
+        await verifyScryptHashAsync(recoveryKey || password || 'invalid', dummyPasswordHash);
+      }
+
+      if (!verified) {
+        return res.status(401).json({ error: 'Account details could not be verified.' });
+      }
+
+      return res.json({
+        ok: true,
+        shortUserId: rec.shortUserId,
+        fixedRoomId: rec.fixedRoomId,
+        fixedGamingId: rec.fixedGamingId,
+        username: rec.username || null,
+      });
+    } catch (err) {
+      console.error('[auth/recovery/find-id] Error:', err);
+      return res.status(500).json({ error: 'Unable to verify account right now.' });
+    }
+  });
+
+  app.post('/api/auth/recovery/reset-password', authRateLimiter, async (req, res) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const cleanEmail = String(body.email || '').trim().toLowerCase().slice(0, 120);
+      const recoveryKey = normalizeRecoveryInput(body.recoveryKey);
+      const resetCode = normalizeRecoveryInput(body.resetCode);
+      const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || (!recoveryKey && !resetCode)) {
+        return res.status(400).json({
+          error: 'Enter your registered email and either your Recovery Key or Admin Reset Code.',
+        });
+      }
+      if (newPassword.length < 6) {
+        return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+      }
+
+      const targetUid = emailIndex.get(cleanEmail);
+      const rec = targetUid ? state.users[targetUid] : undefined;
+      // Master Owner account cannot be reset via public recovery endpoints
+      if (!targetUid || !rec || targetUid === 'admin_rainaksh') {
+        await verifyScryptHashAsync(recoveryKey || resetCode || 'invalid', dummyPasswordHash);
+        return res.status(401).json({ error: 'Verification failed. Invalid or expired recovery code.' });
+      }
+
+      let verifiedBy: 'recovery_key' | 'admin_reset_code' | null = null;
+      if (recoveryKey && state.userRecoveryHashes[targetUid]) {
+        const okKey = await verifyScryptHashAsync(recoveryKey, state.userRecoveryHashes[targetUid]);
+        if (okKey) verifiedBy = 'recovery_key';
+      } else if (resetCode && state.recoveryResetCodes[targetUid]) {
+        const entry = state.recoveryResetCodes[targetUid];
+        if (entry.expiresAt > Date.now()) {
+          const okCode = await verifyScryptHashAsync(resetCode, entry.hash);
+          if (okCode) verifiedBy = 'admin_reset_code';
+        } else {
+          delete state.recoveryResetCodes[targetUid];
+          await verifyScryptHashAsync(resetCode, dummyPasswordHash);
+        }
+      } else {
+        await verifyScryptHashAsync(recoveryKey || resetCode || 'invalid', dummyPasswordHash);
+      }
+
+      if (!verifiedBy) {
+        return res.status(401).json({ error: 'Verification failed. Invalid or expired recovery code.' });
+      }
+
+      state.userPasswords[targetUid] = await hashPasscodeScryptAsync(newPassword);
+      rec.mustChangePassword = false;
+      rec.tokenVersion = (rec.tokenVersion || 1) + 1;
+      rec.lastActiveAt = new Date().toISOString();
+      if (verifiedBy === 'admin_reset_code') {
+        delete state.recoveryResetCodes[targetUid];
+      }
+      saveStateImmediate(state);
+
+      pushUserNotification(targetUid, {
+        title: 'Password Reset Successful',
+        message: 'Your account password was reset securely. All older sessions were signed out.',
+        type: 'security',
+      });
+      appendActivity({
+        userId: rec.uid,
+        shortUserId: rec.shortUserId,
+        username: rec.username,
+        userName: rec.name,
+        module: 'auth',
+        action: 'Password Recovered',
+        details: `Verified via ${verifiedBy === 'recovery_key' ? 'Personal Recovery Key' : 'One-Time Admin Reset Code'} & rotated session tokens`,
+      });
+
+      return res.json({
+        ok: true,
+        shortUserId: rec.shortUserId,
+        fixedRoomId: rec.fixedRoomId,
+        fixedGamingId: rec.fixedGamingId,
+        message: 'Password updated! Sign in with your User ID and new password.',
+      });
+    } catch (err) {
+      console.error('[auth/recovery/reset-password] Error:', err);
+      return res.status(500).json({ error: 'Unable to reset password right now.' });
+    }
+  });
+
+  app.post('/api/auth/recovery/request', authRateLimiter, (req, res) => {
     const body = (req.body || {}) as Record<string, unknown>;
-    const rawId = String(body.userId ?? body.identifier ?? '').trim().replace(/^@/, '');
-    const rawPass = typeof body.password === 'string' ? body.password : '';
+    const cleanEmail = String(body.email || '').trim().toLowerCase().slice(0, 120);
+    const cleanName = String(body.name || '').trim().slice(0, 100);
+    const cleanCity = String(body.city || '').trim().slice(0, 80);
+    const cleanNote = String(body.note || '').trim().slice(0, 300);
 
-    if (!rawId || !rawPass) {
-      return res.status(400).json({ error: 'Enter both your User ID and password.' });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || cleanName.length < 2) {
+      return res.status(400).json({ error: 'Enter your registered email and full name.' });
     }
 
-    // Strict User ID + Password login only (no email or @username login bypass)
-    const upper = rawId.toUpperCase();
-    const targetUid = /^[A-Z0-9_-]{3,24}$/.test(upper) ? state.shortIdIndex[upper] : undefined;
-    const userRec = targetUid ? state.users[targetUid] : undefined;
-    const storedHash = targetUid ? state.userPasswords[targetUid] : undefined;
+    const matchedUid = emailIndex.get(cleanEmail);
+    const safeUid = matchedUid && matchedUid !== 'admin_rainaksh' ? matchedUid : undefined;
+    const rec = safeUid ? state.users[safeUid] : undefined;
 
-    if (!targetUid || !userRec || !storedHash) {
-      // Equalize verification time so Inspect/Network timing cannot reveal valid User IDs
-      verifyScryptHash(rawPass, dummyPasswordHash);
-      return res.status(401).json({ error: 'Invalid User ID or password.' });
+    const alreadyPending = state.recoveryRequests.some(
+      (r) => r.status === 'pending' && r.submittedEmail === cleanEmail
+    );
+    if (!alreadyPending) {
+      const ticket: RecoveryRequestRecord = {
+        id: `rec_${crypto.randomBytes(5).toString('hex')}`,
+        uid: safeUid,
+        matchedShortUserId: rec?.shortUserId,
+        submittedEmail: cleanEmail,
+        submittedName: cleanName,
+        submittedCity: cleanCity || undefined,
+        note: cleanNote || undefined,
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+      };
+      state.recoveryRequests.unshift(ticket);
+      if (state.recoveryRequests.length > 200) {
+        state.recoveryRequests = state.recoveryRequests.slice(0, 200);
+      }
+      saveStateImmediate(state);
+      void sendTelegramNotification(
+        `🔐 RGN Recovery Request\nName: ${cleanName}\nEmail: ${cleanEmail}\nCity: ${cleanCity || 'N/A'}\nVerify privately in Master Admin Panel.`
+      );
     }
 
-    if (!verifyScryptHash(rawPass, storedHash)) {
-      return res.status(401).json({ error: 'Invalid User ID or password.' });
-    }
-
-    userRec.lastActiveAt = new Date().toISOString();
-    appendActivity({
-      userId: userRec.uid,
-      shortUserId: userRec.shortUserId,
-      username: userRec.username,
-      userName: userRec.name,
-      module: 'auth',
-      action: 'Player Signed In',
-      details: `Logged into Fixed ID ${userRec.shortUserId} · Room ${userRec.fixedRoomId} · Gaming ID ${userRec.fixedGamingId}`,
-    });
-
-    const deviceId = ensureDeviceIdCookie(req, res);
-    const session = issuePlayerToken(userRec.uid, userRec.tokenVersion);
-    setPlayerSessionCookie(res, req, session.token);
-    statePersistence.flushSync(state);
+    // Always return identical generic message so no attacker can enumerate registered accounts
     return res.json({
-      user: toPublicUserRecord(userRec),
-      token: session.token,
-      expiresAt: session.expiresAt,
-      ...(userRec.uid === 'admin_rainaksh' ? { adminToken: issueAdminToken(userRec.uid).token } : {}),
-      clientPrefs: getMergedClientPrefs(deviceId, userRec.uid),
+      ok: true,
+      message:
+        'If a matching account exists, your request has been queued for secure identity verification by the Admin Owner.',
     });
+  });
+
+  app.get('/api/admin/recovery-requests', (req, res) => {
+    const adminSession = verifyAdminSession(req.headers.authorization);
+    if (!adminSession || !adminSession.isMasterOwner) {
+      return res.status(403).json({ error: 'Master Owner RAINAKSH authorization required.' });
+    }
+    return res.json({ requests: state.recoveryRequests.slice(0, 100) });
+  });
+
+  app.post('/api/admin/recovery-requests/:id/approve', async (req, res) => {
+    try {
+      const adminSession = verifyAdminSession(req.headers.authorization);
+      if (!adminSession || !adminSession.isMasterOwner) {
+        return res.status(403).json({ error: 'Master Owner RAINAKSH authorization required.' });
+      }
+      const ticketId = String(req.params.id || '').trim();
+      const ticket = state.recoveryRequests.find((r) => r.id === ticketId);
+      if (!ticket || !ticket.uid || !state.users[ticket.uid] || ticket.uid === 'admin_rainaksh') {
+        return res.status(404).json({ error: 'No matching player account found for this request.' });
+      }
+      const oneTimeCode = generatePersonalRecoveryKey();
+      const expiresAt = Date.now() + 15 * 60 * 1000;
+      state.recoveryResetCodes[ticket.uid] = {
+        hash: await hashPasscodeScryptAsync(normalizeRecoveryInput(oneTimeCode)),
+        expiresAt,
+        requestId: ticket.id,
+      };
+      ticket.status = 'approved';
+      ticket.resolvedAt = new Date().toISOString();
+      ticket.resolvedBy = 'RAINAKSH';
+      saveStateImmediate(state);
+
+      const userRec = state.users[ticket.uid];
+      appendActivity({
+        userId: userRec.uid,
+        shortUserId: userRec.shortUserId,
+        username: userRec.username,
+        userName: userRec.name,
+        module: 'admin_control',
+        action: 'One-Time Reset Code Issued',
+        details: `Master Owner issued 15-min single-use recovery code for ${userRec.shortUserId}`,
+      });
+
+      return res.json({
+        ok: true,
+        resetCode: oneTimeCode,
+        expiresAt,
+        shortUserId: userRec.shortUserId,
+        request: ticket,
+      });
+    } catch (err) {
+      console.error('[admin/recovery-requests/approve] Error:', err);
+      return res.status(500).json({ error: 'Unable to issue reset code.' });
+    }
+  });
+
+  app.post('/api/admin/recovery-requests/:id/reject', (req, res) => {
+    const adminSession = verifyAdminSession(req.headers.authorization);
+    if (!adminSession || !adminSession.isMasterOwner) {
+      return res.status(403).json({ error: 'Master Owner RAINAKSH authorization required.' });
+    }
+    const ticketId = String(req.params.id || '').trim();
+    const ticket = state.recoveryRequests.find((r) => r.id === ticketId);
+    if (!ticket) {
+      return res.status(404).json({ error: 'Recovery request not found.' });
+    }
+    ticket.status = 'rejected';
+    ticket.resolvedAt = new Date().toISOString();
+    ticket.resolvedBy = 'RAINAKSH';
+    if (ticket.uid && state.recoveryResetCodes[ticket.uid]?.requestId === ticket.id) {
+      delete state.recoveryResetCodes[ticket.uid];
+    }
+    saveStateImmediate(state);
+    return res.json({ ok: true, request: ticket });
   });
 
   app.post('/api/auth/logout', (req, res) => {
@@ -3466,52 +3972,57 @@ async function startServer() {
     });
   });
 
-  app.post('/api/auth/me/password', (req, res) => {
-    const uid = extractPlayerUid(req);
-    if (!uid || !state.users[uid]) {
-      return res.status(401).json({ error: 'Please sign in first to change your password.' });
-    }
-    const rec = state.users[uid];
-    const { currentPassword, newPassword } = req.body || {};
-    if (typeof newPassword !== 'string' || newPassword.length < 6) {
-      return res.status(400).json({ error: 'New password must be at least 6 characters.' });
-    }
-    const existingHash = state.userPasswords[uid];
-    if (existingHash) {
-      if (typeof currentPassword !== 'string' || !verifyScryptHash(currentPassword, existingHash)) {
-        return res.status(401).json({ error: 'Current password is incorrect.' });
+  app.post('/api/auth/me/password', async (req, res) => {
+    try {
+      const uid = extractPlayerUid(req);
+      if (!uid || !state.users[uid]) {
+        return res.status(401).json({ error: 'Please sign in first to change your password.' });
       }
-      if (rec.mustChangePassword && verifyScryptHash(newPassword, existingHash)) {
-        return res.status(400).json({
-          error: 'Please choose a new password different from the sponsor temporary password.',
-        });
+      const rec = state.users[uid];
+      const { currentPassword, newPassword } = req.body || {};
+      if (typeof newPassword !== 'string' || newPassword.length < 6) {
+        return res.status(400).json({ error: 'New password must be at least 6 characters.' });
       }
+      const existingHash = state.userPasswords[uid];
+      if (existingHash) {
+        if (typeof currentPassword !== 'string' || !(await verifyScryptHashAsync(currentPassword, existingHash))) {
+          return res.status(401).json({ error: 'Current password is incorrect.' });
+        }
+        if (rec.mustChangePassword && (await verifyScryptHashAsync(newPassword, existingHash))) {
+          return res.status(400).json({
+            error: 'Please choose a new password different from the sponsor temporary password.',
+          });
+        }
+      }
+      state.userPasswords[uid] = await hashPasscodeScryptAsync(newPassword);
+      rec.mustChangePassword = false;
+      rec.tokenVersion = (rec.tokenVersion || 1) + 1;
+      rec.lastActiveAt = new Date().toISOString();
+      saveStateImmediate(state);
+
+      const refreshed = issuePlayerToken(rec.uid, rec.tokenVersion);
+      setPlayerSessionCookie(res, req, refreshed.token);
+
+      appendActivity({
+        userId: rec.uid,
+        shortUserId: rec.shortUserId,
+        username: rec.username,
+        userName: rec.name,
+        module: 'auth',
+        action: 'Password Changed',
+        details: `Updated password & rotated session tokens for ${rec.shortUserId}`,
+      });
+      return res.json({
+        ok: true,
+        user: toPublicUserRecord(rec),
+        token: refreshed.token,
+        expiresAt: refreshed.expiresAt,
+        ...(rec.uid === 'admin_rainaksh' ? { adminToken: issueAdminToken(rec.uid).token } : {}),
+      });
+    } catch (err) {
+      console.error('[auth/me/password] Unexpected error:', err);
+      return res.status(500).json({ error: 'Unable to update password right now. Please try again.' });
     }
-    state.userPasswords[uid] = hashPasscodeScrypt(newPassword);
-    rec.mustChangePassword = false;
-    rec.tokenVersion = (rec.tokenVersion || 1) + 1;
-    rec.lastActiveAt = new Date().toISOString();
-    statePersistence.flushSync(state);
-
-    const refreshed = issuePlayerToken(rec.uid, rec.tokenVersion);
-    setPlayerSessionCookie(res, req, refreshed.token);
-
-    appendActivity({
-      userId: rec.uid,
-      shortUserId: rec.shortUserId,
-      username: rec.username,
-      userName: rec.name,
-      module: 'auth',
-      action: 'Password Changed',
-      details: `Updated password & rotated session tokens for ${rec.shortUserId}`,
-    });
-    return res.json({
-      ok: true,
-      user: toPublicUserRecord(rec),
-      token: refreshed.token,
-      expiresAt: refreshed.expiresAt,
-      ...(rec.uid === 'admin_rainaksh' ? { adminToken: issueAdminToken(rec.uid).token } : {}),
-    });
   });
 
   app.patch('/api/auth/me/privacy', (req, res) => {
@@ -4142,7 +4653,7 @@ async function startServer() {
 
     let userRec = state.users[cleanUid];
     if (!userRec) {
-      const shortUserId = generateUniqueShortId();
+      const shortUserId = generateUniqueShortId(normalized);
       const fixedRoomId = generateUniqueFixedRoomId();
       const fixedGamingId = generateUniqueFixedGamingId();
       userRec = {
@@ -4159,7 +4670,7 @@ async function startServer() {
         role: 'user',
         tier: 'Bronze',
         kycStatus: 'unverified',
-        coinsBalance: 1500,
+        coinsBalance: 50,
         xp: 400,
         level: 3,
         charmPoints: 250,
@@ -4267,7 +4778,7 @@ async function startServer() {
     const rec = state.users[cleanUid];
     const log = appendActivity({
       userId: cleanUid,
-      shortUserId: rec?.shortUserId || String(shortUserId || 'PLAYERRK00'),
+      shortUserId: rec?.shortUserId || String(shortUserId || 'RGN00PL'),
       username: rec?.username || (typeof username === 'string' ? username : undefined),
       userName: rec?.name || String(userName || 'Player').slice(0, 100),
       module: String(module).slice(0, 40),
@@ -4336,7 +4847,7 @@ async function startServer() {
 
     appendActivity({
       userId: cleanUid,
-      shortUserId: rec?.shortUserId || 'PLAYERRK00',
+      shortUserId: rec?.shortUserId || 'RGN00PL',
       username: rec?.username,
       userName: rec?.name || String(userName || 'Player'),
       module: 'daily_wheel',
@@ -4424,7 +4935,7 @@ async function startServer() {
 
     const lb = state.arenaLeaderboard[cleanUid] || {
       userId: cleanUid,
-      shortUserId: rec?.shortUserId || 'PLAYERRK00',
+      shortUserId: rec?.shortUserId || 'RGN00PL',
       username: rec?.username,
       userName: rec?.name || String(userName || 'Player').slice(0, 40),
       score: 0,
@@ -4820,7 +5331,7 @@ async function startServer() {
     const verifiedRec = state.users[params.actorUid];
     const hostSlot: MultiplayerPlayerSlot = {
       userId: params.actorUid,
-      shortUserId: verifiedRec?.shortUserId || String(params.shortUserId || 'PLAYERRK00'),
+      shortUserId: verifiedRec?.shortUserId || String(params.shortUserId || 'RGN00PL'),
       userName: verifiedRec?.name || String(params.userName || 'Player').slice(0, 32),
       slotIndex: 0,
       color: LUDO_COLORS[0],
@@ -4901,7 +5412,7 @@ async function startServer() {
       const nextSlot = room.players.length;
       room.players.push({
         userId: uid,
-        shortUserId: verifiedRec?.shortUserId || String(shortUserId || 'PLAYERRK00'),
+        shortUserId: verifiedRec?.shortUserId || String(shortUserId || 'RGN00PL'),
         userName: verifiedRec?.name || String(userName || 'Challenger').slice(0, 32),
         slotIndex: nextSlot,
         color: LUDO_COLORS[nextSlot % LUDO_COLORS.length],
@@ -5229,48 +5740,53 @@ async function startServer() {
   });
 
   // 11b. Verify Per-User Control Password (strictly server-side hashed check, never exposed to client)
-  app.post('/api/control/verify-key', authRateLimiter, (req, res) => {
-    const uid = extractPlayerUid(req);
-    if (!uid || !state.users[uid]) {
-      return res.status(401).json({ error: 'Please sign in first.' });
-    }
-    const rec = state.users[uid];
-    if (uid === 'admin_rainaksh') {
+  app.post('/api/control/verify-key', authRateLimiter, async (req, res) => {
+    try {
+      const uid = extractPlayerUid(req);
+      if (!uid || !state.users[uid]) {
+        return res.status(401).json({ error: 'Please sign in first.' });
+      }
+      const rec = state.users[uid];
+      if (uid === 'admin_rainaksh') {
+        const issued = issueAdminToken(uid);
+        return res.json({
+          ok: true,
+          adminToken: issued.token,
+          expiresAt: issued.expiresAt,
+          isMasterOwner: true,
+          user: toPublicUserRecord(rec),
+        });
+      }
+      const rawKey = typeof req.body?.controlPassword === 'string' ? req.body.controlPassword : '';
+      const storedHash = state.userControlPasswords[uid];
+      if (!rec.canAccessControl || !storedHash || !rawKey) {
+        await verifyScryptHashAsync(rawKey || 'invalid', dummyPasswordHash);
+        return res.status(403).json({ error: 'Invalid Control Key or access not granted.' });
+      }
+      if (!(await verifyScryptHashAsync(rawKey, storedHash))) {
+        return res.status(403).json({ error: 'Invalid Control Key.' });
+      }
       const issued = issueAdminToken(uid);
+      appendActivity({
+        userId: rec.uid,
+        shortUserId: rec.shortUserId,
+        username: rec.username,
+        userName: rec.name,
+        module: 'admin_control',
+        action: 'Control Panel Unlocked',
+        details: `${rec.shortUserId} unlocked delegated Control Panel with personal key`,
+      });
       return res.json({
         ok: true,
         adminToken: issued.token,
         expiresAt: issued.expiresAt,
-        isMasterOwner: true,
+        isMasterOwner: false,
         user: toPublicUserRecord(rec),
       });
+    } catch (err) {
+      console.error('[control/verify-key] Unexpected error:', err);
+      return res.status(500).json({ error: 'Unable to verify control key right now.' });
     }
-    const rawKey = typeof req.body?.controlPassword === 'string' ? req.body.controlPassword : '';
-    const storedHash = state.userControlPasswords[uid];
-    if (!rec.canAccessControl || !storedHash || !rawKey) {
-      verifyScryptHash(rawKey || 'invalid', dummyPasswordHash);
-      return res.status(403).json({ error: 'Invalid Control Key or access not granted.' });
-    }
-    if (!verifyScryptHash(rawKey, storedHash)) {
-      return res.status(403).json({ error: 'Invalid Control Key.' });
-    }
-    const issued = issueAdminToken(uid);
-    appendActivity({
-      userId: rec.uid,
-      shortUserId: rec.shortUserId,
-      username: rec.username,
-      userName: rec.name,
-      module: 'admin_control',
-      action: 'Control Panel Unlocked',
-      details: `${rec.shortUserId} unlocked delegated Control Panel with personal key`,
-    });
-    return res.json({
-      ok: true,
-      adminToken: issued.token,
-      expiresAt: issued.expiresAt,
-      isMasterOwner: false,
-      user: toPublicUserRecord(rec),
-    });
   });
 
   // 12. Protected Admin Control Panel APIs
@@ -5457,7 +5973,7 @@ async function startServer() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return res.status(400).json({ error: 'Valid email address is required.' });
     }
-    if (Object.values(state.users).some((u) => u.email.toLowerCase() === cleanEmail)) {
+    if (emailIndex.has(cleanEmail)) {
       return res.status(409).json({ error: 'An account with this email already exists.' });
     }
     if (rawPassword.length < 6) {
@@ -5465,7 +5981,7 @@ async function startServer() {
     }
 
     const uid = `usr_${crypto.randomBytes(7).toString('hex')}`;
-    const shortUserId = generateUniqueShortId();
+    const shortUserId = generateUniqueShortId(cleanName);
     const fixedRoomId = generateUniqueFixedRoomId();
     const fixedGamingId = generateUniqueFixedGamingId();
     const initXp = Number.isFinite(Number(xp)) ? Math.max(0, Math.floor(Number(xp))) : 0;
@@ -5504,7 +6020,7 @@ async function startServer() {
         : 'verified',
       coinsBalance: Number.isFinite(Number(coinsBalance))
         ? Math.max(0, Math.floor(Number(coinsBalance)))
-        : 1500,
+        : 50,
       xp: initXp,
       level: initLevel,
       charmPoints: Number.isFinite(Number(charmPoints))
@@ -5525,6 +6041,7 @@ async function startServer() {
     state.fixedRoomIndex[fixedRoomId] = uid;
     state.fixedGamingIndex[fixedGamingId] = uid;
     state.usernameIndex[cleanUsername] = uid;
+    setEmailIndex(uid, cleanEmail);
     ensureUserVault(uid);
 
     appendActivity({
@@ -5613,7 +6130,9 @@ async function startServer() {
     }
     recordNameChange(targetUid, prevName, userRec.name, prevUsername, userRec.username, 'admin');
     if (typeof email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      userRec.email = email.trim().toLowerCase().slice(0, 120);
+      const nextEmail = email.trim().toLowerCase().slice(0, 120);
+      setEmailIndex(targetUid, nextEmail, userRec.email);
+      userRec.email = nextEmail;
     }
     if (typeof bio === 'string') {
       userRec.bio = bio.slice(0, 220);
@@ -5894,7 +6413,7 @@ async function startServer() {
         continue;
       }
       const uid = `usr_form_${crypto.randomBytes(6).toString('hex')}`;
-      const shortUserId = generateUniqueShortId();
+      const shortUserId = generateUniqueShortId(cleanName);
       const fixedRoomId = generateUniqueFixedRoomId();
       const fixedGamingId = generateUniqueFixedGamingId();
       const rawUser = String(raw?.username || cleanName.replace(/[^a-z0-9]/gi, '') || 'player')
@@ -5938,7 +6457,7 @@ async function startServer() {
         role: 'user',
         tier: 'Bronze',
         kycStatus: 'pending',
-        coinsBalance: 1500,
+        coinsBalance: 50,
         xp: 0,
         level: 1,
         charmPoints: 0,
@@ -6581,7 +7100,7 @@ async function startServer() {
             bucket.seats[seatNum] = {
               seatNumber: seatNum,
               userId: uid,
-              shortUserId: verifiedRec?.shortUserId || String(p.shortUserId || 'PLAYERRK00'),
+              shortUserId: verifiedRec?.shortUserId || String(p.shortUserId || 'RGN00PL'),
               username: verifiedRec?.username || (typeof p.username === 'string' ? p.username : undefined),
               occupantName: verifiedRec?.name || String(p.occupantName || 'Player').slice(0, 40),
               avatarUrl: verifiedRec?.avatarUrl || safeAvatar,
@@ -6812,7 +7331,7 @@ async function startServer() {
           if (uid && Number.isFinite(points) && points >= 0 && isWsActorAuthorized(meta, uid, p.token)) {
             const existing = state.arenaLeaderboard[uid] || {
               userId: uid,
-              shortUserId: state.users[uid]?.shortUserId || String(p.shortUserId || 'PLAYERRK00'),
+              shortUserId: state.users[uid]?.shortUserId || String(p.shortUserId || 'RGN00PL'),
               username: state.users[uid]?.username || (typeof p.username === 'string' ? p.username : undefined),
               userName: state.users[uid]?.name || String(p.userName || 'Player').slice(0, 40),
               score: 0,

@@ -51,7 +51,7 @@ export function createFreshPlayerProfile(): UserProfile {
   const shortNum = randomFourDigits(15, 999);
   const roomDigits = randomFourDigits(1100, 9999);
   const gameDigits = randomFourDigits(8820, 9999);
-  const shortUserId = `PLAYERRK${String(shortNum).padStart(2, '0')}`;
+  const shortUserId = `RGN${String(shortNum).padStart(2, '0')}PL`;
   const fixedRoomId = roomDigits;
   const fixedGamingId = `GM${gameDigits}`;
   return {

@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Clock,
   Coins,
+  Copy,
   CreditCard,
   Download,
   Edit3,
@@ -81,7 +82,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   isMasterOwner = false,
 }) => {
   const [activeTab, setActiveTab] = useState<
-    'slider_gaming' | 'users' | 'payments_desk' | 'activity'
+    'slider_gaming' | 'users' | 'payments_desk' | 'recovery_requests' | 'activity'
   >('slider_gaming');
 
   // Server-backed admin telemetry
@@ -129,7 +130,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     freeFireUid: '',
     pubgBgmiId: '',
     wePlayId: '',
-    coinsBalance: 1500,
+    coinsBalance: 50,
     xp: 0,
     charmPoints: 0,
   });
@@ -159,6 +160,32 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [transferResult, setTransferResult] = useState<string | null>(null);
   const [transferError, setTransferError] = useState<string | null>(null);
 
+  // Master-Owner-Only Account Recovery Queue
+  const [recoveryRequests, setRecoveryRequests] = useState<
+    Array<{
+      id: string;
+      uid?: string;
+      matchedShortUserId?: string;
+      submittedEmail: string;
+      submittedName: string;
+      submittedCity?: string;
+      note?: string;
+      status: 'pending' | 'approved' | 'rejected';
+      createdAt: string;
+      resolvedAt?: string;
+      resolvedBy?: string;
+    }>
+  >([]);
+  const [recoveryBusyId, setRecoveryBusyId] = useState<string | null>(null);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [issuedResetCode, setIssuedResetCode] = useState<{
+    requestId: string;
+    shortUserId: string;
+    resetCode: string;
+    expiresAt: number;
+  } | null>(null);
+  const [copiedResetCode, setCopiedResetCode] = useState(false);
+
   // Activity Log Filter
   const [activitySearch, setActivitySearch] = useState('');
   const [activityModuleFilter, setActivityModuleFilter] = useState('all');
@@ -171,9 +198,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     if (!adminToken) return;
     setLoadingDash(true);
     try {
-      const [data, payData] = await Promise.all([
+      const [data, payData, recData] = await Promise.all([
         LiveApi.getAdminDashboard(adminToken),
         LiveApi.getAdminPaymentOrders(adminToken).catch(() => null),
+        isMasterOwner
+          ? LiveApi.getAdminRecoveryRequests(adminToken).catch(() => null)
+          : Promise.resolve(null),
       ]);
       setServerUsers(data.users || []);
       setActivityLogs(data.activityLogs || []);
@@ -182,10 +212,52 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         setPaymentOrders(payData.orders || []);
         if (payData.summary) setPaymentSummary(payData.summary);
       }
+      if (recData) {
+        setRecoveryRequests(recData.requests || []);
+      }
     } catch {
       // Non-fatal network retry
     } finally {
       setLoadingDash(false);
+    }
+  };
+
+  const handleApproveRecoveryRequest = async (id: string) => {
+    if (!adminToken || !isMasterOwner || recoveryBusyId) return;
+    setRecoveryError(null);
+    setIssuedResetCode(null);
+    setRecoveryBusyId(id);
+    try {
+      const res = await LiveApi.approveAdminRecoveryRequest(adminToken, id);
+      setIssuedResetCode({
+        requestId: id,
+        shortUserId: res.shortUserId,
+        resetCode: res.resetCode,
+        expiresAt: res.expiresAt,
+      });
+      setCopiedResetCode(false);
+      soundEngine.playChime();
+      const recData = await LiveApi.getAdminRecoveryRequests(adminToken).catch(() => null);
+      if (recData) setRecoveryRequests(recData.requests || []);
+    } catch (err) {
+      setRecoveryError(err instanceof Error ? err.message : 'Could not issue reset code.');
+    } finally {
+      setRecoveryBusyId(null);
+    }
+  };
+
+  const handleRejectRecoveryRequest = async (id: string) => {
+    if (!adminToken || !isMasterOwner || recoveryBusyId) return;
+    setRecoveryError(null);
+    setRecoveryBusyId(id);
+    try {
+      await LiveApi.rejectAdminRecoveryRequest(adminToken, id);
+      const recData = await LiveApi.getAdminRecoveryRequests(adminToken).catch(() => null);
+      if (recData) setRecoveryRequests(recData.requests || []);
+    } catch (err) {
+      setRecoveryError(err instanceof Error ? err.message : 'Could not reject request.');
+    } finally {
+      setRecoveryBusyId(null);
     }
   };
 
@@ -597,7 +669,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setTransferError(null);
     setTransferResult(null);
     if (!transferTarget.trim()) {
-      setTransferError('Enter a Player ID (e.g. PLAYERRK01), @username, or UID.');
+      setTransferError('Enter a Player ID (e.g. RGN01DR), @username, or UID.');
       return;
     }
     if (!transferAmount || transferAmount <= 0) {
@@ -751,6 +823,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             label: `Payments & Coin Desk (${paymentSummary.pendingVerification} pending)`,
             icon: CreditCard,
           },
+          ...(isMasterOwner
+            ? [
+                {
+                  id: 'recovery_requests',
+                  label: `Recovery Queue (${recoveryRequests.filter((r) => r.status === 'pending').length} pending)`,
+                  icon: KeyRound,
+                },
+              ]
+            : []),
           { id: 'activity', label: `Gaming Activity Logs (${activityLogs.length})`, icon: Activity },
         ].map((tabItem) => {
           const Icon = tabItem.icon;
@@ -1333,7 +1414,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <span>Sell / Transfer Gold Coins Directly via User ID</span>
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Enter any Player User ID (e.g. PLAYERRK01), @username, or UID to credit or deduct Gold Coins with instant live profile auto-sync.
+                  Enter any Player User ID (e.g. RGN01DR), @username, or UID to credit or deduct Gold Coins with instant live profile auto-sync.
                 </p>
               </div>
               <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-xs font-bold shrink-0">
@@ -1369,7 +1450,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   type="text"
                   value={transferTarget}
                   onChange={(e) => setTransferTarget(e.target.value)}
-                  placeholder="PLAYERRK01 or @username"
+                  placeholder="RGN01DR or @username"
                   list="admin-player-id-list"
                   className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono font-bold text-slate-900 dark:text-white"
                 />
@@ -1637,6 +1718,147 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* TAB: Master-Owner-Only Secure Recovery Queue */}
+      {isMasterOwner && activeTab === 'recovery_requests' && (
+        <div className="iois-card p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-amber-500" />
+                <span>Private Account Recovery Queue (Owner Only)</span>
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Verify identity manually before issuing a one-time 15-minute Reset Code. Codes are stored hashed and never shown again after closing.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadAdminDashboard()}
+              className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 self-start sm:self-auto"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Refresh</span>
+            </button>
+          </div>
+
+          {recoveryError && (
+            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs font-semibold text-rose-600 dark:text-rose-300">
+              {recoveryError}
+            </div>
+          )}
+
+          {issuedResetCode && (
+            <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/40 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                  One-Time Reset Code Issued for {issuedResetCode.shortUserId} (Save/Share Now!)
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIssuedResetCode(null)}
+                  className="text-xs font-bold text-slate-500 hover:text-slate-800 dark:hover:text-white"
+                >
+                  Dismiss
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <code className="px-3 py-2 rounded-xl bg-slate-950 text-amber-300 font-mono text-sm font-black tracking-wider border border-amber-400/40 select-all">
+                  {issuedResetCode.resetCode}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(issuedResetCode.resetCode).catch(() => {});
+                    setCopiedResetCode(true);
+                    window.setTimeout(() => setCopiedResetCode(false), 2000);
+                  }}
+                  className="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black inline-flex items-center gap-1.5"
+                >
+                  {copiedResetCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedResetCode ? 'Copied' : 'Copy Code'}</span>
+                </button>
+              </div>
+              <p className="text-[11px] text-amber-800 dark:text-amber-200/90 font-semibold">
+                Expires at {new Date(issuedResetCode.expiresAt).toLocaleTimeString()} · Single-use only. Old sessions sign out automatically after reset.
+              </p>
+            </div>
+          )}
+
+          {recoveryRequests.length === 0 ? (
+            <div className="py-10 text-center text-xs font-semibold text-slate-500 dark:text-slate-400">
+              No recovery requests submitted yet.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {recoveryRequests.map((req) => (
+                <div
+                  key={req.id}
+                  className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/70 flex flex-col md:flex-row md:items-center justify-between gap-3"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-extrabold text-slate-900 dark:text-white">
+                        {req.submittedName}
+                      </span>
+                      <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-md bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+                        {req.matchedShortUserId ? `Matched: ${req.matchedShortUserId}` : 'No Account Match'}
+                      </span>
+                      <span
+                        className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-md ${
+                          req.status === 'approved'
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                            : req.status === 'rejected'
+                            ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                            : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                        }`}
+                      >
+                        {req.status}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-600 dark:text-slate-300 break-all">
+                      Email: <span className="font-mono">{req.submittedEmail}</span>
+                      {req.submittedCity ? ` · City: ${req.submittedCity}` : ''}
+                    </div>
+                    {req.note && (
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Note: {req.note}
+                      </div>
+                    )}
+                    <div className="text-[10px] text-slate-400">
+                      Submitted: {new Date(req.createdAt).toLocaleString()}
+                    </div>
+                  </div>
+                  {req.status === 'pending' && (
+                    <div className="flex flex-wrap gap-2 shrink-0">
+                      {req.matchedShortUserId && (
+                        <button
+                          type="button"
+                          disabled={recoveryBusyId === req.id}
+                          onClick={() => void handleApproveRecoveryRequest(req.id)}
+                          className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-extrabold inline-flex items-center gap-1.5"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Issue 15-Min Reset Code</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={recoveryBusyId === req.id}
+                        onClick={() => void handleRejectRecoveryRequest(req.id)}
+                        className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white text-xs font-extrabold inline-flex items-center gap-1.5"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Reject</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

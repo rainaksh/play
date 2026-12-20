@@ -46,7 +46,7 @@ export interface SponsorResolvedCard {
 
 export interface UserProfile {
   id: string;
-  shortUserId: string; // Immutable symbol-free ID e.g. PLAYERRK01 (also Sponsor ID)
+  shortUserId: string; // Immutable symbol-free ID e.g. RGN01DR (also Sponsor ID)
   fixedRoomId: string; // Immutable pure-digit Room ID e.g. 1001
   fixedGamingId: string; // Immutable symbol-free Gaming ID e.g. GM8801
   username?: string;   // Unique lowercase alphanumeric 3-20 chars e.g. aaravpro
@@ -275,6 +275,7 @@ export interface ServerUserRecord {
   totalActionsCount: number;
   lastWheelSpinAt?: string;
   hasPassword?: boolean;
+  hasRecoveryKey?: boolean;
   canAccessControl?: boolean;
   hasControlPassword?: boolean;
   isMasterOwner?: boolean;

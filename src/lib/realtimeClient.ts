@@ -249,8 +249,57 @@ class RealtimeHubClient {
 
 export const realtimeHub = new RealtimeHubClient();
 
-async function jsonRequest<T>(url: string, options?: RequestInit): Promise<T> {
-  const customHeaders = (options?.headers || {}) as Record<string, string>;
+function isTransientNetworkStatus(status: number): boolean {
+  return status === 502 || status === 503 || status === 504 || status === 408;
+}
+
+async function fetchWithTimeout(
+  input: string,
+  init: RequestInit,
+  timeoutMs: number,
+  externalSignal?: AbortSignal
+): Promise<Response> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  const forwardAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timer);
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', forwardAbort, { once: true });
+    }
+  }
+
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (timedOut) {
+      throw new Error('Network is slow right now. Please check your connection and try again.');
+    }
+    if (externalSignal?.aborted) {
+      throw err;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', forwardAbort);
+    }
+  }
+}
+
+async function jsonRequest<T>(
+  url: string,
+  options?: RequestInit & { timeoutMs?: number; retryTransient?: number }
+): Promise<T> {
+  const { timeoutMs = 15000, retryTransient = 0, signal, ...fetchOptions } = options || {};
+  const customHeaders = (fetchOptions.headers || {}) as Record<string, string>;
   const activePlayerTok = realtimeHub.getToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -260,16 +309,42 @@ async function jsonRequest<T>(url: string, options?: RequestInit): Promise<T> {
   if (!headers.Authorization && !headers.authorization && activePlayerTok) {
     headers.Authorization = `Bearer ${activePlayerTok}`;
   }
-  const res = await fetch(resolveApiUrl(url), {
-    credentials: 'include',
-    ...options,
-    headers,
-  });
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+
+  let attempt = 0;
+  let lastError: unknown = null;
+  while (attempt <= retryTransient) {
+    try {
+      const res = await fetchWithTimeout(
+        resolveApiUrl(url),
+        {
+          credentials: 'include',
+          ...fetchOptions,
+          headers,
+        },
+        timeoutMs,
+        signal ?? undefined
+      );
+      if (isTransientNetworkStatus(res.status) && attempt < retryTransient) {
+        attempt += 1;
+        await new Promise((r) => setTimeout(r, 400));
+        continue;
+      }
+      const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || `Request failed (${res.status})`);
+      }
+      return data;
+    } catch (err) {
+      lastError = err;
+      const isAbort = err instanceof DOMException && err.name === 'AbortError';
+      if (isAbort || attempt >= retryTransient) {
+        throw err;
+      }
+      attempt += 1;
+      await new Promise((r) => setTimeout(r, 400));
+    }
   }
-  return data;
+  throw lastError instanceof Error ? lastError : new Error('Request failed');
 }
 
 export const LiveApi = {
@@ -314,7 +389,10 @@ export const LiveApi = {
     });
   },
 
-  checkAvailability(params: { username?: string; email?: string }): Promise<{
+  checkAvailability(
+    params: { username?: string; email?: string },
+    options?: { signal?: AbortSignal }
+  ): Promise<{
     usernameAvailable: boolean;
     usernameReason: string | null;
     emailAvailable: boolean;
@@ -323,7 +401,10 @@ export const LiveApi = {
     const qs = new URLSearchParams();
     if (params.username) qs.set('username', params.username);
     if (params.email) qs.set('email', params.email);
-    return jsonRequest(`/api/auth/check-availability?${qs.toString()}`);
+    return jsonRequest(`/api/auth/check-availability?${qs.toString()}`, {
+      signal: options?.signal,
+      timeoutMs: 8000,
+    });
   },
 
   registerAccount(payload: {
@@ -342,12 +423,122 @@ export const LiveApi = {
     user: ServerUserRecord;
     token: string;
     expiresAt: number;
+    recoveryKey?: string;
     welcomeNotification?: PushNotification | null;
     clientPrefs?: ClientPreferencesState;
   }> {
     return jsonRequest('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),
+      timeoutMs: 18000,
+    });
+  },
+
+  rotateRecoveryKey(
+    playerToken?: string | null
+  ): Promise<{ ok: boolean; recoveryKey: string; hasRecoveryKey: boolean }> {
+    return jsonRequest('/api/auth/me/recovery-key', {
+      method: 'POST',
+      headers: playerToken ? { Authorization: `Bearer ${playerToken}` } : undefined,
+      timeoutMs: 12000,
+    });
+  },
+
+  findMyUserId(payload: {
+    email: string;
+    recoveryKey?: string;
+    password?: string;
+  }): Promise<{
+    ok: boolean;
+    shortUserId: string;
+    fixedRoomId: string;
+    fixedGamingId: string;
+    username: string | null;
+  }> {
+    return jsonRequest('/api/auth/recovery/find-id', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      timeoutMs: 15000,
+    });
+  },
+
+  resetPasswordWithRecovery(payload: {
+    email: string;
+    recoveryKey?: string;
+    resetCode?: string;
+    newPassword: string;
+  }): Promise<{
+    ok: boolean;
+    shortUserId: string;
+    fixedRoomId: string;
+    fixedGamingId: string;
+    message: string;
+  }> {
+    return jsonRequest('/api/auth/recovery/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      timeoutMs: 15000,
+    });
+  },
+
+  submitRecoveryRequest(payload: {
+    email: string;
+    name: string;
+    city?: string;
+    note?: string;
+  }): Promise<{ ok: boolean; message: string }> {
+    return jsonRequest('/api/auth/recovery/request', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      timeoutMs: 15000,
+    });
+  },
+
+  getAdminRecoveryRequests(adminToken: string): Promise<{
+    requests: Array<{
+      id: string;
+      uid?: string;
+      matchedShortUserId?: string;
+      submittedEmail: string;
+      submittedName: string;
+      submittedCity?: string;
+      note?: string;
+      status: 'pending' | 'approved' | 'rejected';
+      createdAt: string;
+      resolvedAt?: string;
+      resolvedBy?: string;
+    }>;
+  }> {
+    return jsonRequest('/api/admin/recovery-requests', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      timeoutMs: 12000,
+    });
+  },
+
+  approveAdminRecoveryRequest(
+    adminToken: string,
+    id: string
+  ): Promise<{
+    ok: boolean;
+    resetCode: string;
+    expiresAt: number;
+    shortUserId: string;
+  }> {
+    return jsonRequest(`/api/admin/recovery-requests/${encodeURIComponent(id)}/approve`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      timeoutMs: 12000,
+    });
+  },
+
+  rejectAdminRecoveryRequest(
+    adminToken: string,
+    id: string
+  ): Promise<{ ok: boolean }> {
+    return jsonRequest(`/api/admin/recovery-requests/${encodeURIComponent(id)}/reject`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      timeoutMs: 12000,
     });
   },
 
@@ -376,15 +567,43 @@ export const LiveApi = {
         };
       }
   > {
-    const res = await fetch(resolveApiUrl('/api/auth/login'), {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'IOIS-Web',
-      },
-      body: JSON.stringify(payload),
-    });
+    let attempt = 0;
+    let res: Response | null = null;
+    while (attempt <= 1) {
+      try {
+        res = await fetchWithTimeout(
+          resolveApiUrl('/api/auth/login'),
+          {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'IOIS-Web',
+            },
+            body: JSON.stringify(payload),
+          },
+          15000
+        );
+        if (isTransientNetworkStatus(res.status) && attempt === 0) {
+          attempt += 1;
+          await new Promise((r) => setTimeout(r, 350));
+          continue;
+        }
+        break;
+      } catch (err) {
+        if (attempt === 0) {
+          attempt += 1;
+          await new Promise((r) => setTimeout(r, 350));
+          continue;
+        }
+        throw err instanceof Error
+          ? err
+          : new Error('Unable to reach server. Please check your internet and try again.');
+      }
+    }
+    if (!res) {
+      throw new Error('Unable to reach server. Please check your internet and try again.');
+    }
     const data = await res.json().catch(() => ({}));
     if (res.status === 428 && data?.requiresInitialPassword) {
       return {
@@ -395,7 +614,11 @@ export const LiveApi = {
       };
     }
     if (!res.ok) {
-      throw new Error(data?.error || `Login failed (${res.status})`);
+      const err = new Error(data?.error || `Login failed (${res.status})`) as Error & {
+        status?: number;
+      };
+      err.status = res.status;
+      throw err;
     }
     return {
       ok: true,
@@ -425,6 +648,8 @@ export const LiveApi = {
       method: 'POST',
       headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       body: JSON.stringify({ ...(token ? { token } : {}), softCheck }),
+      timeoutMs: 12000,
+      retryTransient: 1,
     });
   },
 
@@ -689,12 +914,18 @@ export const LiveApi = {
     });
   },
 
-  resolveReferral(code: string): Promise<{
+  resolveReferral(
+    code: string,
+    options?: { signal?: AbortSignal }
+  ): Promise<{
     found: boolean;
     matchedBy: 'shortUserId' | 'username' | null;
     referrer?: SponsorResolvedCard;
   }> {
-    return jsonRequest(`/api/referrals/resolve/${encodeURIComponent(code)}`);
+    return jsonRequest(`/api/referrals/resolve/${encodeURIComponent(code)}`, {
+      signal: options?.signal,
+      timeoutMs: 8000,
+    });
   },
 
   getVoiceRooms(): Promise<{ rooms: VoiceRoomSummary[] }> {

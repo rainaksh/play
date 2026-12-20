@@ -105,28 +105,48 @@ function sanitizeCachedProfile(
   };
 }
 
+let hasCloudPendingDraft = false;
+
 export function loadPendingRegistration(): PendingRegistrationDraft | null {
   if (!inMemoryPendingReg) {
     inMemoryPendingReg =
       readStorage<PendingRegistrationDraft>(getLocalStore(), PENDING_REG_KEY) ||
       readStorage<PendingRegistrationDraft>(getSessionStore(), PENDING_REG_KEY);
+    if (inMemoryPendingReg) {
+      hasCloudPendingDraft = true;
+    }
   }
   return inMemoryPendingReg;
 }
 
-export function savePendingRegistration(draft: PendingRegistrationDraft): void {
+export function savePendingRegistration(
+  draft: PendingRegistrationDraft,
+  options?: { skipCloud?: boolean }
+): void {
   inMemoryPendingReg = draft;
   const { password: _omittedPassword, ...cloudSafeDraft } = draft;
   writeStorage(getLocalStore(), PENDING_REG_KEY, cloudSafeDraft);
   writeStorage(getSessionStore(), PENDING_REG_KEY, cloudSafeDraft);
-  void LiveApi.savePendingRegistrationCloud(cloudSafeDraft).catch(() => {});
+  if (!options?.skipCloud) {
+    hasCloudPendingDraft = true;
+    void LiveApi.savePendingRegistrationCloud(cloudSafeDraft).catch(() => {});
+  }
 }
 
-export function clearPendingRegistration(): void {
+export function clearPendingRegistration(options?: { skipCloud?: boolean }): void {
+  const hadDraft = Boolean(
+    hasCloudPendingDraft ||
+      inMemoryPendingReg ||
+      readStorage<PendingRegistrationDraft>(getLocalStore(), PENDING_REG_KEY) ||
+      readStorage<PendingRegistrationDraft>(getSessionStore(), PENDING_REG_KEY)
+  );
   inMemoryPendingReg = null;
+  hasCloudPendingDraft = false;
   removeStorage(getLocalStore(), PENDING_REG_KEY);
   removeStorage(getSessionStore(), PENDING_REG_KEY);
-  void LiveApi.clearPendingRegistrationCloud().catch(() => {});
+  if (!options?.skipCloud && hadDraft) {
+    void LiveApi.clearPendingRegistrationCloud().catch(() => {});
+  }
 }
 
 export function loadPersistedPlayerSession(): PersistedPlayerSession | null {
