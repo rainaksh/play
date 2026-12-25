@@ -34,7 +34,7 @@ import {
 import { translations } from '../utils/i18n';
 import { auth } from '../lib/firebase';
 import { FirestoreService } from '../services/firestoreService';
-import { LiveApi, isGitHubPagesHost } from '../lib/realtimeClient';
+import { LiveApi } from '../lib/realtimeClient';
 import {
   clearPendingRegistration,
   savePendingRegistration,
@@ -197,25 +197,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [phoneInput, setPhoneInput] = useState('+91 98765 43210');
   const [savingCreds, setSavingCreds] = useState(false);
   const [credsSavedMsg, setCredsSavedMsg] = useState<string | null>(null);
-  const [ghBackendOffline, setGhBackendOffline] = useState(false);
-
-  useEffect(() => {
-    if (!isOpen || isPlayerLoggedIn || !isGitHubPagesHost()) {
-      setGhBackendOffline(false);
-      return;
-    }
-    let cancelled = false;
-    LiveApi.getApiHealth()
-      .then(() => {
-        if (!cancelled) setGhBackendOffline(false);
-      })
-      .catch(() => {
-        if (!cancelled) setGhBackendOffline(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, isPlayerLoggedIn]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -981,16 +962,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           {/* TAB 1: LOGIN (Only User ID + Password) */}
           {!createdIdCard && !isPlayerLoggedIn && tab === 'login' && (
             <form onSubmit={handlePasswordLogin} autoComplete="off" className="space-y-4">
-              {ghBackendOffline && (
-                <div className="p-3 rounded-xl bg-amber-950/75 border border-amber-400/50 text-amber-100 text-[11.5px] leading-relaxed space-y-1">
-                  <div className="font-black text-amber-300">
-                    Backend Server Connect Nahi Hai
-                  </div>
-                  <p>
-                    User ID aur Password login ke liye apne backend server URL ko <span className="font-mono font-bold text-white">VITE_API_BASE_URL</span> me set karein.
-                  </p>
-                </div>
-              )}
               <div className="min-w-0">
                 <label
                   htmlFor="modal-login-userid"

@@ -65,8 +65,7 @@ export interface RoomSnapshot {
 
 export type WsMessageHandler = (msg: { type: string; payload: unknown }) => void;
 
-const DEFAULT_GITHUB_LIVE_BACKEND_URL =
-  'https://ais-pre-jgsstesqltnihpbzijen45-933559967706.asia-southeast1.run.app';
+const DEFAULT_GITHUB_LIVE_BACKEND_URL = '';
 
 const TRUSTED_API_HOST_PATTERNS: RegExp[] = [
   /\.run\.app$/i,
@@ -620,7 +619,7 @@ export const LiveApi = {
         }
         if (isGitHubPagesHost() || isCrossOriginApi()) {
           const netErr = new Error(
-            'Live backend server se connection nahi ho raha hai. Pehle AI Studio app ko Publish karein ya GitHub Settings me VITE_API_BASE_URL (live server URL) set karein.'
+            'Live login server abhi connect nahi ho raha hai. Kripya thodi der baad dobara try karein.'
           ) as Error & { status?: number; code?: string };
           netErr.code = 'BACKEND_UNREACHABLE';
           throw netErr;
@@ -649,7 +648,7 @@ export const LiveApi = {
         !data?.error;
       const err = new Error(
         isMissingBackend
-          ? `Live backend server abhi live nahi hai (HTTP ${res.status}). Pehle AI Studio app ko Publish karein ya GitHub Settings me VITE_API_BASE_URL set karein.`
+          ? `Live login server abhi offline hai (HTTP ${res.status}). Kripya thodi der baad dobara try karein.`
           : data?.error || `Login failed (${res.status})`
       ) as Error & {
         status?: number;

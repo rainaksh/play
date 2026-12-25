@@ -15,5 +15,5 @@ Sabse aasaan aur automatic free setup (**₹0 / No Credit Card**): ek hi link pa
    - **Admin Panel (`RAINAKSH` ID + Password)**, Players, Payments Desk, Voice Rooms, aur Slider sab live error-free chalega.
    - **Auto-Sync:** Jab bhi aap GitHub par naya code push karenge, Render **automatically** redeploy kar dega!
 
-> **Optional (Agar aap `https://rainaksh.github.io` par bhi wahi live API chalana chahein):**
+> **Optional (Agar aap `https://rainaksh.github.io/play/` par bhi wahi live API chalana chahein):**
 > GitHub Repo → **Settings → Secrets and variables → Actions → Variables** me `VITE_API_BASE_URL` = aapka Render URL ek baar paste kar dein. Uske baad har push par GitHub Pages aur Render API dono automatically sync rahenge.
