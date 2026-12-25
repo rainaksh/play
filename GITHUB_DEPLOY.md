@@ -1,20 +1,27 @@
-# RAINAKSH GAMING NETWORK (RGN) — All-Mode GitHub Pages Ready
+# 100% FREE Live Deployment Guide — RAINAKSH GAMING NETWORK (RGN)
 
-This repository is pre-configured to work identically under **ALL 3 GitHub Pages settings** — zero broken CSS, zero blank screens, and automatic fresh builds:
+Pura setup **₹0 / $0 (100% Free)** me chalta hai — koi paid publish ya credit card zaroori nahi.
 
-1. **GitHub Actions (`Settings → Pages → Source: GitHub Actions`)**  
-   `.github/workflows/deploy.yml` builds and publishes `dist/` automatically on every push.
-2. **Branch `/docs` (`Settings → Pages → Branch: main, Folder: /docs`)**  
-   The complete pre-built production app lives directly in `docs/` (`docs/index.html`, `docs/404.html`, `docs/.nojekyll`, `docs/assets/*`, `docs/sw.js`).
-3. **Branch `/ (root)` (`Settings → Pages → Branch: main, Folder: / (root)`)**  
-   Root `index.html`, `404.html`, and `.nojekyll` automatically detect raw static GitHub Pages serving and instantly redirect straight into the compiled `./docs/` app.
+---
 
-## Local Rebuild Command
-```bash
-npm run build:pages
-```
-This rebuilds `dist/` and syncs the complete production copy into `docs/`.
+## 1. Live Working Preview Links
+- **Live Development App (Full Backend + Admin Panel):**
+  `https://ais-dev-jgsstesqltnihpbzijen45-933559967706.asia-southeast1.run.app`
+- **Shared App Link:**
+  `https://ais-pre-jgsstesqltnihpbzijen45-933559967706.asia-southeast1.run.app`
+- **GitHub Pages Site:**
+  `https://rainaksh.github.io`
 
-## Live Backend Sync
-- Shared backend URL: `https://ais-pre-jgsstesqltnihpbzijen45-933559967706.asia-southeast1.run.app`
-- Optional override: Set GitHub Actions variable `VITE_API_BASE_URL` if hosting the Node backend elsewhere.
+---
+
+## 2. GitHub Pages par Admin Panel ID + Password Login (100% Free Permanent Setup)
+GitHub Pages sirf static frontend host karta hai, isliye **Admin ID + Password login, Players Management, Payments Desk, Voice Rooms, aur Live Alerts** ke liye Express backend ko **Render.com Free Tier** par deploy karein:
+
+1. Is repo ko GitHub par push karein (`main` branch).
+2. [render.com](https://render.com) par free account banayein (no credit card).
+3. **New → Blueprint** choose karke yahi GitHub repo select karein (`render.yaml` already ready hai, `plan: free`).
+4. Environment variable **`ADMIN_LOGIN_PASSWORD`** me apna strong admin password set karein.
+5. Deploy hone ke baad milne wala free URL (e.g. `https://rainaksh-gaming-network-api.onrender.com`) copy karein.
+6. GitHub Repo **Settings → Secrets and variables → Actions → Variables** me **`VITE_API_BASE_URL`** variable banakar wo Render URL paste karein.
+7. GitHub Repo **Settings → Pages** me koi bhi mode (**GitHub Actions**, ya **Deploy from a branch → `main` / `/docs`**, ya **`/root`**) choose karein — repo dobara push karte hi sabhi systems live chalenge!
+   - **Important:** **Firebase Console** (`ai-studio-applet-webapp-88e4d`) → **Authentication → Settings → Authorized domains** me `rainaksh.github.io` add rakhna zaroori hai taaki Gift Wall aur Family Club Firestore sync bina error ke chale.

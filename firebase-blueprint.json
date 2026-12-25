@@ -781,12 +781,108 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "imageUrl", "isPublic", "createdAt"]
+    },
+    "PlayerDirectoryEntry": {
+      "title": "PlayerDirectoryEntry",
+      "description": "Public non-PII player directory card used for gift recipients and discovery (no email, phone, or UPI).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "shortUserId": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 16,
+          "pattern": "^(RGN[0-9]{2,6}[A-Z]{2}|PLAYERRK[0-9]{2,6}|RAINAKSH)$"
+        },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "avatarFrame": { "type": "string", "maxLength": 48 },
+        "level": { "type": "integer" },
+        "charmPoints": { "type": "integer" },
+        "city": { "type": "string", "maxLength": 80 },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "shortUserId", "displayName", "level", "charmPoints", "isPublic", "updatedAt"]
+    },
+    "GiftEvent": {
+      "title": "GiftEvent",
+      "description": "Immutable append-only live gift record powering GitHub Pages gifting, combos, and Gift Wall.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "toUid": { "type": "string", "maxLength": 128 },
+        "toName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "toAvatarUrl": { "type": "string", "maxLength": 500 },
+        "giftId": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "giftName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "giftIcon": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "quantity": { "type": "integer" },
+        "grossCost": { "type": "integer" },
+        "senderCashback": { "type": "integer" },
+        "senderNetDeduct": { "type": "integer" },
+        "receiverCoins": { "type": "integer" },
+        "charmGain": { "type": "integer" },
+        "isPrivate": { "type": "boolean" },
+        "roomId": { "type": "string", "maxLength": 64 },
+        "flirtLine": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fromUid", "fromName", "toName", "giftId", "giftName", "giftIcon", "quantity", "grossCost", "senderCashback", "senderNetDeduct", "receiverCoins", "charmGain", "isPrivate", "createdAt"]
+    },
+    "FamilyDailyState": {
+      "title": "FamilyDailyState",
+      "description": "Owner-scoped daily Family Club state for tasks, activeness chests, free daily spin, and points store.",
+      "type": "object",
+      "properties": {
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "activeness": { "type": "integer" },
+        "spinsUsed": { "type": "integer" },
+        "familyPoints": { "type": "integer" },
+        "completedTasks": { "type": "array" },
+        "claimedChests": { "type": "array" },
+        "lastPrize": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateKey", "userId", "activeness", "spinsUsed", "familyPoints", "completedTasks", "claimedChests", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Non-PII earner profile document keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/family_state/{dateKey}": {
+      "schema": { "$ref": "#/entities/FamilyDailyState" },
+      "description": "Owner-scoped daily Family Club tasks, chests, spin, and store points."
     },
     "/user_ids/{shortUserId}": {
       "schema": { "$ref": "#/entities/UniqueShortUserId" },
@@ -807,6 +903,14 @@
     "/users/{userId}/histories/{historyId}": {
       "schema": { "$ref": "#/entities/UserVaultHistory" },
       "description": "Immutable append-only per-user vault ledger entries (no update or delete allowed)."
+    },
+    "/player_directory/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerDirectoryEntry" },
+      "description": "Public non-PII player directory cards for Gift recipient selection and discovery."
+    },
+    "/gift_events/{giftEventId}": {
+      "schema": { "$ref": "#/entities/GiftEvent" },
+      "description": "Append-only immutable live gift ledger powering Gift Wall and combo history."
     },
     "/wallets/{userId}": {
       "schema": { "$ref": "#/entities/Wallet" },

@@ -16,7 +16,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import type { User as FirebaseUser } from 'firebase/auth';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   HomeSliderPhoto,
   PrivateCredentialsRecord,
@@ -633,19 +633,155 @@ export const FirestoreService = {
       displayName: string;
       tier: 'Bronze' | 'Silver' | 'Gold' | 'Platinum';
       kycStatus: 'unverified' | 'pending' | 'verified';
+      approvalStatus: 'pending' | 'approved' | 'rejected';
+      rejectionReason: string;
+      membershipTier: 'FREE' | 'VIP' | 'PREMIUM';
       coinsBalance: number;
+      xp: number;
+      charmPoints: number;
+      activeness: number;
+      gamesPlayed: number;
+      gamesWon: number;
+      winStreak: number;
+      bio: string;
+      city: string;
+      payoutUpiId: string;
     }>
   ): Promise<void> {
     const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
     if (updates.displayName) {
-      payload.displayName = updates.displayName.slice(0, 100);
+      payload.displayName = updates.displayName.trim().slice(0, 100);
     }
     if (updates.tier) payload.tier = updates.tier;
     if (updates.kycStatus) payload.kycStatus = updates.kycStatus;
-    if (typeof updates.coinsBalance === 'number') {
-      payload.coinsBalance = Math.max(0, Math.floor(updates.coinsBalance));
+    if (updates.approvalStatus) payload.approvalStatus = updates.approvalStatus;
+    if (typeof updates.rejectionReason === 'string') {
+      payload.rejectionReason = updates.rejectionReason.trim().slice(0, 300);
+    }
+    if (updates.membershipTier) {
+      payload.membershipTier = updates.membershipTier;
+      if (updates.membershipTier !== 'FREE') {
+        payload.membershipActivatedAt = new Date().toISOString();
+      }
+    }
+    if (typeof updates.coinsBalance === 'number' && Number.isFinite(updates.coinsBalance)) {
+      payload.coinsBalance = Math.max(0, Math.min(100000000, Math.floor(updates.coinsBalance)));
+    }
+    if (typeof updates.xp === 'number' && Number.isFinite(updates.xp)) {
+      payload.xp = Math.max(0, Math.min(100000000, Math.floor(updates.xp)));
+    }
+    if (typeof updates.charmPoints === 'number' && Number.isFinite(updates.charmPoints)) {
+      payload.charmPoints = Math.max(0, Math.min(100000000, Math.floor(updates.charmPoints)));
+    }
+    if (typeof updates.activeness === 'number' && Number.isFinite(updates.activeness)) {
+      payload.activeness = Math.max(0, Math.min(100, Math.floor(updates.activeness)));
+    }
+    if (typeof updates.gamesPlayed === 'number' && Number.isFinite(updates.gamesPlayed)) {
+      payload.gamesPlayed = Math.max(0, Math.min(10000000, Math.floor(updates.gamesPlayed)));
+    }
+    if (typeof updates.gamesWon === 'number' && Number.isFinite(updates.gamesWon)) {
+      payload.gamesWon = Math.max(0, Math.min(10000000, Math.floor(updates.gamesWon)));
+    }
+    if (typeof updates.winStreak === 'number' && Number.isFinite(updates.winStreak)) {
+      payload.winStreak = Math.max(0, Math.min(1000000, Math.floor(updates.winStreak)));
+    }
+    if (typeof updates.bio === 'string') {
+      payload.bio = updates.bio.trim().slice(0, 240);
+    }
+    if (typeof updates.city === 'string') {
+      payload.city = updates.city.trim().slice(0, 80);
+    }
+    if (typeof updates.payoutUpiId === 'string') {
+      payload.payoutUpiId = updates.payoutUpiId.trim().slice(0, 80);
     }
     await updateDoc(doc(db, 'users', targetUid), payload);
+  },
+
+  subscribeToAllUsers(
+    onChange: (users: import('../types').ServerUserRecord[]) => void,
+    onError?: (err: unknown) => void
+  ) {
+    const q = query(collection(db, 'users'), limit(200));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list: import('../types').ServerUserRecord[] = snap.docs.map((docSnap) => {
+          const d = docSnap.data();
+          const shortUserId =
+            typeof d.shortUserId === 'string' && d.shortUserId
+              ? d.shortUserId
+              : `RGN${String(docSnap.id).replace(/\D/g, '').padStart(2, '0').slice(0, 4)}PL`;
+          const numericDigits = shortUserId.replace(/\D/g, '').padStart(4, '0').slice(-4);
+          const storedXp = Number.isFinite(Number(d.xp)) ? Math.max(0, Number(d.xp)) : 0;
+          const level = computePlayerLevel(storedXp);
+          return {
+            uid: typeof d.uid === 'string' ? d.uid : docSnap.id,
+            shortUserId,
+            fixedRoomId: numericDigits,
+            fixedGamingId: `GM${numericDigits}`,
+            username: typeof d.username === 'string' ? d.username : undefined,
+            name: typeof d.displayName === 'string' && d.displayName ? d.displayName : shortUserId,
+            email: 'Verified via Google',
+            avatarUrl:
+              typeof d.avatarUrl === 'string' && !d.avatarUrl.startsWith('data:image/svg+xml')
+                ? d.avatarUrl
+                : DEFAULT_AVATAR_URL,
+            avatarFrame: typeof d.avatarFrame === 'string' ? d.avatarFrame : 'frame_none',
+            equippedSkin: typeof d.equippedSkin === 'string' ? d.equippedSkin : undefined,
+            bio: typeof d.bio === 'string' ? d.bio : '',
+            city: typeof d.city === 'string' ? d.city : '',
+            coverGradient: typeof d.coverGradient === 'string' ? d.coverGradient : undefined,
+            freeFireUid: typeof d.freeFireUid === 'string' ? d.freeFireUid : '',
+            pubgBgmiId: typeof d.pubgBgmiId === 'string' ? d.pubgBgmiId : '',
+            wePlayId: typeof d.wePlayId === 'string' ? d.wePlayId : '',
+            payoutUpiId: typeof d.payoutUpiId === 'string' ? d.payoutUpiId : '',
+            role: d.role === 'admin' ? 'admin' : 'user',
+            tier:
+              d.tier === 'Bronze' || d.tier === 'Silver' || d.tier === 'Gold' || d.tier === 'Platinum'
+                ? d.tier
+                : computePlayerTier(level),
+            membershipTier:
+              d.membershipTier === 'VIP' || d.membershipTier === 'PREMIUM' || d.membershipTier === 'FREE'
+                ? d.membershipTier
+                : 'FREE',
+            kycStatus:
+              d.kycStatus === 'verified' || d.kycStatus === 'pending' ? d.kycStatus : 'unverified',
+            approvalStatus:
+              d.approvalStatus === 'approved' || d.approvalStatus === 'rejected'
+                ? d.approvalStatus
+                : 'pending',
+            rejectionReason: typeof d.rejectionReason === 'string' ? d.rejectionReason : undefined,
+            coinsBalance: Number.isFinite(Number(d.coinsBalance)) ? Math.max(0, Number(d.coinsBalance)) : 0,
+            xp: storedXp,
+            level,
+            charmPoints: Number.isFinite(Number(d.charmPoints)) ? Math.max(0, Number(d.charmPoints)) : 0,
+            activeness: Number.isFinite(Number(d.activeness)) ? Math.max(0, Number(d.activeness)) : 0,
+            gamesPlayed: Number.isFinite(Number(d.gamesPlayed)) ? Math.max(0, Number(d.gamesPlayed)) : 0,
+            gamesWon: Number.isFinite(Number(d.gamesWon)) ? Math.max(0, Number(d.gamesWon)) : 0,
+            winStreak: Number.isFinite(Number(d.winStreak)) ? Math.max(0, Number(d.winStreak)) : 0,
+            joinedDate:
+              typeof d.joinedDate === 'string' && d.joinedDate
+                ? d.joinedDate
+                : toIsoString(d.createdAt).slice(0, 10),
+            lastActiveAt: toIsoString(d.updatedAt || d.createdAt),
+            lastModuleUsed: typeof d.lastModuleUsed === 'string' && d.lastModuleUsed ? d.lastModuleUsed : 'Home Hub',
+            totalActionsCount: Number.isFinite(Number(d.totalActionsCount)) ? Math.max(0, Number(d.totalActionsCount)) : 0,
+            privacyPrefs: {
+              showCity: true,
+              showBio: true,
+              showRoomId: true,
+              showGamingStats: true,
+            },
+          };
+        });
+        list.sort((a, b) => (a.joinedDate || '').localeCompare(b.joinedDate || ''));
+        onChange(list);
+      },
+      (error) => {
+        logSnapshotListenerError(OperationType.LIST, 'users', error);
+        onError?.(error);
+      }
+    );
   },
 
   subscribeToAllActivityLogs(onChange: (logs: UserActivityLog[]) => void) {
@@ -986,6 +1122,391 @@ export const FirestoreService = {
       await deleteDoc(doc(db, 'portal_config', 'public', 'slider_photos', cleanPhotoId));
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, path);
+    }
+  },
+
+  async syncPlayerDirectoryEntry(user: UserProfile): Promise<void> {
+    const fbUser = auth.currentUser;
+    if (!fbUser || !fbUser.emailVerified || !user.id || fbUser.uid !== user.id) return;
+    if (!user.shortUserId || !/^(RGN[0-9]{2,6}[A-Z]{2}|PLAYERRK[0-9]{2,6}|RAINAKSH)$/.test(user.shortUserId)) {
+      return;
+    }
+    const path = `player_directory/${fbUser.uid}`;
+    try {
+      const payload: Record<string, unknown> = {
+        uid: fbUser.uid,
+        shortUserId: user.shortUserId,
+        displayName: (user.name || user.shortUserId).trim().slice(0, 100),
+        avatarUrl:
+          user.avatarUrl && !user.avatarUrl.startsWith('data:') && user.avatarUrl.length <= 500
+            ? user.avatarUrl
+            : DEFAULT_AVATAR_URL,
+        avatarFrame: (user.avatarFrame || 'frame_none').slice(0, 48),
+        level: Math.max(1, Math.min(9999, Math.floor(Number(user.level) || 1))),
+        charmPoints: Math.max(0, Math.min(100000000, Math.floor(Number(user.charmPoints) || 0))),
+        isPublic: true,
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(doc(db, 'player_directory', fbUser.uid), payload);
+    } catch (error) {
+      console.warn('Player directory sync skipped:', error instanceof Error ? error.message : error);
+    }
+  },
+
+  async listPlayerDirectory(excludeUid?: string): Promise<
+    Array<{
+      uid: string;
+      name: string;
+      shortUserId: string;
+      avatarUrl: string;
+      level: number;
+      charmPoints: number;
+    }>
+  > {
+    if (!auth.currentUser) return [];
+    const path = 'player_directory';
+    try {
+      const q = query(
+        collection(db, path),
+        where('isPublic', '==', true),
+        limit(24)
+      );
+      const snap = await getDocs(q);
+      return snap.docs
+        .map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            uid: String(d.uid || docSnap.id),
+            name: String(d.displayName || d.shortUserId || 'Player'),
+            shortUserId: String(d.shortUserId || ''),
+            avatarUrl:
+              typeof d.avatarUrl === 'string' && d.avatarUrl
+                ? d.avatarUrl
+                : DEFAULT_AVATAR_URL,
+            level: Number.isFinite(Number(d.level)) ? Math.max(1, Number(d.level)) : 1,
+            charmPoints: Number.isFinite(Number(d.charmPoints))
+              ? Math.max(0, Number(d.charmPoints))
+              : 0,
+          };
+        })
+        .filter((p) => !excludeUid || p.uid !== excludeUid);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  },
+
+  async sendGiftViaFirestore(params: {
+    user: UserProfile;
+    toUid?: string;
+    toName: string;
+    toAvatarUrl?: string;
+    giftId: string;
+    giftName: string;
+    giftIcon: string;
+    quantity: number;
+    grossCost: number;
+    senderCashback: number;
+    senderNetDeduct: number;
+    receiverCoins: number;
+    charmGain: number;
+    isPrivate: boolean;
+    roomId?: string;
+    flirtLine: string;
+    comboStreak?: number;
+  }): Promise<{
+    eventId: string;
+    coinsBalanceAfter: number;
+    charmPointsAfter: number;
+    activenessAfter: number;
+    xpAfter: number;
+    timestamp: string;
+  }> {
+    const fbUser = auth.currentUser;
+    if (!fbUser || !fbUser.emailVerified) {
+      throw new Error('Please sign in with Google to send gifts in Free Cloud Mode.');
+    }
+    const uid = fbUser.uid;
+    const userRef = doc(db, 'users', uid);
+    const snap = await getDoc(userRef);
+    if (!snap.exists()) {
+      throw new Error('Player profile not synced to Cloud yet. Please sign in again.');
+    }
+    const d = snap.data();
+    const curCoins = Number.isFinite(Number(d.coinsBalance)) ? Math.max(0, Math.floor(Number(d.coinsBalance))) : 0;
+    const curCharm = Number.isFinite(Number(d.charmPoints)) ? Math.max(0, Math.floor(Number(d.charmPoints))) : 0;
+    const curActiveness = Number.isFinite(Number(d.activeness)) ? Math.max(0, Math.floor(Number(d.activeness))) : 0;
+    const curXp = Number.isFinite(Number(d.xp)) ? Math.max(0, Math.floor(Number(d.xp))) : 0;
+
+    const grossCost = Math.max(1, Math.floor(params.grossCost));
+    const netDeduct = Math.max(0, Math.min(grossCost, Math.floor(params.senderNetDeduct)));
+    const cashback = Math.max(0, Math.min(grossCost, Math.floor(params.senderCashback)));
+    const charmGain = Math.max(0, Math.min(50000, Math.floor(params.charmGain)));
+    const receiverCoins = Math.max(0, Math.min(10000000, Math.floor(params.receiverCoins)));
+    const qty = Math.max(1, Math.min(99, Math.floor(params.quantity)));
+
+    if (curCoins < netDeduct) {
+      throw new Error(`Insufficient Gold Coins (Need ${netDeduct}, Available ${curCoins}).`);
+    }
+
+    const coinsBalanceAfter = Math.max(0, curCoins - netDeduct);
+    const charmPointsAfter = Math.min(100000000, curCharm + charmGain);
+    const activenessAfter = Math.min(100, curActiveness + Math.min(15, Math.max(2, Math.floor(qty * 2))));
+    const xpGain = Math.min(500, Math.max(5, Math.floor(grossCost / 10)));
+    const xpAfter = Math.min(100000000, curXp + xpGain);
+
+    const eventId = sanitizeId(`gft_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+    const histId = sanitizeId(`vh_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+    const batch = writeBatch(db);
+
+    batch.update(userRef, {
+      coinsBalance: coinsBalanceAfter,
+      charmPoints: charmPointsAfter,
+      activeness: activenessAfter,
+      xp: xpAfter,
+      updatedAt: serverTimestamp(),
+    });
+
+    const giftPayload: Record<string, unknown> = {
+      id: eventId,
+      fromUid: uid,
+      fromName: (params.user.name || params.user.shortUserId || 'Player').slice(0, 100),
+      toName: (params.toName || 'Party Stage').slice(0, 100),
+      giftId: sanitizeId(params.giftId).slice(0, 48),
+      giftName: params.giftName.slice(0, 80),
+      giftIcon: (params.giftIcon || '🎁').slice(0, 16),
+      quantity: qty,
+      grossCost,
+      senderCashback: cashback,
+      senderNetDeduct: netDeduct,
+      receiverCoins,
+      charmGain,
+      isPrivate: Boolean(params.isPrivate),
+      flirtLine: (params.flirtLine || '').slice(0, 200),
+      createdAt: serverTimestamp(),
+    };
+    if (params.toUid && params.toUid.trim()) {
+      giftPayload.toUid = params.toUid.trim().slice(0, 128);
+    }
+    if (
+      params.toAvatarUrl &&
+      !params.toAvatarUrl.startsWith('data:') &&
+      params.toAvatarUrl.length <= 500
+    ) {
+      giftPayload.toAvatarUrl = params.toAvatarUrl;
+    }
+    if (params.roomId && params.roomId.trim()) {
+      giftPayload.roomId = params.roomId.trim().slice(0, 64);
+    }
+    batch.set(doc(db, 'gift_events', eventId), giftPayload);
+
+    batch.set(doc(db, 'users', uid, 'histories', histId), {
+      id: histId,
+      userId: uid,
+      ledgerType: 'gift',
+      summary: `Sent ${qty}x ${params.giftName} to ${params.toName}${params.isPrivate ? ' [PRIVATE]' : ''} (+${charmGain} Charm)`.slice(0, 400),
+      amountCoins: -netDeduct,
+      recordedAt: serverTimestamp(),
+    });
+
+    try {
+      await batch.commit();
+      return {
+        eventId,
+        coinsBalanceAfter,
+        charmPointsAfter,
+        activenessAfter,
+        xpAfter,
+        timestamp: new Date().toISOString(),
+      };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `gift_events/${eventId}`);
+    }
+  },
+
+  async listUserGiftEvents(uid: string): Promise<{
+    counts: Record<string, number>;
+    received: Array<{
+      id: string;
+      giftId: string;
+      giftName: string;
+      senderName: string;
+      count: number;
+      charmBoost: number;
+      receivedCoins: number;
+      isPrivate?: boolean;
+      timestamp: string;
+    }>;
+  }> {
+    if (!auth.currentUser || !uid) return { counts: {}, received: [] };
+    try {
+      const sentQ = query(
+        collection(db, 'gift_events'),
+        where('fromUid', '==', uid),
+        limit(40)
+      );
+      const recvQ = query(
+        collection(db, 'gift_events'),
+        where('toUid', '==', uid),
+        limit(40)
+      );
+      const [sentSnap, recvSnap] = await Promise.all([getDocs(sentQ), getDocs(recvQ)]);
+      const counts: Record<string, number> = {};
+      const addCount = (gid: string, qty: number) => {
+        if (!gid) return;
+        counts[gid] = (counts[gid] || 0) + Math.max(1, qty);
+      };
+      sentSnap.docs.forEach((docSnap) => {
+        const d = docSnap.data();
+        addCount(String(d.giftId || ''), Number(d.quantity) || 1);
+      });
+      const received = recvSnap.docs
+        .map((docSnap) => {
+          const d = docSnap.data();
+          const gid = String(d.giftId || '');
+          const qty = Number(d.quantity) || 1;
+          addCount(gid, qty);
+          return {
+            id: String(d.id || docSnap.id),
+            giftId: gid,
+            giftName: String(d.giftName || 'Gift'),
+            senderName: String(d.fromName || 'Player'),
+            count: qty,
+            charmBoost: Number(d.charmGain) || 0,
+            receivedCoins: Number(d.receiverCoins) || 0,
+            isPrivate: Boolean(d.isPrivate),
+            timestamp: toIsoString(d.createdAt),
+          };
+        })
+        .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+      return { counts, received };
+    } catch (error) {
+      console.warn('Gift events load skipped:', error instanceof Error ? error.message : error);
+      return { counts: {}, received: [] };
+    }
+  },
+
+  async getFamilyDailyState(
+    uid: string,
+    dateKey: string
+  ): Promise<{
+    dateKey: string;
+    activeness: number;
+    spinsUsed: number;
+    familyPoints: number;
+    completedTasks: string[];
+    claimedChests: string[];
+    lastPrize?: string;
+  }> {
+    const empty = {
+      dateKey,
+      activeness: 0,
+      spinsUsed: 0,
+      familyPoints: 0,
+      completedTasks: [] as string[],
+      claimedChests: [] as string[],
+    };
+    if (!auth.currentUser || !uid || auth.currentUser.uid !== uid) return empty;
+    const path = `users/${uid}/family_state/${dateKey}`;
+    try {
+      const snap = await getDoc(doc(db, 'users', uid, 'family_state', dateKey));
+      if (!snap.exists()) return empty;
+      const d = snap.data();
+      return {
+        dateKey,
+        activeness: Number.isFinite(Number(d.activeness)) ? Math.max(0, Math.min(100, Number(d.activeness))) : 0,
+        spinsUsed: Number.isFinite(Number(d.spinsUsed)) ? Math.max(0, Math.min(5, Number(d.spinsUsed))) : 0,
+        familyPoints: Number.isFinite(Number(d.familyPoints)) ? Math.max(0, Number(d.familyPoints)) : 0,
+        completedTasks: Array.isArray(d.completedTasks) ? d.completedTasks.map(String).slice(0, 12) : [],
+        claimedChests: Array.isArray(d.claimedChests) ? d.claimedChests.map(String).slice(0, 6) : [],
+        lastPrize: typeof d.lastPrize === 'string' ? d.lastPrize : undefined,
+      };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, path);
+    }
+  },
+
+  async saveFamilyStateWithReward(params: {
+    uid: string;
+    dateKey: string;
+    nextState: {
+      activeness: number;
+      spinsUsed: number;
+      familyPoints: number;
+      completedTasks: string[];
+      claimedChests: string[];
+      lastPrize?: string;
+    };
+    coinsDelta?: number;
+    charmDelta?: number;
+    xpDelta?: number;
+    summary: string;
+  }): Promise<{ coinsBalanceAfter?: number; charmPointsAfter?: number; activenessAfter?: number }> {
+    const fbUser = auth.currentUser;
+    if (!fbUser || !fbUser.emailVerified || fbUser.uid !== params.uid) {
+      throw new Error('Please sign in with Google to save Family progress.');
+    }
+    const uid = fbUser.uid;
+    const path = `users/${uid}/family_state/${params.dateKey}`;
+    const statePayload: Record<string, unknown> = {
+      dateKey: params.dateKey,
+      userId: uid,
+      activeness: Math.max(0, Math.min(100, Math.floor(params.nextState.activeness))),
+      spinsUsed: Math.max(0, Math.min(5, Math.floor(params.nextState.spinsUsed))),
+      familyPoints: Math.max(0, Math.min(1000000, Math.floor(params.nextState.familyPoints))),
+      completedTasks: params.nextState.completedTasks.slice(0, 12),
+      claimedChests: params.nextState.claimedChests.slice(0, 6),
+      updatedAt: serverTimestamp(),
+    };
+    if (params.nextState.lastPrize) {
+      statePayload.lastPrize = params.nextState.lastPrize.slice(0, 160);
+    }
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'users', uid, 'family_state', params.dateKey), statePayload);
+
+    const coinsDelta = Math.max(0, Math.min(600, Math.floor(params.coinsDelta || 0)));
+    const charmDelta = Math.max(0, Math.min(200, Math.floor(params.charmDelta || 0)));
+    const xpDelta = Math.max(0, Math.min(250, Math.floor(params.xpDelta || 0)));
+
+    let coinsBalanceAfter: number | undefined;
+    let charmPointsAfter: number | undefined;
+    let activenessAfter: number | undefined;
+
+    if (coinsDelta > 0 || charmDelta > 0 || xpDelta > 0) {
+      const userSnap = await getDoc(doc(db, 'users', uid));
+      if (userSnap.exists()) {
+        const u = userSnap.data();
+        const curCoins = Number.isFinite(Number(u.coinsBalance)) ? Math.max(0, Math.floor(Number(u.coinsBalance))) : 0;
+        const curCharm = Number.isFinite(Number(u.charmPoints)) ? Math.max(0, Math.floor(Number(u.charmPoints))) : 0;
+        const curXp = Number.isFinite(Number(u.xp)) ? Math.max(0, Math.floor(Number(u.xp))) : 0;
+        coinsBalanceAfter = Math.min(100000000, curCoins + coinsDelta);
+        charmPointsAfter = Math.min(100000000, curCharm + charmDelta);
+        activenessAfter = Math.max(0, Math.min(100, Math.floor(params.nextState.activeness)));
+        batch.update(doc(db, 'users', uid), {
+          coinsBalance: coinsBalanceAfter,
+          charmPoints: charmPointsAfter,
+          activeness: activenessAfter,
+          xp: Math.min(100000000, curXp + xpDelta),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+
+    const histId = sanitizeId(`vfam_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+    batch.set(doc(db, 'users', uid, 'histories', histId), {
+      id: histId,
+      userId: uid,
+      ledgerType: coinsDelta > 0 ? 'coins_claim' : 'task',
+      summary: params.summary.slice(0, 400),
+      amountCoins: coinsDelta,
+      recordedAt: serverTimestamp(),
+    });
+
+    try {
+      await batch.commit();
+      return { coinsBalanceAfter, charmPointsAfter, activenessAfter };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
     }
   },
 };

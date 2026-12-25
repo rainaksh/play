@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: rainaksh-gaming-network-api
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install --include=dev --legacy-peer-deps && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ADMIN_SESSION_SECRET
+        generateValue: true
+      - key: PLAYER_SESSION_SECRET
+        generateValue: true
+      - key: ADMIN_LOGIN_PASSWORD
+        sync: false
+      - key: ALLOWED_ORIGINS
+        value: https://rainaksh.github.io

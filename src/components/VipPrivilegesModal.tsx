@@ -21,7 +21,7 @@ import {
   Users,
   Wand2,
 } from 'lucide-react';
-import { VIP_PRIVILEGES } from '../data/giftCatalog';
+import { VIP_PRIVILEGES } from '../utils/rgnGiftRegistry';
 
 interface VipPrivilegesModalProps {
   isOpen: boolean;

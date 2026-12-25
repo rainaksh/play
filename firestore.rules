@@ -383,6 +383,79 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidPlayerDirectoryEntry(data) {
+      return data.keys().hasAll([
+          'uid', 'shortUserId', 'displayName', 'level', 'charmPoints', 'isPublic', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'shortUserId', 'displayName', 'avatarUrl', 'avatarFrame',
+          'level', 'charmPoints', 'city', 'isPublic', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        isValidShortUserId(data.shortUserId) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 500)) &&
+        (!('avatarFrame' in data) || (data.avatarFrame is string && data.avatarFrame.size() <= 48)) &&
+        data.level is int && data.level >= 1 && data.level <= 9999 &&
+        data.charmPoints is int && data.charmPoints >= 0 && data.charmPoints <= 100000000 &&
+        (!('city' in data) || (data.city is string && data.city.size() <= 80)) &&
+        data.isPublic == true &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGiftEvent(data) {
+      return data.keys().hasAll([
+          'id', 'fromUid', 'fromName', 'toName', 'giftId', 'giftName', 'giftIcon',
+          'quantity', 'grossCost', 'senderCashback', 'senderNetDeduct',
+          'receiverCoins', 'charmGain', 'isPrivate', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'fromUid', 'fromName', 'toUid', 'toName', 'toAvatarUrl',
+          'giftId', 'giftName', 'giftIcon', 'quantity', 'grossCost',
+          'senderCashback', 'senderNetDeduct', 'receiverCoins', 'charmGain',
+          'isPrivate', 'roomId', 'flirtLine', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.fromUid) &&
+        data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 100 &&
+        (!('toUid' in data) || (data.toUid is string && data.toUid.size() <= 128)) &&
+        data.toName is string && data.toName.size() >= 1 && data.toName.size() <= 100 &&
+        (!('toAvatarUrl' in data) || (data.toAvatarUrl is string && data.toAvatarUrl.size() <= 500)) &&
+        data.giftId is string && data.giftId.size() >= 1 && data.giftId.size() <= 48 &&
+        data.giftName is string && data.giftName.size() >= 1 && data.giftName.size() <= 80 &&
+        data.giftIcon is string && data.giftIcon.size() >= 1 && data.giftIcon.size() <= 16 &&
+        data.quantity is int && data.quantity >= 1 && data.quantity <= 99 &&
+        data.grossCost is int && data.grossCost >= 1 && data.grossCost <= 10000000 &&
+        data.senderCashback is int && data.senderCashback >= 0 && data.senderCashback <= 10000000 &&
+        data.senderNetDeduct is int && data.senderNetDeduct >= 0 && data.senderNetDeduct <= 10000000 &&
+        data.receiverCoins is int && data.receiverCoins >= 0 && data.receiverCoins <= 10000000 &&
+        data.charmGain is int && data.charmGain >= 0 && data.charmGain <= 10000000 &&
+        data.isPrivate is bool &&
+        (!('roomId' in data) || (data.roomId is string && data.roomId.size() <= 64)) &&
+        (!('flirtLine' in data) || (data.flirtLine is string && data.flirtLine.size() <= 200)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFamilyDailyState(data) {
+      return data.keys().hasAll([
+          'dateKey', 'userId', 'activeness', 'spinsUsed', 'familyPoints',
+          'completedTasks', 'claimedChests', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'dateKey', 'userId', 'activeness', 'spinsUsed', 'familyPoints',
+          'completedTasks', 'claimedChests', 'lastPrize', 'updatedAt'
+        ]) &&
+        data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        isValidId(data.userId) &&
+        data.activeness is int && data.activeness >= 0 && data.activeness <= 100 &&
+        data.spinsUsed is int && data.spinsUsed >= 0 && data.spinsUsed <= 5 &&
+        data.familyPoints is int && data.familyPoints >= 0 && data.familyPoints <= 1000000 &&
+        isValidStringArray(data.completedTasks, 12) &&
+        isValidStringArray(data.claimedChests, 6) &&
+        (!('lastPrize' in data) || (data.lastPrize is string && data.lastPrize.size() <= 160)) &&
+        data.updatedAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Collection Rules
     // -------------------------------------------------------------------------
@@ -438,6 +511,30 @@ service cloud.firestore {
               'bio', 'city', 'coverGradient', 'payoutUpiId',
               'equippedRingId', 'updatedAt'
             ])
+          ) ||
+          (
+            // Action: Gift Send (deduct-only coins, bounded charm/activeness/xp)
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().kycStatus == existing().kycStatus &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'coinsBalance', 'charmPoints', 'activeness', 'xp', 'updatedAt'
+            ]) &&
+            (!('coinsBalance' in incoming()) || !('coinsBalance' in existing()) || incoming().coinsBalance <= existing().coinsBalance) &&
+            (!('charmPoints' in incoming()) || !('charmPoints' in existing()) || (incoming().charmPoints >= existing().charmPoints && incoming().charmPoints <= existing().charmPoints + 50000)) &&
+            (!('xp' in incoming()) || !('xp' in existing()) || (incoming().xp >= existing().xp && incoming().xp <= existing().xp + 500))
+          ) ||
+          (
+            // Action: Family Daily Reward / Store Redeem (bounded single claim credit)
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().kycStatus == existing().kycStatus &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'coinsBalance', 'charmPoints', 'activeness', 'xp', 'updatedAt'
+            ]) &&
+            (!('coinsBalance' in incoming()) || !('coinsBalance' in existing()) || (incoming().coinsBalance >= existing().coinsBalance && incoming().coinsBalance <= existing().coinsBalance + 600)) &&
+            (!('charmPoints' in incoming()) || !('charmPoints' in existing()) || (incoming().charmPoints >= existing().charmPoints && incoming().charmPoints <= existing().charmPoints + 200)) &&
+            (!('xp' in incoming()) || !('xp' in existing()) || (incoming().xp >= existing().xp && incoming().xp <= existing().xp + 250))
           )
         );
 
@@ -529,6 +626,36 @@ service cloud.firestore {
           incoming().recordedAt == request.time;
 
         allow update, delete: if false;
+      }
+
+      // Owner-Scoped Daily Family Club State (Tasks, Chests, Spin, Store Points)
+      match /family_state/{dateKey} {
+        allow get: if isValidId(userId) && isValidId(dateKey) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(dateKey) &&
+          isOwner(userId) &&
+          isValidFamilyDailyState(incoming()) &&
+          incoming().dateKey == dateKey &&
+          incoming().userId == request.auth.uid &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(dateKey) &&
+          isOwner(userId) &&
+          isValidFamilyDailyState(incoming()) &&
+          incoming().dateKey == existing().dateKey &&
+          incoming().userId == existing().userId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'activeness', 'spinsUsed', 'familyPoints', 'completedTasks',
+            'claimedChests', 'lastPrize', 'updatedAt'
+          ]);
+
+        allow delete: if false;
       }
     }
 
@@ -779,14 +906,51 @@ service cloud.firestore {
       }
     }
 
-    // 9. Admin Allowlist Registry
+    // 9. Public Non-PII Player Directory (Gift recipient picker & discovery)
+    match /player_directory/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (existing().isPublic == true || isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && resource.data.isPublic == true;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        (isOwner(userId) || isAdmin()) &&
+        isValidPlayerDirectoryEntry(incoming()) &&
+        incoming().uid == userId &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        (isOwner(userId) || isAdmin()) &&
+        isValidPlayerDirectoryEntry(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // 10. Append-Only Immutable Live Gift Events (GitHub Pages 100% Firebase Gifting)
+    match /gift_events/{giftEventId} {
+      allow get: if isValidId(giftEventId) && isSignedIn() && (existing().isPrivate == false || existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.isPrivate == false || resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid || isBootstrappedAdminEmail());
+
+      allow create: if isVerifiedUser() &&
+        isValidId(giftEventId) &&
+        isValidGiftEvent(incoming()) &&
+        incoming().id == giftEventId &&
+        incoming().fromUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // 11. Admin Allowlist Registry
     match /admins/{adminUid} {
       allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
       allow list: if false;
       allow create, update, delete: if isAdmin() && isValidId(adminUid);
     }
 
-    // 10. Connection Check Document
+    // 12. Connection Check Document
     match /test/{docId} {
       allow get: if isSignedIn() && docId == 'connection';
       allow list, write: if false;

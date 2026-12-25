@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Gamepad2,
   Gift,
+  HelpCircle,
   Home,
   LayoutGrid,
   Lock,
@@ -32,6 +33,10 @@ import { ControlUnlockModal } from './components/ControlUnlockModal';
 import { LiveGiftOverlay } from './components/LiveGiftOverlay';
 import { BottomGiftSheet } from './components/BottomGiftSheet';
 import { GiftComboLauncher } from './components/GiftComboLauncher';
+import {
+  ONBOARDING_STORAGE_KEY,
+  OnboardingTourModal,
+} from './components/OnboardingTourModal';
 import type { ArenaGameTab } from './components/GamingArena';
 import type { AuthModalTab } from './components/AuthModal';
 import type { MissionClaimPayload } from './components/MissionControl';
@@ -259,6 +264,7 @@ export default function App() {
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [giftModalOpen, setGiftModalOpen] = useState(false);
   const [showBottomGiftSheet, setShowBottomGiftSheet] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(false);
   const [isGoldShopOpen, setIsGoldShopOpen] = useState(false);
   const [toastAlert, setToastAlert] = useState<string | null>(null);
 
@@ -303,6 +309,23 @@ export default function App() {
   const authEpochRef = useRef(0);
 
   const isPlayerLoggedIn = Boolean(playerToken || firebaseUser);
+
+  useEffect(() => {
+    if (!isPlayerLoggedIn) return;
+    try {
+      if (!localStorage.getItem(ONBOARDING_STORAGE_KEY)) {
+        const timer = window.setTimeout(() => setShowOnboarding(true), 900);
+        return () => window.clearTimeout(timer);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [isPlayerLoggedIn]);
+
+  useEffect(() => {
+    if (!firebaseUser?.emailVerified || !user.id || firebaseUser.uid !== user.id) return;
+    void FirestoreService.syncPlayerDirectoryEntry(user);
+  }, [firebaseUser?.uid, firebaseUser?.emailVerified, user.id, user.shortUserId, user.name, user.level, user.charmPoints, user.avatarUrl, user.avatarFrame]);
   const isMasterOwner = Boolean(
     isPlayerLoggedIn && (user.isMasterOwner || user.id === 'admin_rainaksh')
   );
@@ -1518,7 +1541,7 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-dvh overflow-x-hidden relative text-slate-900 dark:text-slate-100 flex flex-col antialiased selection:bg-amber-400 selection:text-slate-950 ${
+      className={`min-h-dvh overflow-x-clip relative text-slate-900 dark:text-slate-100 flex flex-col antialiased selection:bg-amber-400 selection:text-slate-950 ${
         activeWallpaper.enabled
           ? 'bg-transparent'
           : 'bg-slate-50 dark:bg-[#050a14] page-atmosphere'
@@ -2116,21 +2139,42 @@ export default function App() {
         />
       )}
 
-      {/* Global Quick Gift Icon Button (Slides Gift List Up from Bottom) */}
+      {/* Global Quick Tour & Gift Icon Buttons */}
       {isPlayerLoggedIn && activeTab !== 'voice' && activeTab !== 'admin' && (
-        <button
-          type="button"
-          onClick={() => {
-            soundEngine.playClick();
-            setShowBottomGiftSheet(true);
-          }}
-          aria-label="Open Gifts Drawer"
-          title="Send Gift & Flirt"
-          className="fixed right-3 bottom-[max(8.75rem,calc(7.75rem+env(safe-area-inset-bottom)))] z-30 w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-500 via-pink-500 to-amber-500 text-white shadow-[0_10px_28px_-6px_rgba(244,63,94,0.65)] border-2 border-white/60 flex items-center justify-center hover:scale-105 active:scale-95 transition-transform"
-        >
-          <Gift className="w-5 h-5" />
-        </button>
+        <div className="fixed right-3 bottom-[max(8.75rem,calc(7.75rem+env(safe-area-inset-bottom)))] z-30 flex flex-col items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setShowOnboarding(true);
+            }}
+            aria-label="Open Quick Tour"
+            title="Quick App Tour"
+            className="w-9 h-9 rounded-full bg-slate-900/90 text-amber-300 border border-white/25 shadow-lg flex items-center justify-center hover:scale-105 active:scale-95 transition-transform"
+          >
+            <HelpCircle className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setShowBottomGiftSheet(true);
+            }}
+            aria-label="Open Gifts Drawer"
+            title="Send Gift & Flirt"
+            className="w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-500 via-pink-500 to-amber-500 text-white shadow-[0_10px_28px_-6px_rgba(244,63,94,0.65)] border-2 border-white/60 flex items-center justify-center hover:scale-105 active:scale-95 transition-transform"
+          >
+            <Gift className="w-5 h-5" />
+          </button>
+        </div>
       )}
+
+      <OnboardingTourModal
+        isOpen={showOnboarding && isPlayerLoggedIn}
+        onClose={() => setShowOnboarding(false)}
+        onOpenGiftSheet={() => setShowBottomGiftSheet(true)}
+        onOpenRooms={() => setActiveTab('voice')}
+      />
 
       {/* Global Bottom-Sheet Slide-Up Gifts Drawer */}
       <BottomGiftSheet

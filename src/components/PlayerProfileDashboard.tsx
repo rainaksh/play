@@ -52,7 +52,7 @@ import { AboutGiftModal } from './AboutGiftModal';
 import { VipPrivilegesModal } from './VipPrivilegesModal';
 import { FamilyGuideModal } from './FamilyGuideModal';
 import { BottomGiftSheet } from './BottomGiftSheet';
-import { normalizeGiftId } from '../data/giftCatalog';
+import { normalizeGiftId } from '../utils/rgnGiftRegistry';
 import type { ArenaGameTab } from './GamingArena';
 import type { AuthModalTab } from './AuthModal';
 
@@ -183,45 +183,72 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
   >([]);
 
   useEffect(() => {
-    if (!user.id || !playerToken) return;
+    if (!user.id) return;
     let alive = true;
-    LiveApi.getUserVault(user.id, playerToken)
-      .then((res) => {
+    // Keep public non-PII directory entry fresh for GitHub Pages gifting
+    if (auth.currentUser?.emailVerified && auth.currentUser.uid === user.id) {
+      void FirestoreService.syncPlayerDirectoryEntry(user);
+    }
+    const loadGiftWall = async () => {
+      if (playerToken) {
+        try {
+          const res = await LiveApi.getUserVault(user.id, playerToken);
+          if (!alive) return;
+          const vault = res.vault;
+          const merged: Record<string, number> = {};
+          const recCounts = vault?.giftWall?.giftsReceivedCounts || {};
+          const sentCounts = vault?.giftWall?.giftsSentCounts || {};
+          Object.entries(recCounts).forEach(([k, v]) => {
+            const nk = normalizeGiftId(k);
+            merged[nk] = (merged[nk] || 0) + (Number(v) || 0);
+          });
+          Object.entries(sentCounts).forEach(([k, v]) => {
+            const nk = normalizeGiftId(k);
+            merged[nk] = (merged[nk] || 0) + (Number(v) || 0);
+          });
+          setGiftCounts(merged);
+          const hist = (vault?.giftHistory || [])
+            .filter((h) => h.direction === 'received')
+            .slice(0, 40)
+            .map((h) => ({
+              id: h.id,
+              giftId: h.giftId,
+              giftName: h.giftName,
+              senderName: h.counterpartName || 'Player',
+              count: h.comboCount || 1,
+              charmBoost: h.charmBoost || 0,
+              receivedCoins: h.refundedCoins || 0,
+              isPrivate: String(h.note || '').includes('[PRIVATE]'),
+              timestamp: new Date(h.timestamp).toLocaleString(),
+            }));
+          setReceivedHistory(hist);
+          return;
+        } catch {
+          // Fall through to Firestore
+        }
+      }
+      if (auth.currentUser) {
+        const cloud = await FirestoreService.listUserGiftEvents(user.id);
         if (!alive) return;
-        const vault = res.vault;
         const merged: Record<string, number> = {};
-        const recCounts = vault?.giftWall?.giftsReceivedCounts || {};
-        const sentCounts = vault?.giftWall?.giftsSentCounts || {};
-        Object.entries(recCounts).forEach(([k, v]) => {
-          const nk = normalizeGiftId(k);
-          merged[nk] = (merged[nk] || 0) + (Number(v) || 0);
-        });
-        Object.entries(sentCounts).forEach(([k, v]) => {
+        Object.entries(cloud.counts).forEach(([k, v]) => {
           const nk = normalizeGiftId(k);
           merged[nk] = (merged[nk] || 0) + (Number(v) || 0);
         });
         setGiftCounts(merged);
-        const hist = (vault?.giftHistory || [])
-          .filter((h) => h.direction === 'received')
-          .slice(0, 40)
-          .map((h) => ({
-            id: h.id,
-            giftId: h.giftId,
-            giftName: h.giftName,
-            senderName: h.counterpartName || 'Player',
-            count: h.comboCount || 1,
-            charmBoost: h.charmBoost || 0,
-            receivedCoins: h.refundedCoins || 0,
-            isPrivate: String(h.note || '').includes('[PRIVATE]'),
-            timestamp: new Date(h.timestamp).toLocaleString(),
-          }));
-        setReceivedHistory(hist);
-      })
-      .catch(() => {});
+        setReceivedHistory(
+          cloud.received.map((r) => ({
+            ...r,
+            timestamp: new Date(r.timestamp).toLocaleString(),
+          }))
+        );
+      }
+    };
+    void loadGiftWall();
     return () => {
       alive = false;
     };
-  }, [user.id, playerToken, showGiftWall, profileGiftSheetOpen]);
+  }, [user.id, user.name, user.level, user.charmPoints, user.avatarUrl, user.avatarFrame, user.shortUserId, playerToken, showGiftWall, profileGiftSheetOpen]);
 
   // BFF Slot assignments
   const [bffAssignments, setBffAssignments] = useState<Record<string, string>>({});
@@ -1630,11 +1657,19 @@ export const PlayerProfileDashboard: React.FC<PlayerProfileDashboardProps> = ({
       <FamilyGuideModal
         isOpen={showFamilyGuide}
         onClose={() => setShowFamilyGuide(false)}
+        user={user}
+        coinsBalance={coinsBalance}
+        onApplyServerUser={onApplyServerUser}
+        onNotify={(title, message, type) =>
+          onNotify(title, message, type || 'reward')
+        }
+        onOpenAuth={() => onOpenAuth('login')}
         onOpenGiftSheet={() => {
           setProfileGiftInitialId('flying_watch');
           setProfileGiftSheetOpen(true);
         }}
         onOpenVoiceRoom={() => onNavigateTab('rooms')}
+        onOpenArena={() => onNavigateTab('games')}
       />
 
       <BottomGiftSheet

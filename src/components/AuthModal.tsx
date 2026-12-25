@@ -34,7 +34,7 @@ import {
 import { translations } from '../utils/i18n';
 import { auth } from '../lib/firebase';
 import { FirestoreService } from '../services/firestoreService';
-import { LiveApi, getApiBaseUrl, isGitHubPagesHost } from '../lib/realtimeClient';
+import { LiveApi, isGitHubPagesHost } from '../lib/realtimeClient';
 import {
   clearPendingRegistration,
   savePendingRegistration,
@@ -982,12 +982,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           {!createdIdCard && !isPlayerLoggedIn && tab === 'login' && (
             <form onSubmit={handlePasswordLogin} autoComplete="off" className="space-y-4">
               {ghBackendOffline && (
-                <div className="p-3 rounded-xl bg-amber-950/70 border border-amber-400/50 text-amber-100 text-[11.5px] leading-relaxed space-y-1">
+                <div className="p-3 rounded-xl bg-amber-950/75 border border-amber-400/50 text-amber-100 text-[11.5px] leading-relaxed space-y-1">
                   <div className="font-black text-amber-300">
-                    Live Backend Server Offline / Not Connected
+                    Backend Server Connect Nahi Hai
                   </div>
                   <p>
-                    GitHub Pages static site hai — Admin (<span className="font-mono font-bold text-white">RAINAKSH</span>) aur Player login ke liye live server (<span className="font-mono text-[10.5px] break-all">{getApiBaseUrl() || 'VITE_API_BASE_URL'}</span>) chahiye. AI Studio me <strong>Publish</strong> karein ya GitHub Settings me <strong>VITE_API_BASE_URL</strong> set karein.
+                    User ID aur Password login ke liye apne backend server URL ko <span className="font-mono font-bold text-white">VITE_API_BASE_URL</span> me set karein.
                   </p>
                 </div>
               )}

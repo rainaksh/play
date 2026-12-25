@@ -1,5 +1,6 @@
 import React from 'react';
-import { findGiftById, normalizeGiftId } from '../data/giftCatalog';
+import { findGiftById, normalizeGiftId } from '../utils/rgnGiftRegistry';
+import { renderExtendedGiftSvg } from './giftArtworkExtended';
 
 interface GiftArtworkProps {
   giftId: string;
@@ -306,7 +307,14 @@ export const GiftArtwork: React.FC<GiftArtworkProps> = ({
         );
 
       default: {
-        // Tailored 3D glossy emblem for every additional catalog gift (instant color fidelity + greyscale support!)
+        const customSvg = renderExtendedGiftSvg({
+          id,
+          uid,
+          size,
+          className: `${className} ${filterClass}`,
+        });
+        if (customSvg) return customSvg;
+        // Safety fallback only for future unmapped IDs
         const item = findGiftById(id);
         return (
           <div

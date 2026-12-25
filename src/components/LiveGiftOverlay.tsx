@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Coins, Heart, Sparkles } from 'lucide-react';
-import { LiveGiftEffectPayload } from '../data/giftCatalog';
+import { LiveGiftEffectPayload } from '../utils/rgnGiftRegistry';
 import { realtimeHub } from '../lib/realtimeClient';
 import { resolvePlayerAvatar } from '../services/storage';
 import { soundEngine } from '../utils/sound';

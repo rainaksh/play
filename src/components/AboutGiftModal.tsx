@@ -1,6 +1,6 @@
 import React from 'react';
 import { ArrowLeft, Crown, Diamond, Gift, Heart, Sparkles } from 'lucide-react';
-import { STAR_REWARD_MILESTONES } from '../data/giftCatalog';
+import { STAR_REWARD_MILESTONES } from '../utils/rgnGiftRegistry';
 
 interface AboutGiftModalProps {
   isOpen: boolean;

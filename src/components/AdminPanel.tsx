@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Activity,
   ArrowUpDown,
@@ -111,6 +112,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [activeTab, setActiveTab] = useState<
     'slider_gaming' | 'users' | 'payments_desk' | 'recovery_requests' | 'activity'
   >('slider_gaming');
+  const tabContentRef = useRef<HTMLDivElement | null>(null);
+
+  const openAdminTab = (
+    tab: 'slider_gaming' | 'users' | 'payments_desk' | 'recovery_requests' | 'activity'
+  ) => {
+    setActiveTab(tab);
+    if (typeof window !== 'undefined') {
+      window.setTimeout(() => {
+        window.requestAnimationFrame(() => {
+          tabContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      }, 60);
+    }
+  };
+
+  const renderInPortal = (node: React.ReactNode) =>
+    typeof document !== 'undefined' ? createPortal(node, document.body) : node;
 
   // Server-backed admin telemetry
   const [serverUsers, setServerUsers] = useState<ServerUserRecord[]>([]);
@@ -300,16 +318,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   };
 
   useEffect(() => {
-    if (isAdminAuthorized && adminToken) {
-      void loadAdminDashboard();
-    }
+    if (!isAdminAuthorized || !adminToken) return;
+    void loadAdminDashboard();
   }, [isAdminAuthorized, adminToken]);
 
+  const hasOpenModal = Boolean(
+    summaryPopup ||
+      (editingUser && editDraft) ||
+      inspectUser ||
+      rejectOrderTarget ||
+      rejectTarget ||
+      showCreateModal
+  );
+
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'auto' });
-    }
-  }, [activeTab]);
+    if (!hasOpenModal || typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [hasOpenModal]);
 
   useEffect(() => {
     if (!isAdminAuthorized || !adminToken) return;
@@ -433,7 +462,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setSliderErr(null);
     setSliderMsg(null);
     try {
-      const res = await LiveApi.addHomeSliderPhoto(adminToken, {
+      const res = await LiveApi.addHomeSliderPhoto(adminToken!, {
         imageUrl: sliderImageUrl.trim(),
         title: sliderTitle.trim() || undefined,
         linkUrl: sliderLinkUrl.trim() || undefined,
@@ -465,7 +494,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setSliderErr(null);
     setSliderMsg(null);
     try {
-      const res = await LiveApi.deleteHomeSliderPhoto(adminToken, photoId);
+      const res = await LiveApi.deleteHomeSliderPhoto(adminToken!, photoId);
       const nextConfig: SiteConfig = {
         ...configDraft,
         homeSliderPhotos: res.photos,
@@ -486,7 +515,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setSavingConfig(true);
     setConfigSavedMsg(null);
     try {
-      const res = await LiveApi.updateSiteConfig(adminToken, {
+      const res = await LiveApi.updateSiteConfig(adminToken!, {
         announcementBanner: configDraft.announcementBanner,
         maintenanceMode: configDraft.maintenanceMode,
         xpMultiplier: configDraft.xpMultiplier,
@@ -590,7 +619,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           payload.controlPassword = editDraft.controlPassword.trim();
         }
       }
-      const res = await LiveApi.adminUpdateUser(adminToken, editingUser.uid, payload);
+      const res = await LiveApi.adminUpdateUser(adminToken!, editingUser.uid, payload);
       setServerUsers((prev) => prev.map((u) => (u.uid === res.user.uid ? res.user : u)));
       setInspectUser((prev) => (prev && prev.uid === res.user.uid ? res.user : prev));
       const didResetPw = Boolean(editDraft.newPassword.trim());
@@ -633,7 +662,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setUserError(null);
     setUserNotice(null);
     try {
-      const res = await LiveApi.moderateUser(adminToken, rec.uid, status, reason);
+      const res = await LiveApi.moderateUser(adminToken!, rec.uid, status, reason);
       setServerUsers((prev) => prev.map((u) => (u.uid === res.user.uid ? res.user : u)));
       setRejectTarget(null);
       setRejectReasonInput('');
@@ -1085,7 +1114,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             <button
               key={tabItem.id}
               type="button"
-              onClick={() => setActiveTab(tabItem.id as typeof activeTab)}
+              onClick={() => openAdminTab(tabItem.id as typeof activeTab)}
               className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-colors border ${
                 active
                   ? 'bg-slate-900 dark:bg-emerald-600 text-white border-slate-900 dark:border-emerald-500 shadow-sm'
@@ -1099,6 +1128,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         })}
       </div>
 
+      <div ref={tabContentRef} className="scroll-mt-24 space-y-6">
       {/* TAB 1: 7-Photo Home Slider + Gaming Arena Controls */}
       {activeTab === 'slider_gaming' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -2245,13 +2275,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           </div>
         </div>
       )}
+      </div>
 
       {/* Edit Player Full Profile, VIP, Stats, Privacy & Password Modal */}
-      {editingUser && editDraft && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+      {editingUser && editDraft && renderInPortal(
+        <div className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm overflow-y-auto overscroll-contain">
           <form
             onSubmit={handleSaveUserEdit}
-            className="iois-card w-full max-w-2xl max-h-[92dvh] overflow-y-auto p-5 sm:p-6 space-y-4"
+            className="iois-card w-full max-w-2xl max-h-[92dvh] overflow-y-auto p-5 sm:p-6 space-y-4 my-auto"
           >
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div>
@@ -2761,13 +2792,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       )}
 
       {/* Centered Full Profile Inspector Popup */}
-      {inspectUser && (() => {
+      {inspectUser && renderInPortal((() => {
         const rank = joinRankMap.get(inspectUser.uid) || 1;
         const vip = getMembershipBadge(inspectUser.membershipTier);
         const priv = inspectUser.privacyPrefs;
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
-            <div className="iois-card w-full max-w-2xl max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4">
+          <div className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm overflow-y-auto overscroll-contain">
+            <div className="iois-card w-full max-w-2xl max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4 my-auto">
               <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <img
@@ -2923,12 +2954,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           </div>
         );
-      })()}
+      })())}
 
       {/* Direct Centered Summary Popup Modals */}
-      {summaryPopup && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
-          <div className="iois-card w-full max-w-3xl max-h-[88dvh] overflow-y-auto p-5 sm:p-6 space-y-4">
+      {summaryPopup && renderInPortal(
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSummaryPopup(null);
+          }}
+          className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm overflow-y-auto overscroll-contain"
+        >
+          <div className="iois-card w-full max-w-3xl max-h-[88dvh] overflow-y-auto p-5 sm:p-6 space-y-4 my-auto">
             <div className="flex items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
               <div>
                 <h3 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
@@ -2970,7 +3006,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     type="button"
                     onClick={() => {
                       setSummaryPopup(null);
-                      setActiveTab('users');
+                      openAdminTab('users');
                     }}
                     className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-emerald-600 text-white text-xs font-bold"
                   >
@@ -3158,7 +3194,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     type="button"
                     onClick={() => {
                       setSummaryPopup(null);
-                      setActiveTab('payments_desk');
+                      openAdminTab('payments_desk');
                     }}
                     className="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white text-xs font-bold"
                   >
@@ -3212,7 +3248,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     type="button"
                     onClick={() => {
                       setSummaryPopup(null);
-                      setActiveTab('slider_gaming');
+                      openAdminTab('slider_gaming');
                     }}
                     className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold"
                   >
@@ -3251,7 +3287,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     type="button"
                     onClick={() => {
                       setSummaryPopup(null);
-                      setActiveTab('activity');
+                      openAdminTab('activity');
                     }}
                     className="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white text-xs font-bold"
                   >
@@ -3265,9 +3301,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       )}
 
       {/* Reject Payment Order Modal */}
-      {rejectOrderTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
-          <div className="iois-card w-full max-w-md p-5 space-y-4">
+      {rejectOrderTarget && renderInPortal(
+        <div className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm overflow-y-auto overscroll-contain">
+          <div className="iois-card w-full max-w-md p-5 space-y-4 my-auto">
             <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
               Reject UPI Payment · {rejectOrderTarget.orderId}
             </h3>
@@ -3309,9 +3345,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       )}
 
       {/* Reject Player Modal */}
-      {rejectTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
-          <div className="iois-card w-full max-w-md p-5 space-y-4">
+      {rejectTarget && renderInPortal(
+        <div className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm overflow-y-auto overscroll-contain">
+          <div className="iois-card w-full max-w-md p-5 space-y-4 my-auto">
             <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
               Reject {rejectTarget.name} ({rejectTarget.shortUserId})
             </h3>
@@ -3349,11 +3385,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       )}
 
       {/* Create New Player Modal */}
-      {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+      {showCreateModal && renderInPortal(
+        <div className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm overflow-y-auto overscroll-contain">
           <form
             onSubmit={handleCreatePlayer}
-            className="iois-card w-full max-w-lg max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4"
+            className="iois-card w-full max-w-lg max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-4 my-auto"
           >
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <h3 className="text-base font-extrabold text-slate-900 dark:text-white">

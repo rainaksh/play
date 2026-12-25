@@ -6,7 +6,7 @@ import {
   normalizeGiftId,
   UNIFIED_GIFT_CATALOG,
   UnifiedGiftItem,
-} from '../data/giftCatalog';
+} from '../utils/rgnGiftRegistry';
 import { resolvePlayerAvatar } from '../services/storage';
 import { UserProfile } from '../types';
 import { GiftArtwork } from './GiftArtwork';
@@ -225,8 +225,21 @@ export const GiftWallModal: React.FC<GiftWallModalProps> = ({
             <div className="space-y-2.5">
               <h3 className="text-sm font-black text-amber-300 px-1">Gift History</h3>
               {receivedHistory.length === 0 ? (
-                <div className="py-12 text-center text-xs text-slate-400 rounded-2xl bg-white/5 border border-white/10">
-                  No gift history yet. Send or receive your first gift to light up the wall!
+                <div className="py-12 px-5 text-center rounded-2xl bg-white/5 border border-white/10 space-y-3">
+                  <div className="flex justify-center">
+                    <GiftArtwork giftId="rose" size={48} greyscale />
+                  </div>
+                  <div className="text-sm font-black text-white">No gift history yet</div>
+                  <p className="text-xs text-slate-400">
+                    Send or receive your first gift to light up your wall and earn Charm!
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onSelectGiftToSend(UNIFIED_GIFT_CATALOG[0])}
+                    className="px-4 py-2 rounded-full bg-gradient-to-r from-rose-500 to-pink-500 text-xs font-black text-white shadow hover:brightness-110"
+                  >
+                    Send First Gift
+                  </button>
                 </div>
               ) : (
                 receivedHistory.map((h) => (
@@ -372,8 +385,21 @@ export const GiftWallModal: React.FC<GiftWallModalProps> = ({
           ) : (
             <div className="space-y-2.5">
               {receivedHistory.filter((h) => !h.isPrivate).length === 0 ? (
-                <div className="py-14 text-center text-xs text-slate-400 rounded-2xl bg-white/5 border border-white/10">
-                  No public gifts received yet. Ask friends to send gifts and light up your wall!
+                <div className="py-14 px-5 text-center rounded-2xl bg-white/5 border border-white/10 space-y-3">
+                  <div className="flex justify-center">
+                    <GiftArtwork giftId="heart_burst" size={50} greyscale />
+                  </div>
+                  <div className="text-sm font-black text-white">Waiting for your first public gift</div>
+                  <p className="text-xs text-slate-400">
+                    Share your Player ID ({user.shortUserId}) with friends or send a gift to start lighting up your wall.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onSelectGiftToSend(UNIFIED_GIFT_CATALOG[0])}
+                    className="px-4 py-2 rounded-full bg-gradient-to-r from-rose-500 to-amber-500 text-xs font-black text-white shadow hover:brightness-110"
+                  >
+                    Open Gift Sheet
+                  </button>
                 </div>
               ) : (
                 receivedHistory

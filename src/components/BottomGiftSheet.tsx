@@ -15,8 +15,10 @@ import {
   GiftSheetTab,
   UNIFIED_GIFT_CATALOG,
   UnifiedGiftItem,
-} from '../data/giftCatalog';
+} from '../utils/rgnGiftRegistry';
+import { auth } from '../lib/firebase';
 import { LiveApi } from '../lib/realtimeClient';
+import { FirestoreService } from '../services/firestoreService';
 import { resolvePlayerAvatar } from '../services/storage';
 import { ServerUserRecord, UserProfile } from '../types';
 import { soundEngine } from '../utils/sound';
@@ -131,28 +133,53 @@ export const BottomGiftSheet: React.FC<BottomGiftSheetProps> = ({
       setTarget(initialRecipient);
     }
     let alive = true;
-    LiveApi.getPlayerDirectory(user.id)
-      .then((res) => {
-        if (!alive) return;
-        const others: GiftRecipientOption[] = (res.players || [])
-          .filter((p) => p.id !== user.id)
-          .slice(0, 12)
-          .map((p) => ({
-            uid: p.id,
+    const loadDirectory = async () => {
+      try {
+        if (playerToken) {
+          const res = await LiveApi.getPlayerDirectory(user.id);
+          if (!alive) return;
+          const others: GiftRecipientOption[] = (res.players || [])
+            .filter((p) => p.id !== user.id)
+            .slice(0, 12)
+            .map((p) => ({
+              uid: p.id,
+              name: p.name || p.shortUserId || 'Player',
+              shortUserId: p.shortUserId,
+              avatarUrl: p.avatarUrl,
+            }));
+          if (others.length > 0) {
+            setPlayerChoices(others);
+            if (!initialRecipient) setTarget(others[0]);
+            return;
+          }
+        }
+      } catch {
+        // Fallback to Firestore below
+      }
+      try {
+        if (auth.currentUser) {
+          const cloudPlayers = await FirestoreService.listPlayerDirectory(user.id);
+          if (!alive) return;
+          const others: GiftRecipientOption[] = cloudPlayers.slice(0, 12).map((p) => ({
+            uid: p.uid,
             name: p.name || p.shortUserId || 'Player',
             shortUserId: p.shortUserId,
             avatarUrl: p.avatarUrl,
           }));
-        setPlayerChoices(others);
-        if (!initialRecipient && others.length > 0) {
-          setTarget(others[0]);
+          setPlayerChoices(others);
+          if (!initialRecipient && others.length > 0) {
+            setTarget(others[0]);
+          }
         }
-      })
-      .catch(() => {});
+      } catch {
+        // Keep stage target
+      }
+    };
+    void loadDirectory();
     return () => {
       alive = false;
     };
-  }, [isOpen, recipients, initialRecipient, user.id]);
+  }, [isOpen, recipients, initialRecipient, user.id, playerToken]);
 
   if (!isOpen) return null;
 
@@ -168,8 +195,9 @@ export const BottomGiftSheet: React.FC<BottomGiftSheetProps> = ({
   const canAfford = coinsBalance >= calc.grossCost;
 
   const handleSend = async () => {
-    if (!playerToken) {
-      onNotify('Sign In Required', 'Please sign in to send real gifts.', 'security');
+    const canUseCloud = Boolean(auth.currentUser?.emailVerified);
+    if (!playerToken && !canUseCloud) {
+      onNotify('Sign In Required', 'Please sign in with Google to send gifts.', 'security');
       return;
     }
     if (!canAfford) {
@@ -185,30 +213,124 @@ export const BottomGiftSheet: React.FC<BottomGiftSheetProps> = ({
     setShowQtyPopup(false);
     setSending(true);
     try {
-      const res = await LiveApi.sendVirtualGift(
-        {
-          fromUid: user.id,
+      let senderNetDeduct = calc.senderNetDeduct;
+      let refundedCoins = calc.senderCashback;
+      let receiverCoins = calc.receiverCoins;
+      let comboStreak = quantity;
+
+      if (playerToken) {
+        const res = await LiveApi.sendVirtualGift(
+          {
+            fromUid: user.id,
+            toUid: target?.uid,
+            toName: target?.name || 'Party Stage',
+            giftId: selectedGift.id,
+            giftName: selectedGift.name,
+            giftIcon: selectedGift.icon,
+            costCoins: selectedGift.costCoins,
+            charmBoost: selectedGift.charmBoost,
+            comboCount: quantity,
+            flirtLine: selectedGift.flirtLine,
+            isPrivate,
+            roomId,
+          },
+          playerToken
+        );
+
+        if (res.user) {
+          onApplyServerUser(res.user);
+        }
+        if (res.liveGiftEvent) {
+          emitLocalLiveGift(res.liveGiftEvent);
+        }
+        senderNetDeduct = res.senderNetDeduct;
+        refundedCoins = res.refundedCoins;
+        receiverCoins = res.receiverCoins;
+        comboStreak = res.comboStreak || quantity;
+      } else {
+        const cloudRes = await FirestoreService.sendGiftViaFirestore({
+          user,
           toUid: target?.uid,
           toName: target?.name || 'Party Stage',
+          toAvatarUrl: target?.avatarUrl,
           giftId: selectedGift.id,
           giftName: selectedGift.name,
           giftIcon: selectedGift.icon,
-          costCoins: selectedGift.costCoins,
-          charmBoost: selectedGift.charmBoost,
-          comboCount: quantity,
-          flirtLine: selectedGift.flirtLine,
+          quantity,
+          grossCost: calc.grossCost,
+          senderCashback: calc.senderCashback,
+          senderNetDeduct: calc.senderNetDeduct,
+          receiverCoins: calc.receiverCoins,
+          charmGain: calc.charmGain,
           isPrivate,
           roomId,
-        },
-        playerToken
-      );
+          flirtLine: selectedGift.flirtLine,
+          comboStreak: quantity,
+        });
 
-      if (res.user) {
-        onApplyServerUser(res.user);
-      }
+        onApplyServerUser({
+          uid: user.id,
+          shortUserId: user.shortUserId,
+          fixedRoomId: user.fixedRoomId || '0001',
+          fixedGamingId: user.fixedGamingId || 'GM0001',
+          username: user.username,
+          name: user.name,
+          email: user.email || '',
+          avatarUrl: user.avatarUrl,
+          avatarFrame: user.avatarFrame,
+          equippedSkin: user.equippedSkin,
+          freeFireUid: user.freeFireUid,
+          pubgBgmiId: user.pubgBgmiId,
+          wePlayId: user.wePlayId,
+          payoutUpiId: user.payoutUpiId,
+          role: user.role === 'admin' ? 'admin' : 'user',
+          tier: user.tier,
+          membershipTier: user.membershipTier,
+          kycStatus: user.kycStatus,
+          approvalStatus: user.approvalStatus || 'approved',
+          coinsBalance: cloudRes.coinsBalanceAfter,
+          xp: cloudRes.xpAfter,
+          level: user.level,
+          charmPoints: cloudRes.charmPointsAfter,
+          activeness: cloudRes.activenessAfter,
+          gamesPlayed: user.gamesPlayed || 0,
+          gamesWon: user.gamesWon || 0,
+          winStreak: user.winStreak || 0,
+          joinedDate: user.joinedDate,
+          lastActiveAt: cloudRes.timestamp,
+          lastModuleUsed: 'Gift Sheet',
+          totalActionsCount: 1,
+          privacyPrefs: user.privacyPrefs || {
+            showCity: true,
+            showBio: true,
+            showRoomId: true,
+            showGamingStats: true,
+          },
+        });
 
-      if (res.liveGiftEvent) {
-        emitLocalLiveGift(res.liveGiftEvent);
+        emitLocalLiveGift({
+          id: cloudRes.eventId,
+          giftId: selectedGift.id,
+          giftName: selectedGift.name,
+          giftIcon: selectedGift.icon,
+          category: selectedGift.category,
+          fromUid: user.id,
+          fromName: user.name,
+          toUid: target?.uid,
+          toName: target?.name || 'Party Stage',
+          toAvatarUrl: target?.avatarUrl,
+          quantity,
+          comboStreak: quantity,
+          grossCost: calc.grossCost,
+          senderCashback: calc.senderCashback,
+          senderNetDeduct: calc.senderNetDeduct,
+          receiverCoins: calc.receiverCoins,
+          charmGain: calc.charmGain,
+          flirtLine: selectedGift.flirtLine,
+          senderBalanceAfter: cloudRes.coinsBalanceAfter,
+          isPrivate,
+          timestamp: cloudRes.timestamp,
+        });
       }
 
       soundEngine.playCashSound();
@@ -225,11 +347,11 @@ export const BottomGiftSheet: React.FC<BottomGiftSheetProps> = ({
       onGiftSentSuccess?.(selectedGift.id, selectedGift.name, quantity);
       onNotify(
         `${selectedGift.icon} ${isPrivate ? 'Private Gift' : 'Gift'} Sent!`,
-        `Paid -${res.senderNetDeduct} Gold${
-          res.refundedCoins > 0 ? ` (+${res.refundedCoins} cashback)` : ''
+        `Paid -${senderNetDeduct} Gold${
+          refundedCoins > 0 ? ` (+${refundedCoins} cashback)` : ''
         }${
-          res.receiverCoins > 0
-            ? ` · ${target?.name || 'Receiver'} got +${res.receiverCoins} Gold!`
+          receiverCoins > 0
+            ? ` · ${target?.name || 'Receiver'} got +${receiverCoins} Gold!`
             : ''
         }`,
         'reward'
@@ -241,7 +363,7 @@ export const BottomGiftSheet: React.FC<BottomGiftSheetProps> = ({
         toName: target?.name || 'Party Stage',
         flirtLine: selectedGift.flirtLine,
         roomId,
-        count: res.comboStreak || quantity,
+        count: comboStreak,
       });
 
       onClose();
@@ -345,33 +467,39 @@ export const BottomGiftSheet: React.FC<BottomGiftSheetProps> = ({
             </button>
           </div>
 
-          {/* Optional Switch Recipient Chips */}
-          {showRecipientPicker && playerChoices.length > 0 && (
+          {/* Optional Switch Recipient Chips / Clear Empty State */}
+          {showRecipientPicker && (
             <div className="px-4 pb-2 flex flex-wrap gap-1.5 shrink-0">
-              {playerChoices.map((p, idx) => {
-                const isSel =
-                  (target?.uid && p.uid && target.uid === p.uid) ||
-                  (!target?.uid && target?.name === p.name);
-                return (
-                  <button
-                    key={`${p.uid || p.name}_${idx}`}
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playClick();
-                      setTarget(p);
-                      setShowRecipientPicker(false);
-                    }}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
-                      isSel
-                        ? 'bg-rose-500 border-rose-400 text-white'
-                        : 'bg-white/10 border-white/15 text-slate-200'
-                    }`}
-                  >
-                    {p.seatLabel ? `${p.seatLabel} ` : ''}
-                    {p.name}
-                  </button>
-                );
-              })}
+              {playerChoices.length === 0 ? (
+                <p className="text-[11px] text-slate-400 bg-white/5 border border-white/10 rounded-xl px-3 py-2 w-full">
+                  No other players online in directory yet — gifts sent now will light up your own Party Stage &amp; Gift Wall!
+                </p>
+              ) : (
+                playerChoices.map((p, idx) => {
+                  const isSel =
+                    (target?.uid && p.uid && target.uid === p.uid) ||
+                    (!target?.uid && target?.name === p.name);
+                  return (
+                    <button
+                      key={`${p.uid || p.name}_${idx}`}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setTarget(p);
+                        setShowRecipientPicker(false);
+                      }}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                        isSel
+                          ? 'bg-rose-500 border-rose-400 text-white'
+                          : 'bg-white/10 border-white/15 text-slate-200'
+                      }`}
+                    >
+                      {p.seatLabel ? `${p.seatLabel} ` : ''}
+                      {p.name}
+                    </button>
+                  );
+                })
+              )}
             </div>
           )}
 

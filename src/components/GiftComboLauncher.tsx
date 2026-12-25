@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { getComboCashbackPct, UnifiedGiftItem } from '../data/giftCatalog';
+import { calculateGiftBreakdown, getComboCashbackPct, UnifiedGiftItem } from '../utils/rgnGiftRegistry';
+import { auth } from '../lib/firebase';
 import { LiveApi } from '../lib/realtimeClient';
+import { FirestoreService } from '../services/firestoreService';
 import { ServerUserRecord, UserProfile } from '../types';
 import { soundEngine } from '../utils/sound';
 import { GiftArtwork } from './GiftArtwork';
@@ -97,8 +99,9 @@ export const GiftComboLauncher: React.FC<GiftComboLauncherProps> = ({
 
   const handleComboTap = async () => {
     if (sending) return;
-    if (!playerToken) {
-      onNotify('Sign In Required', 'Please sign in to keep sending combo gifts.', 'security');
+    const canUseCloud = Boolean(auth.currentUser?.emailVerified);
+    if (!playerToken && !canUseCloud) {
+      onNotify('Sign In Required', 'Please sign in with Google to keep sending combo gifts.', 'security');
       setCombo(null);
       return;
     }
@@ -122,27 +125,118 @@ export const GiftComboLauncher: React.FC<GiftComboLauncherProps> = ({
     soundEngine.playClick();
 
     try {
-      const res = await LiveApi.sendVirtualGift(
-        {
-          fromUid: user.id,
+      let confirmedStreak = nextStreak;
+      if (playerToken) {
+        const res = await LiveApi.sendVirtualGift(
+          {
+            fromUid: user.id,
+            toUid: combo.toUid,
+            toName: combo.toName,
+            giftId: combo.gift.id,
+            giftName: combo.gift.name,
+            giftIcon: combo.gift.icon,
+            costCoins: combo.gift.costCoins,
+            charmBoost: combo.gift.charmBoost,
+            comboCount: 1,
+            flirtLine: combo.flirtLine,
+            roomId: combo.roomId,
+          },
+          playerToken
+        );
+
+        if (res.user) onApplyServerUser(res.user);
+        if (res.liveGiftEvent) emitLocalLiveGift(res.liveGiftEvent);
+        confirmedStreak = res.comboStreak || nextStreak;
+      } else {
+        const isSelf = !combo.toUid || combo.toUid === user.id;
+        const calc = calculateGiftBreakdown(
+          combo.gift.costCoins,
+          combo.gift.charmBoost,
+          1,
+          isSelf
+        );
+        const cloudRes = await FirestoreService.sendGiftViaFirestore({
+          user,
           toUid: combo.toUid,
           toName: combo.toName,
           giftId: combo.gift.id,
           giftName: combo.gift.name,
           giftIcon: combo.gift.icon,
-          costCoins: combo.gift.costCoins,
-          charmBoost: combo.gift.charmBoost,
-          comboCount: 1,
-          flirtLine: combo.flirtLine,
+          quantity: 1,
+          grossCost: calc.grossCost,
+          senderCashback: calc.senderCashback,
+          senderNetDeduct: calc.senderNetDeduct,
+          receiverCoins: calc.receiverCoins,
+          charmGain: calc.charmGain,
+          isPrivate: false,
           roomId: combo.roomId,
-        },
-        playerToken
-      );
+          flirtLine: combo.flirtLine,
+          comboStreak: nextStreak,
+        });
 
-      if (res.user) onApplyServerUser(res.user);
-      if (res.liveGiftEvent) emitLocalLiveGift(res.liveGiftEvent);
+        onApplyServerUser({
+          uid: user.id,
+          shortUserId: user.shortUserId,
+          fixedRoomId: user.fixedRoomId || '0001',
+          fixedGamingId: user.fixedGamingId || 'GM0001',
+          username: user.username,
+          name: user.name,
+          email: user.email || '',
+          avatarUrl: user.avatarUrl,
+          avatarFrame: user.avatarFrame,
+          equippedSkin: user.equippedSkin,
+          freeFireUid: user.freeFireUid,
+          pubgBgmiId: user.pubgBgmiId,
+          wePlayId: user.wePlayId,
+          payoutUpiId: user.payoutUpiId,
+          role: user.role === 'admin' ? 'admin' : 'user',
+          tier: user.tier,
+          membershipTier: user.membershipTier,
+          kycStatus: user.kycStatus,
+          approvalStatus: user.approvalStatus || 'approved',
+          coinsBalance: cloudRes.coinsBalanceAfter,
+          xp: cloudRes.xpAfter,
+          level: user.level,
+          charmPoints: cloudRes.charmPointsAfter,
+          activeness: cloudRes.activenessAfter,
+          gamesPlayed: user.gamesPlayed || 0,
+          gamesWon: user.gamesWon || 0,
+          winStreak: user.winStreak || 0,
+          joinedDate: user.joinedDate,
+          lastActiveAt: cloudRes.timestamp,
+          lastModuleUsed: 'Gift Combo',
+          totalActionsCount: 1,
+          privacyPrefs: user.privacyPrefs || {
+            showCity: true,
+            showBio: true,
+            showRoomId: true,
+            showGamingStats: true,
+          },
+        });
 
-      const confirmedStreak = res.comboStreak || nextStreak;
+        emitLocalLiveGift({
+          id: cloudRes.eventId,
+          giftId: combo.gift.id,
+          giftName: combo.gift.name,
+          giftIcon: combo.gift.icon,
+          category: combo.gift.category,
+          fromUid: user.id,
+          fromName: user.name,
+          toUid: combo.toUid,
+          toName: combo.toName,
+          quantity: 1,
+          comboStreak: nextStreak,
+          grossCost: calc.grossCost,
+          senderCashback: calc.senderCashback,
+          senderNetDeduct: calc.senderNetDeduct,
+          receiverCoins: calc.receiverCoins,
+          charmGain: calc.charmGain,
+          flirtLine: combo.flirtLine,
+          senderBalanceAfter: cloudRes.coinsBalanceAfter,
+          timestamp: cloudRes.timestamp,
+        });
+      }
+
       setCombo((curr) =>
         curr
           ? {

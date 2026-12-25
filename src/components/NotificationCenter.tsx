@@ -206,9 +206,16 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
           ))}
 
           {notifications.length === 0 && (
-            <div className="py-12 text-center text-slate-400 text-xs">
-              <Bell className="w-8 h-8 mx-auto mb-2 opacity-30" />
-              <p>No notifications yet. Live friend requests, match wins & gift combos appear here.</p>
+            <div className="py-12 px-4 text-center space-y-2">
+              <div className="w-12 h-12 mx-auto rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400">
+                <Bell className="w-6 h-6" />
+              </div>
+              <div className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
+                You&apos;re all caught up
+              </div>
+              <p className="text-[11px] text-slate-400 max-w-[240px] mx-auto leading-relaxed">
+                Send a gift, spin the daily Family Gashapon, or join a Voice Room to see live alerts here.
+              </p>
             </div>
           )}
         </div>

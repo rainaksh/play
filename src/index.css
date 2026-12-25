@@ -494,24 +494,24 @@ html.dark .page-atmosphere {
   }
   100% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
 }
 
 .page-stage-enter {
-  animation: pageStageIn 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: pageStageIn 240ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .section-stagger-1 {
-  animation: pageStageIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: pageStageIn 220ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .section-stagger-2 {
-  animation: pageStageIn 260ms cubic-bezier(0.16, 1, 0.3, 1) 50ms both;
+  animation: pageStageIn 260ms cubic-bezier(0.16, 1, 0.3, 1) 50ms backwards;
 }
 
 .section-stagger-3 {
-  animation: pageStageIn 300ms cubic-bezier(0.16, 1, 0.3, 1) 100ms both;
+  animation: pageStageIn 300ms cubic-bezier(0.16, 1, 0.3, 1) 100ms backwards;
 }
 
 .card-glow-surface {
@@ -623,7 +623,7 @@ html.dark .card-glow-surface:hover {
   }
   100% {
     opacity: 1;
-    transform: perspective(1400px) rotateY(0deg) scale(1);
+    transform: none;
   }
 }
 
@@ -671,7 +671,7 @@ html.dark .card-glow-surface:hover {
 
 .coin-flip-tab-settle {
   transform-style: preserve-3d;
-  animation: coinFlipTabSettle 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: coinFlipTabSettle 360ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .coin-flip-logo-burst {
