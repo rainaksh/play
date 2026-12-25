@@ -93,6 +93,10 @@ export function isGitHubPagesHost(): boolean {
   );
 }
 
+export function isStaticHostWithoutBackend(): boolean {
+  return isGitHubPagesHost() && !getApiBaseUrl();
+}
+
 export function getApiBaseUrl(): string {
   const envBase = (import.meta.env?.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
   if (typeof window !== 'undefined') {
@@ -151,7 +155,7 @@ class RealtimeHubClient {
   private pendingQueue: Array<{ type: string; payload: Record<string, unknown> }> = [];
 
   connect() {
-    if (typeof window === 'undefined' || this.destroyed) return;
+    if (typeof window === 'undefined' || this.destroyed || isStaticHostWithoutBackend()) return;
     if (
       this.ws &&
       (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)
@@ -319,6 +323,13 @@ async function jsonRequest<T>(
   url: string,
   options?: RequestInit & { timeoutMs?: number; retryTransient?: number }
 ): Promise<T> {
+  if (isStaticHostWithoutBackend() && !/^https?:\/\//i.test(url)) {
+    const err = new Error(
+      'GitHub Pages static mode active hai — live backend actions ke liye server URL connect karein.'
+    ) as Error & { code?: string };
+    err.code = 'BACKEND_UNREACHABLE';
+    throw err;
+  }
   const { timeoutMs = 15000, retryTransient = 0, signal, ...fetchOptions } = options || {};
   const customHeaders = (fetchOptions.headers || {}) as Record<string, string>;
   const activePlayerTok = realtimeHub.getToken();
@@ -588,6 +599,13 @@ export const LiveApi = {
         };
       }
   > {
+    if (isStaticHostWithoutBackend()) {
+      const err = new Error(
+        'GitHub Pages static hosting par ID/Password login direct nahi chalta — live login ke liye Render server URL connect karein ya Render link use karein.'
+      ) as Error & { status?: number; code?: string };
+      err.code = 'BACKEND_UNREACHABLE';
+      throw err;
+    }
     let attempt = 0;
     let res: Response | null = null;
     while (attempt <= 1) {
@@ -648,7 +666,7 @@ export const LiveApi = {
         !data?.error;
       const err = new Error(
         isMissingBackend
-          ? `Live login server abhi offline hai (HTTP ${res.status}). Kripya thodi der baad dobara try karein.`
+          ? 'Live login server abhi start ho raha hai ya connect nahi hai. Kripya thodi der baad dobara try karein.'
           : data?.error || `Login failed (${res.status})`
       ) as Error & {
         status?: number;
