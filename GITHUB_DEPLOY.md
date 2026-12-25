@@ -1,19 +1,20 @@
-# 100% FREE Auto-Deploy Shortcut — RAINAKSH GAMING NETWORK (RGN)
+# Live Public Links — RAINAKSH GAMING NETWORK (RGN)
 
-Sabse aasaan aur automatic free setup (**₹0 / No Credit Card**): ek hi link par **Frontend + Live API + WebSocket + Admin ID/Password Login** sab kuch auto chalta hai!
+Pura setup **100% Free** aur **Bina Google Login** ke live hai!
 
 ---
 
-## Shortcut (Recommended — 2 Minute Ek Baar Setup, Phir Sab Auto!)
-1. AI Studio ke **GitHub** button se ye repo push karein (`main` branch).
-2. [render.com](https://render.com) par GitHub se free login karein (no card).
-3. **New → Blueprint** choose karein → apna yahi GitHub repo select karein.
-   - `render.yaml` (`plan: free`, `autoDeploy: true`) automatically **Frontend + Live API + Voice WebSocket + Session Secrets** sab set kar dega!
-4. Sirf **`ADMIN_LOGIN_PASSWORD`** box me apna Admin password daal kar **Apply / Deploy** daba dein.
-5. Done! Jo **`https://rainaksh-gaming-network-api.onrender.com`** (ya aapka assigned `*.onrender.com`) public link milega:
-   - **Bina Google login** ke kisi bhi mobile/PC par seedha open hoga.
-   - **Admin Panel (`RAINAKSH` ID + Password)**, Players, Payments Desk, Voice Rooms, aur Slider sab live error-free chalega.
-   - **Auto-Sync:** Jab bhi aap GitHub par naya code push karenge, Render **automatically** redeploy kar dega!
+## Live Working Links
+- **All-in-One Public Link (Frontend + Live API + WebSocket + Admin Panel):**
+  `https://rainaksh-gaming-network-api.onrender.com`
+- **GitHub Pages Public Link (Auto-connected to Render API):**
+  `https://rainaksh.github.io/play/`
 
-> **Optional (Agar aap `https://rainaksh.github.io/play/` par bhi wahi live API chalana chahein):**
-> GitHub Repo → **Settings → Secrets and variables → Actions → Variables** me `VITE_API_BASE_URL` = aapka Render URL ek baar paste kar dein. Uske baad har push par GitHub Pages aur Render API dono automatically sync rahenge.
+---
+
+## Auto-Sync System
+- GitHub Pages (`rainaksh.github.io/play/`) aur `.github/workflows/deploy.yml` dono automatically `https://rainaksh-gaming-network-api.onrender.com` se connected hain.
+- Jab bhi aap naya code GitHub par push karenge:
+  1. **Render** (`autoDeploy: true`) automatically live server & frontend update kar dega.
+  2. **GitHub Pages** (`dist/` + `docs/` + GitHub Actions) bhi automatically update ho jaayega.
+- **Note:** Render free tier 15 minute idle rehne par sleep ho sakta hai — pehli request par ~20–40 second lag sakte hain, uske baad sab instant chalta hai.

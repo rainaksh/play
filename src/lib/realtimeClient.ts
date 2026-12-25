@@ -65,7 +65,7 @@ export interface RoomSnapshot {
 
 export type WsMessageHandler = (msg: { type: string; payload: unknown }) => void;
 
-const DEFAULT_GITHUB_LIVE_BACKEND_URL = '';
+const DEFAULT_GITHUB_LIVE_BACKEND_URL = 'https://rainaksh-gaming-network-api.onrender.com';
 
 const TRUSTED_API_HOST_PATTERNS: RegExp[] = [
   /\.run\.app$/i,
@@ -621,7 +621,7 @@ export const LiveApi = {
             },
             body: JSON.stringify(payload),
           },
-          15000
+          30000
         );
         if (isTransientNetworkStatus(res.status) && attempt === 0) {
           attempt += 1;
