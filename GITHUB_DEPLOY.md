@@ -1,27 +1,19 @@
-# 100% FREE Live Deployment Guide — RAINAKSH GAMING NETWORK (RGN)
+# 100% FREE Auto-Deploy Shortcut — RAINAKSH GAMING NETWORK (RGN)
 
-Pura setup **₹0 / $0 (100% Free)** me chalta hai — koi paid publish ya credit card zaroori nahi.
-
----
-
-## 1. Live Working Preview Links
-- **Live Development App (Full Backend + Admin Panel):**
-  `https://ais-dev-jgsstesqltnihpbzijen45-933559967706.asia-southeast1.run.app`
-- **Shared App Link:**
-  `https://ais-pre-jgsstesqltnihpbzijen45-933559967706.asia-southeast1.run.app`
-- **GitHub Pages Site:**
-  `https://rainaksh.github.io`
+Sabse aasaan aur automatic free setup (**₹0 / No Credit Card**): ek hi link par **Frontend + Live API + WebSocket + Admin ID/Password Login** sab kuch auto chalta hai!
 
 ---
 
-## 2. GitHub Pages par Admin Panel ID + Password Login (100% Free Permanent Setup)
-GitHub Pages sirf static frontend host karta hai, isliye **Admin ID + Password login, Players Management, Payments Desk, Voice Rooms, aur Live Alerts** ke liye Express backend ko **Render.com Free Tier** par deploy karein:
+## Shortcut (Recommended — 2 Minute Ek Baar Setup, Phir Sab Auto!)
+1. AI Studio ke **GitHub** button se ye repo push karein (`main` branch).
+2. [render.com](https://render.com) par GitHub se free login karein (no card).
+3. **New → Blueprint** choose karein → apna yahi GitHub repo select karein.
+   - `render.yaml` (`plan: free`, `autoDeploy: true`) automatically **Frontend + Live API + Voice WebSocket + Session Secrets** sab set kar dega!
+4. Sirf **`ADMIN_LOGIN_PASSWORD`** box me apna Admin password daal kar **Apply / Deploy** daba dein.
+5. Done! Jo **`https://rainaksh-gaming-network-api.onrender.com`** (ya aapka assigned `*.onrender.com`) public link milega:
+   - **Bina Google login** ke kisi bhi mobile/PC par seedha open hoga.
+   - **Admin Panel (`RAINAKSH` ID + Password)**, Players, Payments Desk, Voice Rooms, aur Slider sab live error-free chalega.
+   - **Auto-Sync:** Jab bhi aap GitHub par naya code push karenge, Render **automatically** redeploy kar dega!
 
-1. Is repo ko GitHub par push karein (`main` branch).
-2. [render.com](https://render.com) par free account banayein (no credit card).
-3. **New → Blueprint** choose karke yahi GitHub repo select karein (`render.yaml` already ready hai, `plan: free`).
-4. Environment variable **`ADMIN_LOGIN_PASSWORD`** me apna strong admin password set karein.
-5. Deploy hone ke baad milne wala free URL (e.g. `https://rainaksh-gaming-network-api.onrender.com`) copy karein.
-6. GitHub Repo **Settings → Secrets and variables → Actions → Variables** me **`VITE_API_BASE_URL`** variable banakar wo Render URL paste karein.
-7. GitHub Repo **Settings → Pages** me koi bhi mode (**GitHub Actions**, ya **Deploy from a branch → `main` / `/docs`**, ya **`/root`**) choose karein — repo dobara push karte hi sabhi systems live chalenge!
-   - **Important:** **Firebase Console** (`ai-studio-applet-webapp-88e4d`) → **Authentication → Settings → Authorized domains** me `rainaksh.github.io` add rakhna zaroori hai taaki Gift Wall aur Family Club Firestore sync bina error ke chale.
+> **Optional (Agar aap `https://rainaksh.github.io` par bhi wahi live API chalana chahein):**
+> GitHub Repo → **Settings → Secrets and variables → Actions → Variables** me `VITE_API_BASE_URL` = aapka Render URL ek baar paste kar dein. Uske baad har push par GitHub Pages aur Render API dono automatically sync rahenge.
