@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import rgnLogoImg from '../assets/images/rgn_emblem_badge_1797654196273.jpg';
+import rgnLogoImg from '../assets/images/rgn_emblem_badge_1797654196273.webp';
 
 interface BrandLogoProps {
   brandName?: string;

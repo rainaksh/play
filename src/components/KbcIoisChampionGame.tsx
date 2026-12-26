@@ -23,7 +23,7 @@ import {
   VolumeX,
   XCircle,
 } from 'lucide-react';
-import kbcStudioStageImg from '../assets/images/kbc_studio_hotseat_stage_1796922000894.jpg';
+import kbcStudioStageImg from '../assets/images/kbc_studio_hotseat_stage_1796922000894.webp';
 import { KbcQuestion, KbcQuizMode, UserProfile } from '../types';
 import { LiveApi } from '../lib/realtimeClient';
 import { soundEngine } from '../utils/sound';

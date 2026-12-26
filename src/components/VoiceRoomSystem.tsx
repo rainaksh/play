@@ -31,7 +31,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import stageMidnightBg from '../assets/images/voice_party_stage_1796489929679.jpg';
+import stageMidnightBg from '../assets/images/voice_party_stage_1796489929679.webp';
 import type {
   LiveRoomSeat,
   ServerUserRecord,

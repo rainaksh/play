@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import rgnLogoImg from '../assets/images/rgn_emblem_badge_1797654196273.jpg';
+import rgnLogoImg from '../assets/images/rgn_emblem_badge_1797654196273.webp';
 
 const COIN_FLIP_EVENT = 'iois:coin-flip-burst';
 

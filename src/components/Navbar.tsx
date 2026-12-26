@@ -34,6 +34,7 @@ import type { ArenaGameTab } from './GamingArena';
 import type { AuthModalTab } from './AuthModal';
 import { BrandLogo } from './BrandLogo';
 import { resolvePlayerAvatar } from '../services/storage';
+import { HiddenServerStatusButton } from './ServerWakeupBanner';
 
 interface NavbarProps {
   activeTab: string;
@@ -316,6 +317,8 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
+
+            <HiddenServerStatusButton isDarkChrome={isDarkChrome} />
 
             {isPlayerLoggedIn && (
               <button

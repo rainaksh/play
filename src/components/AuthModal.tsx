@@ -35,12 +35,13 @@ import { translations } from '../utils/i18n';
 import { auth } from '../lib/firebase';
 import { FirestoreService } from '../services/firestoreService';
 import { LiveApi } from '../lib/realtimeClient';
+import { emitServerAwake, emitServerWakeupNeeded } from './ServerWakeupBanner';
 import {
   clearPendingRegistration,
   savePendingRegistration,
 } from '../lib/sessionRecovery';
 import { soundEngine } from '../utils/sound';
-import rgnLogoImg from '../assets/images/rgn_emblem_badge_1797654196273.jpg';
+import rgnLogoImg from '../assets/images/rgn_emblem_badge_1797654196273.webp';
 import { resolvePlayerAvatar } from '../services/storage';
 
 export type AuthModalTab =
@@ -509,6 +510,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         password: passAttempt,
       });
       if (res.ok) {
+        emitServerAwake();
         setLoginPassword('');
         setShowLoginPassword(false);
         onPlayerAuthenticated(res.user, res.token, res.adminToken, res.clientPrefs);
@@ -520,7 +522,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         setAuthError(res.error || 'Invalid User ID or password.');
       }
     } catch (err) {
-      const status = (err as { status?: number } | null)?.status;
+      const typed = err as { status?: number; code?: string } | null;
+      const status = typed?.status;
+      if (
+        typed?.code === 'BACKEND_UNREACHABLE' ||
+        status === 502 ||
+        status === 503 ||
+        status === 504 ||
+        (err instanceof TypeError && /fetch/i.test(err.message))
+      ) {
+        emitServerWakeupNeeded();
+      }
       // Clear password only when server rejects credentials, not on slow-network drops/timeouts
       if (status === 401 || status === 403) {
         setLoginPassword('');
@@ -980,9 +992,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     autoCapitalize="characters"
                     spellCheck={false}
                     value={loginUserId}
-                    onChange={(e) =>
-                      setLoginUserId(e.target.value.toUpperCase().replace(/\s+/g, '').slice(0, 24))
-                    }
+                    onChange={(e) => {
+                      if (authError) setAuthError(null);
+                      setLoginUserId(e.target.value.toUpperCase().replace(/\s+/g, '').slice(0, 24));
+                    }}
                     placeholder="Enter your User ID"
                     className="rgn-auth-input w-full min-h-[46px] pl-10 pr-3.5 py-2.5 text-base sm:text-sm font-mono uppercase rounded-xl"
                   />
@@ -1005,7 +1018,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     required
                     autoComplete="current-password"
                     value={loginPassword}
-                    onChange={(e) => setLoginPassword(e.target.value)}
+                    onChange={(e) => {
+                      if (authError) setAuthError(null);
+                      setLoginPassword(e.target.value);
+                    }}
                     placeholder="Enter password"
                     className="rgn-auth-input w-full min-h-[46px] pl-10 pr-11 py-2.5 text-base sm:text-sm rounded-xl"
                   />
@@ -1620,7 +1636,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5 text-xs font-extrabold text-white">
-                      <span className="truncate">{isPlayerLoggedIn ? user.name : 'Guest Preview'}</span>
+                      {isPlayerLoggedIn && (
+                        <span className="truncate">{user.name}</span>
+                      )}
                       {(user.approvalStatus === 'approved' || user.kycStatus === 'verified') && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
                           <ShieldCheck className="w-3 h-3" />

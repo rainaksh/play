@@ -608,7 +608,11 @@ export const LiveApi = {
     }
     let attempt = 0;
     let res: Response | null = null;
-    while (attempt <= 1) {
+    const isRemote = isGitHubPagesHost() || isCrossOriginApi();
+    const timeoutMs = isRemote ? 60000 : 30000;
+    const retryDelays = isRemote ? [2000, 4000, 6000] : [450, 1000];
+    const maxRetries = retryDelays.length;
+    while (attempt <= maxRetries) {
       try {
         res = await fetchWithTimeout(
           resolveApiUrl('/api/auth/login'),
@@ -621,34 +625,37 @@ export const LiveApi = {
             },
             body: JSON.stringify(payload),
           },
-          30000
+          timeoutMs
         );
-        if (isTransientNetworkStatus(res.status) && attempt === 0) {
+        if (isTransientNetworkStatus(res.status) && attempt < maxRetries) {
+          await new Promise((r) => setTimeout(r, retryDelays[attempt] || 2000));
           attempt += 1;
-          await new Promise((r) => setTimeout(r, 350));
           continue;
         }
         break;
       } catch (err) {
-        if (attempt === 0) {
+        if (attempt < maxRetries) {
+          await new Promise((r) => setTimeout(r, retryDelays[attempt] || 2000));
           attempt += 1;
-          await new Promise((r) => setTimeout(r, 350));
           continue;
         }
-        if (isGitHubPagesHost() || isCrossOriginApi()) {
-          const netErr = new Error(
-            'Live login server abhi connect nahi ho raha hai. Kripya thodi der baad dobara try karein.'
-          ) as Error & { status?: number; code?: string };
-          netErr.code = 'BACKEND_UNREACHABLE';
-          throw netErr;
-        }
-        throw err instanceof Error
-          ? err
-          : new Error('Unable to reach server. Please check your internet and try again.');
+        const netErr = new Error(
+          isRemote
+            ? 'Live login server abhi connect nahi ho raha hai. Kripya thodi der baad dobara try karein.'
+            : err instanceof Error
+              ? err.message
+              : 'Unable to reach server. Please check your internet and try again.'
+        ) as Error & { status?: number; code?: string };
+        netErr.code = 'BACKEND_UNREACHABLE';
+        throw netErr;
       }
     }
     if (!res) {
-      throw new Error('Unable to reach server. Please check your internet and try again.');
+      const err = new Error(
+        'Unable to reach server. Please check your internet and try again.'
+      ) as Error & { status?: number; code?: string };
+      err.code = 'BACKEND_UNREACHABLE';
+      throw err;
     }
     const data = await res.json().catch(() => ({}));
     if (res.status === 428 && data?.requiresInitialPassword) {
@@ -660,10 +667,12 @@ export const LiveApi = {
       };
     }
     if (!res.ok) {
+      const isGatewayError = isTransientNetworkStatus(res.status) && !data?.error;
       const isMissingBackend =
-        (res.status === 404 || res.status === 405 || res.status === 502 || res.status === 503) &&
-        (isGitHubPagesHost() || isCrossOriginApi()) &&
-        !data?.error;
+        isGatewayError ||
+        ((res.status === 404 || res.status === 405) &&
+          (isGitHubPagesHost() || isCrossOriginApi()) &&
+          !data?.error);
       const err = new Error(
         isMissingBackend
           ? 'Live login server abhi start ho raha hai ya connect nahi hai. Kripya thodi der baad dobara try karein.'
@@ -896,6 +905,18 @@ export const LiveApi = {
       bestWinStreak: number;
       voiceRoomSeconds: number;
       claimedMissionIds: string[];
+      dailyStreakState: {
+        currentDay: number;
+        lastClaimDate: string;
+        totalClaimedDays: number;
+      };
+      referralState: {
+        appliedCode: string;
+        appliedAt: string;
+        invitesSharedCount: number;
+        claimedMilestoneIds: string[];
+      };
+      claimedAchievementIds: string[];
       equippedTitle: string;
       claimReason: string;
       taskMeta: { title: string; rewardCoins: number; rewardXp: number; activenessGain: number };

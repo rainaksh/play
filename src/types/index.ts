@@ -107,6 +107,22 @@ export interface UserProfile {
   membershipActivatedAt?: string;
   payoutUpiId?: string;
   firstRechargeClaimed?: boolean;
+  dailyStreakState?: DailyStreakSyncState;
+  referralState?: ReferralSyncState;
+  claimedAchievementIds?: string[];
+}
+
+export interface DailyStreakSyncState {
+  currentDay: number;
+  lastClaimDate: string;
+  totalClaimedDays: number;
+}
+
+export interface ReferralSyncState {
+  appliedCode: string;
+  appliedAt: string;
+  invitesSharedCount: number;
+  claimedMilestoneIds: string[];
 }
 
 export type MembershipTier = 'FREE' | 'VIP' | 'PREMIUM';
@@ -292,6 +308,9 @@ export interface ServerUserRecord {
   membershipActivatedAt?: string;
   payoutUpiId?: string;
   firstRechargeClaimed?: boolean;
+  dailyStreakState?: DailyStreakSyncState;
+  referralState?: ReferralSyncState;
+  claimedAchievementIds?: string[];
 }
 
 export interface GiftWallSummary {

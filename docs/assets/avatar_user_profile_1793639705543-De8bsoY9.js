@@ -1,0 +1,1 @@
+var e=new URL(`avatar_user_profile_1793639705543-BVvbHLJB.webp`,import.meta.url).href;export{e as t};

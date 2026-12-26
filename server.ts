@@ -120,6 +120,18 @@ export interface ServerUserRecord {
   bestWinStreak?: number;
   voiceRoomSeconds?: number;
   claimedMissionIds?: string[];
+  dailyStreakState?: {
+    currentDay: number;
+    lastClaimDate: string;
+    totalClaimedDays: number;
+  };
+  referralState?: {
+    appliedCode: string;
+    appliedAt: string;
+    invitesSharedCount: number;
+    claimedMilestoneIds: string[];
+  };
+  claimedAchievementIds?: string[];
   equippedTitle?: string;
   equippedBadge?: string;
   gender?: string;
@@ -4163,6 +4175,9 @@ async function startServer() {
       bestWinStreak,
       voiceRoomSeconds,
       claimedMissionIds,
+      dailyStreakState,
+      referralState,
+      claimedAchievementIds,
       equippedTitle,
       ownedRingIds,
       equippedRingId,
@@ -4239,6 +4254,75 @@ async function startServer() {
     if (Array.isArray(claimedMissionIds)) {
       rec.claimedMissionIds = Array.from(
         new Set(claimedMissionIds.map((v) => String(v).slice(0, 40)))
+      ).slice(0, 60);
+    }
+    if (dailyStreakState && typeof dailyStreakState === 'object') {
+      const ds = dailyStreakState as Record<string, unknown>;
+      const prevDs = rec.dailyStreakState || {
+        currentDay: 0,
+        lastClaimDate: '',
+        totalClaimedDays: 0,
+      };
+      const rawDate = typeof ds.lastClaimDate === 'string' ? ds.lastClaimDate.trim() : '';
+      const validDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : '';
+      const incomingDay = Math.max(0, Math.min(7, Math.floor(Number(ds.currentDay) || 0)));
+      const incomingTotal = Math.max(0, Math.floor(Number(ds.totalClaimedDays) || 0));
+      const nextDate =
+        validDate && (!prevDs.lastClaimDate || validDate >= prevDs.lastClaimDate)
+          ? validDate
+          : prevDs.lastClaimDate;
+      const nextDay =
+        validDate && (!prevDs.lastClaimDate || validDate >= prevDs.lastClaimDate)
+          ? incomingDay
+          : prevDs.currentDay;
+      rec.dailyStreakState = {
+        currentDay: nextDay,
+        lastClaimDate: nextDate,
+        totalClaimedDays: Math.max(prevDs.totalClaimedDays || 0, incomingTotal),
+      };
+    }
+    if (referralState && typeof referralState === 'object') {
+      const rf = referralState as Record<string, unknown>;
+      const prevRf = rec.referralState || {
+        appliedCode: rec.referredBy || '',
+        appliedAt: '',
+        invitesSharedCount: 0,
+        claimedMilestoneIds: [],
+      };
+      const rawCode =
+        typeof rf.appliedCode === 'string'
+          ? rf.appliedCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24)
+          : '';
+      const ownCode = String(rec.shortUserId || '').trim().toUpperCase();
+      const canApplyCode = Boolean(
+        !prevRf.appliedCode && rawCode.length >= 3 && rawCode !== ownCode
+      );
+      const nextAppliedCode = canApplyCode ? rawCode : prevRf.appliedCode;
+      const nextAppliedAt = canApplyCode
+        ? typeof rf.appliedAt === 'string' && rf.appliedAt
+          ? rf.appliedAt.slice(0, 40)
+          : new Date().toISOString()
+        : prevRf.appliedAt;
+      const incomingShares = Math.max(0, Math.floor(Number(rf.invitesSharedCount) || 0));
+      const incomingMilestones = Array.isArray(rf.claimedMilestoneIds)
+        ? rf.claimedMilestoneIds.map((v) => String(v).slice(0, 40))
+        : [];
+      rec.referralState = {
+        appliedCode: nextAppliedCode,
+        appliedAt: nextAppliedAt,
+        invitesSharedCount: Math.max(prevRf.invitesSharedCount || 0, incomingShares),
+        claimedMilestoneIds: Array.from(
+          new Set([...(prevRf.claimedMilestoneIds || []), ...incomingMilestones])
+        ).slice(0, 30),
+      };
+      if (canApplyCode && !rec.referredBy) {
+        rec.referredBy = nextAppliedCode;
+      }
+    }
+    if (Array.isArray(claimedAchievementIds)) {
+      const incomingIds = claimedAchievementIds.map((v) => String(v).slice(0, 40));
+      rec.claimedAchievementIds = Array.from(
+        new Set([...(rec.claimedAchievementIds || []), ...incomingIds])
       ).slice(0, 60);
     }
     if (typeof equippedTitle === 'string' && equippedTitle.trim()) {

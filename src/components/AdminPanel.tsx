@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Activity,
   ArrowUpDown,
   Ban,
+  BarChart3,
   Calendar,
   Check,
   CheckCircle2,
@@ -17,10 +18,12 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   Gamepad2,
   Image as ImageIcon,
   KeyRound,
   Lock,
+  Megaphone,
   Plus,
   RefreshCw,
   Search,
@@ -51,6 +54,10 @@ import {
 } from '../services/storage';
 import { LiveApi, realtimeHub } from '../lib/realtimeClient';
 import { soundEngine } from '../utils/sound';
+
+const AdminAnalyticsCharts = lazy(() =>
+  import('./AdminAnalyticsCharts').then((m) => ({ default: m.AdminAnalyticsCharts }))
+);
 
 interface AdminPanelProps {
   language: SupportedLanguage;
@@ -110,12 +117,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   isMasterOwner = false,
 }) => {
   const [activeTab, setActiveTab] = useState<
-    'slider_gaming' | 'users' | 'payments_desk' | 'recovery_requests' | 'activity'
+    'slider_gaming' | 'analytics' | 'users' | 'payments_desk' | 'recovery_requests' | 'activity'
   >('slider_gaming');
   const tabContentRef = useRef<HTMLDivElement | null>(null);
 
   const openAdminTab = (
-    tab: 'slider_gaming' | 'users' | 'payments_desk' | 'recovery_requests' | 'activity'
+    tab: 'slider_gaming' | 'analytics' | 'users' | 'payments_desk' | 'recovery_requests' | 'activity'
   ) => {
     setActiveTab(tab);
     if (typeof window !== 'undefined') {
@@ -156,6 +163,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     null | 'players' | 'kyc' | 'coin_requests' | 'slider' | 'activity'
   >(null);
   const [userSortOrder, setUserSortOrder] = useState<'oldest' | 'newest'>('oldest');
+  const [selectedUserUids, setSelectedUserUids] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkBonusAmount, setBulkBonusAmount] = useState<number>(100);
+  const [bulkProgressText, setBulkProgressText] = useState<string | null>(null);
   const [inspectUser, setInspectUser] = useState<ServerUserRecord | null>(null);
   const [userSearch, setUserSearch] = useState('');
   const [userFilter, setUserFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
@@ -735,6 +746,110 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const csvCell = (val: unknown): string => {
+    let s = val === null || val === undefined ? '' : String(val);
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    return `"${s.replace(/"/g, '""')}"`;
+  };
+
+  const downloadCsv = (filename: string, headers: string[], rows: unknown[][]) => {
+    const lines = [headers.map(csvCell).join(','), ...rows.map((r) => r.map(csvCell).join(','))];
+    const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+    soundEngine.playClick();
+  };
+
+  const handleExportUsersCsv = () => {
+    downloadCsv(
+      `rgn-players-${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        'Short ID',
+        'Name',
+        'Username',
+        'Email',
+        'Room ID',
+        'Gaming ID',
+        'Role',
+        'Tier',
+        'Membership',
+        'Approval',
+        'KYC',
+        'Gold Coins',
+        'XP',
+        'Level',
+        'Charm',
+        'Games Played',
+        'Games Won',
+        'Referred By',
+        'Joined Date',
+        'Last Active',
+      ],
+      serverUsers.map((u) => [
+        u.shortUserId,
+        u.name,
+        u.username || '',
+        u.email,
+        u.fixedRoomId,
+        u.fixedGamingId,
+        u.role,
+        u.tier,
+        u.membershipTier || 'FREE',
+        u.approvalStatus || 'pending',
+        u.kycStatus,
+        u.coinsBalance,
+        u.xp,
+        u.level,
+        u.charmPoints,
+        u.gamesPlayed,
+        u.gamesWon,
+        u.referredBy || '',
+        u.joinedDate,
+        u.lastActiveAt,
+      ])
+    );
+  };
+
+  const handleExportOrdersCsv = () => {
+    downloadCsv(
+      `rgn-upi-orders-${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        'Order ID',
+        'Player Name',
+        'Short ID',
+        'Email',
+        'Plan Title',
+        'Category',
+        'Amount (INR)',
+        'Status',
+        'UTR Number',
+        'UPI App',
+        'Created At',
+        'Verified At',
+        'Admin Note',
+      ],
+      filteredPaymentOrders.map((o) => [
+        o.orderId,
+        o.playerName,
+        o.shortUserId,
+        o.playerEmail,
+        o.planTitle,
+        o.category,
+        o.amountInr,
+        o.status,
+        o.utrNumber || '',
+        o.payerUpiApp || '',
+        o.createdAt,
+        o.verifiedAt || '',
+        o.adminNote || o.rejectionReason || '',
+      ])
+    );
+  };
+
   const formatJoinDate = (iso?: string) => {
     if (!iso) return 'N/A';
     const d = new Date(iso);
@@ -858,6 +973,106 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
+  const toggleSelectUser = (uid: string) => {
+    setSelectedUserUids((prev) =>
+      prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid]
+    );
+  };
+
+  const toggleSelectAllVisible = () => {
+    const visibleIds = filteredUsers.map((u) => u.uid);
+    const allSelected =
+      visibleIds.length > 0 && visibleIds.every((id) => selectedUserUids.includes(id));
+    if (allSelected) {
+      setSelectedUserUids((prev) => prev.filter((id) => !visibleIds.includes(id)));
+    } else {
+      setSelectedUserUids((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  };
+
+  const handleBulkApproveSelected = async () => {
+    if (!adminToken || selectedUserUids.length === 0 || bulkBusy) return;
+    const targets = serverUsers.filter(
+      (u) => selectedUserUids.includes(u.uid) && u.approvalStatus !== 'approved'
+    );
+    if (targets.length === 0) {
+      setUserNotice('All selected players are already approved.');
+      return;
+    }
+    setBulkBusy(true);
+    setUserError(null);
+    setUserNotice(null);
+    let done = 0;
+    let failed = 0;
+    for (const target of targets) {
+      setBulkProgressText(`Approving ${done + 1}/${targets.length}...`);
+      try {
+        const res = await LiveApi.moderateUser(adminToken, target.uid, 'approved');
+        setServerUsers((prev) =>
+          prev.map((item) => (item.uid === target.uid ? res.user : item))
+        );
+        done += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    setBulkProgressText(null);
+    setBulkBusy(false);
+    setSelectedUserUids([]);
+    soundEngine.playCashSound();
+    setUserNotice(
+      `Bulk approved ${done} player${done === 1 ? '' : 's'}${
+        failed > 0 ? ` (${failed} failed)` : ''
+      }!`
+    );
+  };
+
+  const handleBulkBonusDrop = async () => {
+    if (!adminToken || selectedUserUids.length === 0 || bulkBusy) return;
+    const amount = Math.max(0, Math.floor(Number(bulkBonusAmount) || 0));
+    if (amount <= 0) {
+      setUserError('Enter a valid bonus coin amount greater than 0.');
+      return;
+    }
+    const targets = serverUsers.filter((u) => selectedUserUids.includes(u.uid));
+    if (targets.length === 0) return;
+    setBulkBusy(true);
+    setUserError(null);
+    setUserNotice(null);
+    let done = 0;
+    let failed = 0;
+    for (const target of targets) {
+      setBulkProgressText(`Sending +${amount} coins (${done + 1}/${targets.length})...`);
+      try {
+        const res = await LiveApi.adminTransferCoins(adminToken, {
+          targetIdentifier: target.uid,
+          amountCoins: amount,
+          action: 'credit',
+          inrReceived: 0,
+          note: 'Admin Bulk Bonus Drop',
+          grantFirstRechargeBonus: false,
+        });
+        if (res?.user) {
+          setServerUsers((prev) =>
+            prev.map((item) => (item.uid === target.uid ? res.user : item))
+          );
+        }
+        done += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    setBulkProgressText(null);
+    setBulkBusy(false);
+    setSelectedUserUids([]);
+    soundEngine.playCashSound();
+    setUserNotice(
+      `Bonus drop complete: +${amount} Gold Coins sent to ${done} player${
+        done === 1 ? '' : 's'
+      }${failed > 0 ? ` (${failed} failed)` : ''}!`
+    );
+  };
+
   const handleDirectCoinTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!adminToken) return;
@@ -948,6 +1163,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loadingDash ? 'animate-spin' : ''}`} />
             <span>{loadingDash ? 'Syncing...' : 'Refresh Live Sync'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportUsersCsv}
+            className="iois-btn bg-cyan-600 hover:bg-cyan-500 text-white"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>Export CSV</span>
           </button>
           <button
             type="button"
@@ -1091,6 +1314,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       <div className="flex flex-wrap gap-2">
         {[
           { id: 'slider_gaming', label: 'Slider & Gaming Controls', icon: ImageIcon },
+          { id: 'analytics', label: 'Live Analytics Charts', icon: BarChart3 },
           { id: 'users', label: `Players, Verify & Profiles (${serverUsers.length})`, icon: Users },
           {
             id: 'payments_desk',
@@ -1353,19 +1577,66 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             )}
 
             <div className="space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Top Announcement Banner
-                </label>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                    <Megaphone className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>Live Broadcast Banner (All Players)</span>
+                  </label>
+                  {configDraft.announcementBanner && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfigDraft((prev) => ({ ...prev, announcementBanner: '' }))
+                      }
+                      className="text-[11px] font-bold text-rose-500 hover:underline"
+                    >
+                      Clear Banner
+                    </button>
+                  )}
+                </div>
                 <input
                   type="text"
                   value={configDraft.announcementBanner}
                   onChange={(e) =>
                     setConfigDraft((prev) => ({ ...prev, announcementBanner: e.target.value }))
                   }
-                  placeholder="Optional live ticker message for all players..."
+                  placeholder="Optional live broadcast message for all players..."
                   className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
                 />
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    {
+                      label: '2x XP Event',
+                      text: '🔥 Double XP Weekend is LIVE! Play Arena matches now to level up 2x faster.',
+                    },
+                    {
+                      label: 'Invite Bonus',
+                      text: '🎁 Invite friends using your Refer & Earn link & unlock up to +850 Bonus Gold Coins!',
+                    },
+                    {
+                      label: 'UPI Instant',
+                      text: '⚡ Instant Gold Shop UPI verification active — recharge & claim First Recharge Bonus!',
+                    },
+                  ].map((tpl) => (
+                    <button
+                      key={tpl.label}
+                      type="button"
+                      onClick={() =>
+                        setConfigDraft((prev) => ({ ...prev, announcementBanner: tpl.text }))
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-emerald-500/20 border border-slate-200 dark:border-slate-700 text-[10px] font-bold text-slate-700 dark:text-slate-300 transition-colors"
+                    >
+                      + {tpl.label}
+                    </button>
+                  ))}
+                </div>
+                {configDraft.announcementBanner.trim() && (
+                  <div className="rounded-xl bg-slate-900 text-emerald-300 px-3 py-2 text-[11px] font-medium flex items-center gap-2 border border-emerald-500/30">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                    <span className="truncate">{configDraft.announcementBanner}</span>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -1520,6 +1791,77 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           )}
 
+          {filteredUsers.length > 0 && (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-800/70 p-2.5 sm:p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
+              <label className="inline-flex items-center gap-2 font-bold text-slate-700 dark:text-slate-200 cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={
+                    filteredUsers.length > 0 &&
+                    filteredUsers.every((u) => selectedUserUids.includes(u.uid))
+                  }
+                  onChange={toggleSelectAllVisible}
+                  className="w-4 h-4 accent-emerald-600 rounded"
+                />
+                <span>
+                  Select All Visible ({filteredUsers.length})
+                  {selectedUserUids.length > 0 && (
+                    <span className="ml-1.5 text-emerald-600 dark:text-emerald-400">
+                      · {selectedUserUids.length} selected
+                    </span>
+                  )}
+                </span>
+              </label>
+
+              {selectedUserUids.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {bulkProgressText && (
+                    <span className="text-[11px] font-bold text-amber-600 dark:text-amber-300 animate-pulse">
+                      {bulkProgressText}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={bulkBusy}
+                    onClick={() => void handleBulkApproveSelected()}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold inline-flex items-center gap-1 disabled:opacity-60"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Bulk Approve</span>
+                  </button>
+                  <div className="inline-flex items-center gap-1 bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 pl-2">
+                    <Coins className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                    <input
+                      type="number"
+                      min={1}
+                      max={100000}
+                      value={bulkBonusAmount}
+                      onChange={(e) => setBulkBonusAmount(Number(e.target.value) || 0)}
+                      aria-label="Bulk bonus coin amount"
+                      className="w-16 bg-transparent text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() => void handleBulkBonusDrop()}
+                      className="px-2.5 py-1 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[11px] disabled:opacity-60"
+                    >
+                      Drop Bonus
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={bulkBusy}
+                    onClick={() => setSelectedUserUids([])}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold"
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="space-y-2.5">
             {filteredUsers.length === 0 ? (
               <div className="py-10 text-center text-xs text-slate-400">
@@ -1530,12 +1872,24 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 const rank = joinRankMap.get(rec.uid) || 1;
                 const vip = getMembershipBadge(rec.membershipTier);
                 const priv = getPrivacyBadge(rec);
+                const isSelected = selectedUserUids.includes(rec.uid);
                 return (
                 <div
                   key={rec.uid}
-                  className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                  className={`p-3.5 rounded-xl border flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-colors ${
+                    isSelected
+                      ? 'border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/20'
+                      : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40'
+                  }`}
                 >
                   <div className="flex items-start gap-3 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleSelectUser(rec.uid)}
+                      aria-label={`Select ${rec.name}`}
+                      className="w-4 h-4 mt-1 accent-emerald-600 rounded shrink-0 cursor-pointer"
+                    />
                     <div className="flex flex-col items-center gap-1 shrink-0">
                       <img
                         src={resolvePlayerAvatar(rec.avatarUrl)}
@@ -1965,6 +2319,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     {f.label}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={handleExportOrdersCsv}
+                  className="px-3 py-1.5 rounded-xl text-[11px] font-bold border border-cyan-500/40 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-700 dark:text-cyan-300 inline-flex items-center gap-1"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>Orders CSV</span>
+                </button>
               </div>
             </div>
 
@@ -2274,6 +2636,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             )}
           </div>
         </div>
+      )}
+
+      {/* TAB: Live Analytics Charts (Lazy-loaded Recharts Bundle) */}
+      {activeTab === 'analytics' && (
+        <Suspense
+          fallback={
+            <div className="iois-card p-8 text-center text-xs font-semibold text-slate-500 animate-pulse">
+              Loading live revenue, signup &amp; coin charts...
+            </div>
+          }
+        >
+          <AdminAnalyticsCharts
+            serverUsers={serverUsers}
+            paymentOrders={paymentOrders}
+          />
+        </Suspense>
       )}
       </div>
 

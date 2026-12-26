@@ -37,13 +37,13 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import mascotRooms from '../assets/images/game_mascot_rooms_1796873413462.jpg';
-import mascotConnect4 from '../assets/images/game_mascot_connect4_1796873413387.jpg';
-import mascotTictactoe from '../assets/images/game_mascot_tictactoe_1796873413906.jpg';
-import mascotLudo from '../assets/images/game_mascot_ludo_1796873414819.jpg';
-import mascotTrivia from '../assets/images/game_mascot_trivia_1796873413679.jpg';
-import mascotReflex from '../assets/images/game_mascot_reflex_1796873415191.jpg';
-import mascotIoisChampion from '../assets/images/game_mascot_rgs_champion_1796922000439.jpg';
+import mascotRooms from '../assets/images/game_mascot_rooms_1796873413462.webp';
+import mascotConnect4 from '../assets/images/game_mascot_connect4_1796873413387.webp';
+import mascotTictactoe from '../assets/images/game_mascot_tictactoe_1796873413906.webp';
+import mascotLudo from '../assets/images/game_mascot_ludo_1796873414819.webp';
+import mascotTrivia from '../assets/images/game_mascot_trivia_1796873413679.webp';
+import mascotReflex from '../assets/images/game_mascot_reflex_1796873415191.webp';
+import mascotIoisChampion from '../assets/images/game_mascot_rgs_champion_1796922000439.webp';
 import {
   ArenaLeaderboardEntry,
   ClientPreferencesState,
@@ -111,6 +111,7 @@ interface HomeDashboardProps {
   onOpenEditProfile?: () => void;
   onOpenGoldShop?: () => void;
   onOpenVoiceRoom?: (roomId?: string) => void;
+  onOpenDailyStreak?: () => void;
 }
 
 type VisitorTab = 'login' | 'register';
@@ -520,6 +521,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onOpenEditProfile,
   onOpenGoldShop,
   onOpenVoiceRoom,
+  onOpenDailyStreak,
 }) => {
   const [copiedIdKey, setCopiedIdKey] = useState<string | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
@@ -1147,64 +1149,60 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         </div>
       )}
 
-      {/* 1. Screenshot-Matched Top Header Strip: Avatar + Coin Pill (+) on Left · Events Star on Right */}
-      <section className="iois-card px-3 sm:px-4 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 overflow-hidden">
-        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-          {/* Player Circular Avatar */}
-          <button
-            type="button"
-            onClick={() =>
-              requireLogin(
-                () => (onOpenPlayerDashboard ? onOpenPlayerDashboard() : onOpenProfileEditor()),
-                'My Dashboard'
-              )
-            }
-            aria-label={isPlayerLoggedIn ? 'Open My Player Dashboard' : 'Sign In to Open Dashboard'}
-            className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden bg-slate-950 border-2 border-amber-400 shrink-0 flex items-center justify-center shadow-sm ${
-              isPlayerLoggedIn ? getAvatarFrameClass(user.avatarFrame) : ''
-            }`}
-          >
-            <img
-              src={
-                isPlayerLoggedIn && !avatarError
-                  ? resolvePlayerAvatar(user.avatarUrl)
-                  : RGN_LOGO_URL
+      {/* 1. Player Top Header Strip: Avatar + Coin Pill (+) on Left · Notifications / Events / Admin on Right (logged-in only) */}
+      {isPlayerLoggedIn && (
+        <section className="iois-card px-3 sm:px-4 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 overflow-hidden">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+            {/* Player Circular Avatar */}
+            <button
+              type="button"
+              onClick={() =>
+                requireLogin(
+                  () => (onOpenPlayerDashboard ? onOpenPlayerDashboard() : onOpenProfileEditor()),
+                  'My Dashboard'
+                )
               }
-              alt={isPlayerLoggedIn ? user.name : 'RGN Logo'}
-              referrerPolicy="no-referrer"
-              loading="eager"
-              decoding="sync"
-              onError={() => setAvatarError(true)}
-              className="w-full h-full object-cover object-center"
-            />
-          </button>
+              aria-label="Open My Player Dashboard"
+              className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden bg-slate-950 border-2 border-amber-400 shrink-0 flex items-center justify-center shadow-sm ${getAvatarFrameClass(
+                user.avatarFrame
+              )}`}
+            >
+              <img
+                src={!avatarError ? resolvePlayerAvatar(user.avatarUrl) : RGN_LOGO_URL}
+                alt={user.name}
+                referrerPolicy="no-referrer"
+                loading="eager"
+                decoding="sync"
+                onError={() => setAvatarError(true)}
+                className="w-full h-full object-cover object-center"
+              />
+            </button>
 
-          {/* Screenshot-Matched Coin Balance Pill with "+" button (3D) */}
-          <button
-            type="button"
-            onClick={() =>
-              requireLogin(
-                () => (onOpenGoldShop ? onOpenGoldShop() : setActiveModal('coins')),
-                'Gold Shop'
-              )
-            }
-            className="btn-3d btn-3d-amber inline-flex items-center gap-1.5 pl-2 pr-1.5 py-1 rounded-full bg-gradient-to-b from-amber-100 to-amber-200 dark:from-amber-900/90 dark:to-amber-950/90 border border-amber-300 dark:border-amber-600 shrink-0"
-            title="Open Gold Shop & Recharge Coins"
-          >
-            <span className="w-5 h-5 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 flex items-center justify-center shadow-inner shrink-0">
-              <Coins className="w-3 h-3" />
-            </span>
-            <span className="text-xs sm:text-sm font-mono font-extrabold text-slate-900 dark:text-amber-100 tabular-nums">
-              {coinsBalance.toLocaleString()}
-            </span>
-            <span className="w-4 h-4 rounded-full bg-amber-500/25 text-amber-800 dark:text-amber-200 flex items-center justify-center shrink-0">
-              <Plus className="w-3 h-3" />
-            </span>
-          </button>
+            {/* Screenshot-Matched Coin Balance Pill with "+" button (3D) */}
+            <button
+              type="button"
+              onClick={() =>
+                requireLogin(
+                  () => (onOpenGoldShop ? onOpenGoldShop() : setActiveModal('coins')),
+                  'Gold Shop'
+                )
+              }
+              className="btn-3d btn-3d-amber inline-flex items-center gap-1.5 pl-2 pr-1.5 py-1 rounded-full bg-gradient-to-b from-amber-100 to-amber-200 dark:from-amber-900/90 dark:to-amber-950/90 border border-amber-300 dark:border-amber-600 shrink-0"
+              title="Open Gold Shop & Recharge Coins"
+            >
+              <span className="w-5 h-5 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 flex items-center justify-center shadow-inner shrink-0">
+                <Coins className="w-3 h-3" />
+              </span>
+              <span className="text-xs sm:text-sm font-mono font-extrabold text-slate-900 dark:text-amber-100 tabular-nums">
+                {coinsBalance.toLocaleString()}
+              </span>
+              <span className="w-4 h-4 rounded-full bg-amber-500/25 text-amber-800 dark:text-amber-200 flex items-center justify-center shrink-0">
+                <Plus className="w-3 h-3" />
+              </span>
+            </button>
 
-          {/* Identity Tag / Brand Crest */}
-          <div className="hidden sm:flex items-center gap-2 min-w-0 pl-1 overflow-hidden">
-            {isPlayerLoggedIn ? (
+            {/* Identity Tag */}
+            <div className="hidden sm:flex items-center gap-2 min-w-0 pl-1 overflow-hidden">
               <div className="min-w-0">
                 <div className="flex items-center gap-1 text-xs font-extrabold text-slate-900 dark:text-white truncate">
                   <span className="truncate">{user.name}</span>
@@ -1216,66 +1214,53 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   {user.shortUserId} · Lv.{user.level}
                 </div>
               </div>
-            ) : (
-              <BrandLogo size="sm" variant="light" spinMode="subtle" />
+            </div>
+          </div>
+
+          {/* Right Controls: Notifications + Events Star + Admin */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 ml-auto">
+            {onOpenNotifications && (
+              <button
+                type="button"
+                onClick={onOpenNotifications}
+                aria-label="Notifications"
+                className="btn-3d btn-3d-light relative flex flex-col items-center p-1 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 overflow-hidden shrink-0"
+              >
+                <span className="w-7 h-7 rounded-full bg-gradient-to-b from-amber-100 to-amber-200 dark:from-amber-900/70 dark:to-amber-950 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                  <Bell className="w-3.5 h-3.5" />
+                </span>
+                {unreadNotifsCount > 0 && (
+                  <span className="pointer-events-none absolute top-1 right-1 w-2 h-2 rounded-full bg-rose-500 border border-white dark:border-slate-900" />
+                )}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => requireLogin(() => setActiveModal('events'), 'Events')}
+              className="btn-3d btn-3d-sky flex flex-col items-center px-2.5 py-1 rounded-2xl bg-gradient-to-b from-sky-50 to-sky-100 dark:from-sky-950/90 dark:to-slate-900 border border-sky-200 dark:border-sky-700 text-[10px] font-extrabold text-sky-800 dark:text-sky-200 shrink-0"
+            >
+              <span className="w-6 h-6 rounded-full bg-gradient-to-b from-sky-400 to-blue-600 text-white flex items-center justify-center shadow-inner">
+                <Star className="w-3.5 h-3.5 fill-current" />
+              </span>
+              <span className="mt-1 leading-none">Events</span>
+            </button>
+
+            {showAdminEntry && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab('admin')}
+                className="btn-3d btn-3d-amber flex flex-col items-center px-2.5 py-1 rounded-2xl bg-gradient-to-b from-amber-300 to-amber-400 border border-amber-500 text-[10px] font-extrabold text-slate-950 shrink-0"
+              >
+                <span className="w-6 h-6 rounded-full bg-slate-950/15 text-slate-950 flex items-center justify-center">
+                  <Shield className="w-3.5 h-3.5" />
+                </span>
+                <span className="mt-1 leading-none">Admin</span>
+              </button>
             )}
           </div>
-        </div>
-
-        {/* Right Controls: Sign In indicator when logged out + Events Star Button (3D) */}
-        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 ml-auto">
-          {!isPlayerLoggedIn && (
-            <button
-              type="button"
-              onClick={() => onOpenAuth('login')}
-              className="btn-3d btn-3d-emerald inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-b from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-white text-[11px] font-extrabold whitespace-nowrap"
-            >
-              <LogIn className="w-3 h-3 shrink-0" />
-              <span>Login</span>
-            </button>
-          )}
-
-          {isPlayerLoggedIn && onOpenNotifications && (
-            <button
-              type="button"
-              onClick={onOpenNotifications}
-              aria-label="Notifications"
-              className="btn-3d btn-3d-light relative flex flex-col items-center p-1 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 overflow-hidden shrink-0"
-            >
-              <span className="w-7 h-7 rounded-full bg-gradient-to-b from-amber-100 to-amber-200 dark:from-amber-900/70 dark:to-amber-950 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-                <Bell className="w-3.5 h-3.5" />
-              </span>
-              {unreadNotifsCount > 0 && (
-                <span className="pointer-events-none absolute top-1 right-1 w-2 h-2 rounded-full bg-rose-500 border border-white dark:border-slate-900" />
-              )}
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => requireLogin(() => setActiveModal('events'), 'Events')}
-            className="btn-3d btn-3d-sky flex flex-col items-center px-2.5 py-1 rounded-2xl bg-gradient-to-b from-sky-50 to-sky-100 dark:from-sky-950/90 dark:to-slate-900 border border-sky-200 dark:border-sky-700 text-[10px] font-extrabold text-sky-800 dark:text-sky-200 shrink-0"
-          >
-            <span className="w-6 h-6 rounded-full bg-gradient-to-b from-sky-400 to-blue-600 text-white flex items-center justify-center shadow-inner">
-              <Star className="w-3.5 h-3.5 fill-current" />
-            </span>
-            <span className="mt-1 leading-none">Events</span>
-          </button>
-
-          {showAdminEntry && (
-            <button
-              type="button"
-              onClick={() => onNavigateTab('admin')}
-              className="btn-3d btn-3d-amber flex flex-col items-center px-2.5 py-1 rounded-2xl bg-gradient-to-b from-amber-300 to-amber-400 border border-amber-500 text-[10px] font-extrabold text-slate-950 shrink-0"
-            >
-              <span className="w-6 h-6 rounded-full bg-slate-950/15 text-slate-950 flex items-center justify-center">
-                <Shield className="w-3.5 h-3.5" />
-              </span>
-              <span className="mt-1 leading-none">Admin</span>
-            </button>
-          )}
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* 2. Screenshot-Matched Circular Orbs Row (3D Option Buttons + High-Contrast Labels over Background) */}
       <section
@@ -1479,6 +1464,78 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           )}
         </div>
       </section>
+
+      {/* Top Champions Podium (Real Live Leaderboard Top 3) */}
+      {leaderboard.length > 0 && (() => {
+        const top3 = leaderboard.slice(0, 3);
+        const order = [
+          top3[1] ? { entry: top3[1], rank: 2, height: 'pt-6', ring: 'border-slate-300 bg-slate-300/20 text-slate-200', pedestal: 'from-slate-400/25 to-slate-600/20 border-slate-400/40', label: '2nd' } : null,
+          top3[0] ? { entry: top3[0], rank: 1, height: 'pt-2', ring: 'border-amber-400 bg-amber-400/25 text-amber-200', pedestal: 'from-amber-400/30 to-amber-600/15 border-amber-400/60', label: '1st' } : null,
+          top3[2] ? { entry: top3[2], rank: 3, height: 'pt-8', ring: 'border-orange-400 bg-orange-400/20 text-orange-200', pedestal: 'from-orange-500/25 to-amber-900/20 border-orange-400/40', label: '3rd' } : null,
+        ].filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+        return (
+          <section className="iois-card p-3.5 sm:p-4 space-y-3 overflow-hidden">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
+                  <Trophy className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm sm:text-base font-black tracking-tight text-slate-900 dark:text-white truncate">
+                    Top Champions Podium
+                  </h2>
+                  <p className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+                    Live top performers in the Gaming Arena
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => requireLogin(() => onNavigateTab('arena'), 'Gaming Arena')}
+                className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-extrabold shrink-0 transition-colors"
+              >
+                Play to Climb
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 items-end">
+              {order.map(({ entry, rank, height, ring, pedestal, label }) => {
+                const displayName = entry.username ? `@${entry.username}` : entry.userName;
+                const initial = (entry.userName || entry.username || 'P').slice(0, 1).toUpperCase();
+                return (
+                  <div key={entry.userId} className={`flex flex-col items-center ${height}`}>
+                    {rank === 1 && (
+                      <Crown className="w-5 h-5 text-amber-400 fill-amber-400/30 mb-1 animate-pulse" />
+                    )}
+                    <div
+                      className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full border-2 font-black text-base flex items-center justify-center shadow-md ${ring}`}
+                    >
+                      {initial}
+                    </div>
+                    <div className="text-[11px] font-extrabold text-slate-900 dark:text-white mt-1.5 truncate max-w-full text-center">
+                      {displayName}
+                    </div>
+                    <div
+                      className={`mt-1.5 w-full rounded-t-2xl border-t border-x bg-gradient-to-b px-1.5 py-2 text-center ${pedestal}`}
+                    >
+                      <div className="text-[11px] font-black text-slate-900 dark:text-white">
+                        {label}
+                      </div>
+                      <div className="text-[10px] font-mono font-bold text-amber-700 dark:text-amber-300 tabular-nums">
+                        {(entry.score || 0).toLocaleString()} pts
+                      </div>
+                      <div className="text-[9.5px] text-slate-600 dark:text-slate-300">
+                        Lv {entry.level || 1} · {entry.gamesWon || 0}W
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })()}
 
       {/* 4. Direct System Launchers (Separate Pages / Popups — Zero Long Page Stacking) */}
       <section className="iois-card p-3.5 sm:p-4 space-y-2.5">
@@ -1954,16 +2011,20 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 type="button"
                 onClick={() => {
                   setActiveModal(null);
-                  onNavigateTab('arena', 'missions');
+                  if (onOpenDailyStreak) {
+                    onOpenDailyStreak();
+                  } else {
+                    onNavigateTab('arena', 'missions');
+                  }
                 }}
                 className="w-full p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-left flex items-center justify-between gap-3 hover:border-emerald-400"
               >
                 <div>
                   <div className="text-xs font-extrabold text-slate-900 dark:text-white">
-                    Daily Check-In &amp; Streak Chests
+                    7-Day Login Streak &amp; Bonus Calendar
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Claim Coins, XP multiplier &amp; rare profile frames
+                    Claim daily Gold Coins, XP boosts &amp; Day 7 Mega Chest
                   </div>
                 </div>
                 <ArrowRight className="w-4 h-4 text-emerald-500 shrink-0" />

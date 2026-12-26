@@ -6,8 +6,6 @@ import {
   Compass,
   ExternalLink,
   Gamepad2,
-  Gift,
-  HelpCircle,
   Home,
   LayoutGrid,
   Lock,
@@ -18,12 +16,11 @@ import {
   Sparkles,
   User,
   WifiOff,
+  X,
   Zap,
 } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { HomeDashboard } from './components/HomeDashboard';
-import { PlayerProfileDashboard } from './components/PlayerProfileDashboard';
-import { EditProfileView } from './components/EditProfileView';
 import { NotificationCenter } from './components/NotificationCenter';
 import { WorkFromHomeNotice } from './components/WorkFromHomeNotice';
 import { LiveWallpaperLayer } from './components/LiveWallpaperLayer';
@@ -31,12 +28,27 @@ import { CoinFlipIntroStage } from './components/CoinFlipIntroStage';
 import { CoinFlipLogoBurstOverlay, triggerCoinFlipBurst } from './components/CoinFlipLogoBurst';
 import { ControlUnlockModal } from './components/ControlUnlockModal';
 import { LiveGiftOverlay } from './components/LiveGiftOverlay';
-import { BottomGiftSheet } from './components/BottomGiftSheet';
-import { GiftComboLauncher } from './components/GiftComboLauncher';
+import { ServerWakeupBanner } from './components/ServerWakeupBanner';
+import { QuickRewardsDock } from './components/QuickRewardsDock';
 import {
-  ONBOARDING_STORAGE_KEY,
-  OnboardingTourModal,
-} from './components/OnboardingTourModal';
+  canClaimStreakToday,
+  loadStreakState,
+  mergeStreakState,
+  saveStreakState,
+} from './utils/streakStorage';
+import {
+  captureReferralFromUrl,
+  loadReferralState,
+  mergeReferralState,
+  saveReferralState,
+} from './utils/referralStorage';
+import {
+  buildAchievementContext,
+  countClaimableAchievements,
+  loadClaimedAchievementIds,
+  mergeClaimedAchievementIds,
+  saveClaimedAchievementIds,
+} from './utils/achievementsStorage';
 import type { ArenaGameTab } from './components/GamingArena';
 import type { AuthModalTab } from './components/AuthModal';
 import type { MissionClaimPayload } from './components/MissionControl';
@@ -113,6 +125,33 @@ const GoldShopModal = lazy(() =>
 const VoiceRoomSystem = lazy(() =>
   import('./components/VoiceRoomSystem').then((m) => ({ default: m.VoiceRoomSystem }))
 );
+const PlayerProfileDashboard = lazy(() =>
+  import('./components/PlayerProfileDashboard').then((m) => ({
+    default: m.PlayerProfileDashboard,
+  }))
+);
+const EditProfileView = lazy(() =>
+  import('./components/EditProfileView').then((m) => ({ default: m.EditProfileView }))
+);
+const BottomGiftSheet = lazy(() =>
+  import('./components/BottomGiftSheet').then((m) => ({ default: m.BottomGiftSheet }))
+);
+const GiftComboLauncher = lazy(() =>
+  import('./components/GiftComboLauncher').then((m) => ({ default: m.GiftComboLauncher }))
+);
+const OnboardingTourModal = lazy(() =>
+  import('./components/OnboardingTourModal').then((m) => ({ default: m.OnboardingTourModal }))
+);
+const DailyStreakModal = lazy(() =>
+  import('./components/DailyStreakModal').then((m) => ({ default: m.DailyStreakModal }))
+);
+const ReferAndEarnModal = lazy(() =>
+  import('./components/ReferAndEarnModal').then((m) => ({ default: m.ReferAndEarnModal }))
+);
+const AchievementsModal = lazy(() =>
+  import('./components/AchievementsModal').then((m) => ({ default: m.AchievementsModal }))
+);
+
 
 function ModuleLoadingSkeleton() {
   return (
@@ -155,7 +194,15 @@ export default function App() {
   } = useTabRouter('home');
   const [requestedVoiceRoomId, setRequestedVoiceRoomId] = useState<string | null>(null);
   const [authInitialTab, setAuthInitialTab] = useState<AuthModalTab | undefined>(undefined);
+  const [dailyStreakOpen, setDailyStreakOpen] = useState(false);
+  const [referModalOpen, setReferModalOpen] = useState(false);
+  const [achievementsModalOpen, setAchievementsModalOpen] = useState(false);
+  const [dismissedBannerText, setDismissedBannerText] = useState('');
   const [language, setLanguage] = useState<SupportedLanguage>('hinglish');
+
+  useEffect(() => {
+    captureReferralFromUrl();
+  }, []);
 
   // Firebase Auth & Credentials state
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
@@ -309,18 +356,6 @@ export default function App() {
   const authEpochRef = useRef(0);
 
   const isPlayerLoggedIn = Boolean(playerToken || firebaseUser);
-
-  useEffect(() => {
-    if (!isPlayerLoggedIn) return;
-    try {
-      if (!localStorage.getItem(ONBOARDING_STORAGE_KEY)) {
-        const timer = window.setTimeout(() => setShowOnboarding(true), 900);
-        return () => window.clearTimeout(timer);
-      }
-    } catch {
-      // ignore storage errors
-    }
-  }, [isPlayerLoggedIn]);
 
   useEffect(() => {
     if (!firebaseUser?.emailVerified || !user.id || firebaseUser.uid !== user.id) return;
@@ -511,6 +546,31 @@ export default function App() {
         playerTokenRef.current = token;
       }
     }
+    const mergedStreak = mergeStreakState(
+      loadStreakState(serverUser.uid),
+      serverUser.dailyStreakState
+    );
+    if (serverUser.dailyStreakState) {
+      saveStreakState(serverUser.uid, mergedStreak);
+    }
+    const mergedReferral = mergeReferralState(
+      loadReferralState(serverUser.uid),
+      serverUser.referralState ||
+        (serverUser.referredBy
+          ? { appliedCode: serverUser.referredBy }
+          : undefined)
+    );
+    if (serverUser.referralState || serverUser.referredBy) {
+      saveReferralState(serverUser.uid, mergedReferral);
+    }
+    const mergedBadges = mergeClaimedAchievementIds(
+      loadClaimedAchievementIds(serverUser.uid),
+      serverUser.claimedAchievementIds
+    );
+    if (serverUser.claimedAchievementIds?.length) {
+      saveClaimedAchievementIds(serverUser.uid, mergedBadges);
+    }
+
     setUser((prev) => ({
       ...prev,
       id: serverUser.uid,
@@ -571,6 +631,10 @@ export default function App() {
       canAccessControl: Boolean(serverUser.canAccessControl),
       hasControlPassword: Boolean(serverUser.hasControlPassword),
       isMasterOwner: Boolean(serverUser.isMasterOwner || serverUser.uid === 'admin_rainaksh'),
+      referredBy: serverUser.referredBy ?? prev.referredBy,
+      dailyStreakState: mergedStreak,
+      referralState: mergedReferral,
+      claimedAchievementIds: mergedBadges,
     }));
     if (!serverUser.isMasterOwner && serverUser.uid !== 'admin_rainaksh' && !serverUser.canAccessControl) {
       setAdminToken(null);
@@ -1550,13 +1614,26 @@ export default function App() {
       {/* Full-Viewport Live Animated Wallpaper Engine */}
       <LiveWallpaperLayer wallpaper={activeWallpaper} darkMode={darkMode} />
 
-      {/* Live Admin Announcement Banner */}
-      {siteConfig?.announcementBanner && (
-        <div className="relative z-20 shrink-0 w-full bg-slate-900/95 text-emerald-300 px-4 py-1.5 text-xs font-medium flex items-center justify-center gap-2 border-b border-slate-800">
-          <Megaphone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-          <span className="truncate">{siteConfig.announcementBanner}</span>
-        </div>
-      )}
+      {/* Render Cold-Start Auto Wake-Up Status Banner */}
+      <ServerWakeupBanner />
+
+      {/* Live Admin Broadcast Banner */}
+      {siteConfig?.announcementBanner &&
+        dismissedBannerText !== siteConfig.announcementBanner && (
+          <div className="relative z-20 shrink-0 w-full bg-slate-900/95 text-emerald-300 px-3 sm:px-4 py-1.5 text-xs font-medium flex items-center justify-center gap-2 border-b border-emerald-500/30">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+            <Megaphone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span className="truncate">{siteConfig.announcementBanner}</span>
+            <button
+              type="button"
+              onClick={() => setDismissedBannerText(siteConfig.announcementBanner)}
+              aria-label="Dismiss announcement"
+              className="ml-1 p-0.5 rounded hover:bg-white/10 text-slate-400 hover:text-white shrink-0 transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
       {/* Floating Push Toast (positioned cleanly above bottom link bar + footer dock) */}
       {toastAlert && (
@@ -1661,48 +1738,52 @@ export default function App() {
           ) : (
             <>
               {isPlayerLoggedIn && showEditProfile && activeTab === 'home' ? (
-                <EditProfileView
-                  user={user}
-                  coinsBalance={coinsBalance}
-                  profileMeta={profileMeta}
-                  playerToken={playerToken}
-                  onApplyServerUser={applyServerUserRecord}
-                  onUpdateLocalProfileMeta={(meta) => setProfileMeta(meta)}
-                  onNotify={triggerNotification}
-                  onOpenProfileEditor={() => setGiftModalOpen(true)}
-                  onNavigateTab={handleTabSwitch}
-                  onBack={() => setShowEditProfile(false)}
-                />
+                <Suspense fallback={<ModuleLoadingSkeleton />}>
+                  <EditProfileView
+                    user={user}
+                    coinsBalance={coinsBalance}
+                    profileMeta={profileMeta}
+                    playerToken={playerToken}
+                    onApplyServerUser={applyServerUserRecord}
+                    onUpdateLocalProfileMeta={(meta) => setProfileMeta(meta)}
+                    onNotify={triggerNotification}
+                    onOpenProfileEditor={() => setGiftModalOpen(true)}
+                    onNavigateTab={handleTabSwitch}
+                    onBack={() => setShowEditProfile(false)}
+                  />
+                </Suspense>
               ) : isPlayerLoggedIn && showProfileDashboard && activeTab === 'home' ? (
-                <PlayerProfileDashboard
-                  user={user}
-                  coinsBalance={coinsBalance}
-                  profileMeta={profileMeta}
-                  playerToken={playerToken}
-                  isAdminAuthorized={isAdminAuthorized}
-                  friends={friends}
-                  wallpapers={wallpaperState.wallpapers}
-                  activeWallpaper={activeWallpaper}
-                  onQuickSelectWallpaper={(wpId) =>
-                    handleSelectWallpaperForScreen(activeScreenId, wpId)
-                  }
-                  onApplyServerUser={applyServerUserRecord}
-                  onUpdateLocalProfileMeta={(meta) => setProfileMeta(meta)}
-                  onNotify={triggerNotification}
-                  onOpenProfileEditor={() => setGiftModalOpen(true)}
-                  onOpenAuth={handleOpenAuth}
-                  onOpenWallpaperStudio={() => setWallpaperModalOpen(true)}
-                  onNavigateTab={handleTabSwitch}
-                  onLogoutPlayer={handlePlayerLogout}
-                  onOpenEditProfile={() => {
-                    setShowEditProfile(true);
-                    window.scrollTo({ top: 0, behavior: 'auto' });
-                  }}
-                  onOpenGoldShop={() => setIsGoldShopOpen(true)}
-                  onOpenGiftSheet={() => setShowBottomGiftSheet(true)}
-                  onClose={() => setShowProfileDashboard(false)}
-                  isFullView
-                />
+                <Suspense fallback={<ModuleLoadingSkeleton />}>
+                  <PlayerProfileDashboard
+                    user={user}
+                    coinsBalance={coinsBalance}
+                    profileMeta={profileMeta}
+                    playerToken={playerToken}
+                    isAdminAuthorized={isAdminAuthorized}
+                    friends={friends}
+                    wallpapers={wallpaperState.wallpapers}
+                    activeWallpaper={activeWallpaper}
+                    onQuickSelectWallpaper={(wpId) =>
+                      handleSelectWallpaperForScreen(activeScreenId, wpId)
+                    }
+                    onApplyServerUser={applyServerUserRecord}
+                    onUpdateLocalProfileMeta={(meta) => setProfileMeta(meta)}
+                    onNotify={triggerNotification}
+                    onOpenProfileEditor={() => setGiftModalOpen(true)}
+                    onOpenAuth={handleOpenAuth}
+                    onOpenWallpaperStudio={() => setWallpaperModalOpen(true)}
+                    onNavigateTab={handleTabSwitch}
+                    onLogoutPlayer={handlePlayerLogout}
+                    onOpenEditProfile={() => {
+                      setShowEditProfile(true);
+                      window.scrollTo({ top: 0, behavior: 'auto' });
+                    }}
+                    onOpenGoldShop={() => setIsGoldShopOpen(true)}
+                    onOpenGiftSheet={() => setShowBottomGiftSheet(true)}
+                    onClose={() => setShowProfileDashboard(false)}
+                    isFullView
+                  />
+                </Suspense>
               ) : (
                 (!isPlayerLoggedIn || activeTab === 'home') && (
                   <HomeDashboard
@@ -1771,6 +1852,13 @@ export default function App() {
                         return;
                       }
                       setIsGoldShopOpen(true);
+                    }}
+                    onOpenDailyStreak={() => {
+                      if (!isPlayerLoggedIn) {
+                        handleOpenAuth('login');
+                        return;
+                      }
+                      setDailyStreakOpen(true);
                     }}
                     onPlayerAuthenticated={handlePlayerAuthenticated}
                     onOpenWallpaperStudio={() => setWallpaperModalOpen(true)}
@@ -2127,52 +2215,149 @@ export default function App() {
       <CoinFlipLogoBurstOverlay />
       <LiveGiftOverlay currentUserId={user.id} />
       {isPlayerLoggedIn && (
-        <GiftComboLauncher
-          user={user}
-          coinsBalance={coinsBalance}
-          playerToken={playerToken}
-          onApplyServerUser={applyServerUserRecord}
-          onNotify={(title, msg, type) =>
-            triggerNotification(title, msg, type || 'reward')
+        <Suspense fallback={null}>
+          <GiftComboLauncher
+            user={user}
+            coinsBalance={coinsBalance}
+            playerToken={playerToken}
+            onApplyServerUser={applyServerUserRecord}
+            onNotify={(title, msg, type) =>
+              triggerNotification(title, msg, type || 'reward')
+            }
+            onOpenGoldShop={() => setIsGoldShopOpen(true)}
+          />
+        </Suspense>
+      )}
+
+      {/* Collapsible Floating Rewards Dock & Gifts Drawer Trigger */}
+      {isPlayerLoggedIn && activeTab !== 'voice' && activeTab !== 'admin' && (
+        <QuickRewardsDock
+          hasClaimableBadge={
+            countClaimableAchievements(
+              buildAchievementContext({
+                userId: user.id,
+                gamesPlayed: user.gamesPlayed,
+                gamesWon: user.gamesWon,
+                winStreak: user.winStreak,
+                bestWinStreak: user.bestWinStreak,
+                coinsBalance,
+                level: user.level,
+                charmPoints: user.charmPoints,
+              }),
+              user.id
+            ) > 0
           }
-          onOpenGoldShop={() => setIsGoldShopOpen(true)}
+          hasClaimableStreak={canClaimStreakToday(user.id)}
+          onOpenAchievements={() => setAchievementsModalOpen(true)}
+          onOpenRefer={() => setReferModalOpen(true)}
+          onOpenStreak={() => setDailyStreakOpen(true)}
+          onOpenTour={() => setShowOnboarding(true)}
+          onOpenGifts={() => setShowBottomGiftSheet(true)}
         />
       )}
 
-      {/* Global Quick Tour & Gift Icon Buttons */}
-      {isPlayerLoggedIn && activeTab !== 'voice' && activeTab !== 'admin' && (
-        <div className="fixed right-3 bottom-[max(8.75rem,calc(7.75rem+env(safe-area-inset-bottom)))] z-30 flex flex-col items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              setShowOnboarding(true);
+      <Suspense fallback={null}>
+        {dailyStreakOpen && (
+          <DailyStreakModal
+            isOpen={dailyStreakOpen}
+            onClose={() => setDailyStreakOpen(false)}
+            userId={user.id}
+            isPlayerLoggedIn={isPlayerLoggedIn}
+            onRequireLogin={() => handleOpenAuth('login')}
+            serverState={user.dailyStreakState}
+            onSyncState={(nextState) => {
+              setUser((prev) => ({ ...prev, dailyStreakState: nextState }));
+              void LiveApi.syncProgression(user.id, {
+                dailyStreakState: nextState,
+                claimReason: `Daily Streak Day ${nextState.currentDay}`,
+              }).catch(() => {});
             }}
-            aria-label="Open Quick Tour"
-            title="Quick App Tour"
-            className="w-9 h-9 rounded-full bg-slate-900/90 text-amber-300 border border-white/25 shadow-lg flex items-center justify-center hover:scale-105 active:scale-95 transition-transform"
-          >
-            <HelpCircle className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playClick();
-              setShowBottomGiftSheet(true);
+            onClaimReward={({ day, coins, xp }) => {
+              awardGameProgress({
+                coins,
+                xp,
+                charms: day * 5,
+                won: false,
+                matchPlayed: false,
+                gameMode: `Daily Streak Day ${day}`,
+                silentSound: true,
+              });
             }}
-            aria-label="Open Gifts Drawer"
-            title="Send Gift & Flirt"
-            className="w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-500 via-pink-500 to-amber-500 text-white shadow-[0_10px_28px_-6px_rgba(244,63,94,0.65)] border-2 border-white/60 flex items-center justify-center hover:scale-105 active:scale-95 transition-transform"
-          >
-            <Gift className="w-5 h-5" />
-          </button>
-        </div>
-      )}
-
-      <OnboardingTourModal
-        isOpen={showOnboarding && isPlayerLoggedIn}
-        onClose={() => setShowOnboarding(false)}
-        onOpenGiftSheet={() => setShowBottomGiftSheet(true)}
+          />
+        )}
+        {referModalOpen && (
+          <ReferAndEarnModal
+            isOpen={referModalOpen}
+            onClose={() => setReferModalOpen(false)}
+            userId={user.id}
+            inviteCode={user.referralCode || user.shortUserId}
+            referredBy={user.referredBy}
+            isPlayerLoggedIn={isPlayerLoggedIn}
+            onRequireLogin={() => handleOpenAuth('login')}
+            serverState={user.referralState}
+            onSyncState={(nextState) => {
+              setUser((prev) => ({
+                ...prev,
+                referralState: nextState,
+                referredBy: nextState.appliedCode || prev.referredBy,
+              }));
+              void LiveApi.syncProgression(user.id, {
+                referralState: nextState,
+                claimReason: 'Refer & Earn Sync',
+              }).catch(() => {});
+            }}
+            onRewardCoins={({ coins, xp, label }) => {
+              awardGameProgress({
+                coins,
+                xp,
+                charms: 10,
+                won: false,
+                matchPlayed: false,
+                gameMode: label,
+                silentSound: true,
+              });
+            }}
+          />
+        )}
+        {achievementsModalOpen && (
+          <AchievementsModal
+            isOpen={achievementsModalOpen}
+            onClose={() => setAchievementsModalOpen(false)}
+            userId={user.id}
+            gamesPlayed={user.gamesPlayed}
+            gamesWon={user.gamesWon}
+            winStreak={user.winStreak}
+            bestWinStreak={user.bestWinStreak}
+            coinsBalance={coinsBalance}
+            level={user.level}
+            charmPoints={user.charmPoints}
+            isPlayerLoggedIn={isPlayerLoggedIn}
+            onRequireLogin={() => handleOpenAuth('login')}
+            serverClaimedIds={user.claimedAchievementIds}
+            onSyncClaimedIds={(nextIds) => {
+              setUser((prev) => ({ ...prev, claimedAchievementIds: nextIds }));
+              void LiveApi.syncProgression(user.id, {
+                claimedAchievementIds: nextIds,
+                claimReason: 'Achievement Badge Claim',
+              }).catch(() => {});
+            }}
+            onClaimReward={({ title, coins, xp }) => {
+              awardGameProgress({
+                coins,
+                xp,
+                charms: 15,
+                won: false,
+                matchPlayed: false,
+                gameMode: `Badge: ${title}`,
+                silentSound: true,
+              });
+            }}
+          />
+        )}
+        <OnboardingTourModal
+          isOpen={showOnboarding && isPlayerLoggedIn}
+          onClose={() => setShowOnboarding(false)}
+          onOpenGiftSheet={() => setShowBottomGiftSheet(true)}
         onOpenRooms={() => setActiveTab('voice')}
       />
 
@@ -2193,6 +2378,7 @@ export default function App() {
         }
         onOpenGoldShop={() => setIsGoldShopOpen(true)}
       />
+      </Suspense>
 
       {controlUnlockOpen && canShowControlButton && (
         <ControlUnlockModal
